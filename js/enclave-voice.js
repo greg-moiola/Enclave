@@ -343,7 +343,11 @@
 
     if (STOP.test(normalized)) { stopVoice("spoken-stop"); return; }
 
-    // The wake phrase is required only to open (or reopen) a conversation.
+    // Tapping the orb is the explicit activation: the first utterance can be
+    // a normal request. The wake phrase remains optional, not mandatory.
+    let command = transcript;
+    const wake = parseWakePrefix(normalized);
+
     if (!state.inConversation) {
       if (/^(?:ehi|ei|hey|hei|e)$/.test(normalized)) {
         state.pendingWakeLead = true;
@@ -359,27 +363,21 @@
         return;
       }
 
-      const wake = parseWakePrefix(normalized);
-      if (!wake.matched) {
-        diagnostic("In attesa della parola di attivazione", "Pronuncia «Ehi Enclave» per iniziare.");
-        return;
-      }
       state.inConversation = true;
       clearPendingWake();
       refreshConversationIdleTimer();
-      if (!wake.remainder) { armWakePrompt(); return; }
-      if (runLocalCommand(wake.remainder)) return;
-      await sendToAI(wake.remainder);
-      return;
+      if (wake.matched) {
+        command = wake.remainder;
+        if (!command) { armWakePrompt(); return; }
+      }
+    } else {
+      refreshConversationIdleTimer();
+      if (wake.matched) {
+        command = wake.remainder;
+        if (!command) return;
+      }
     }
 
-    refreshConversationIdleTimer();
-    let command = transcript;
-    const wake = parseWakePrefix(normalized);
-    if (wake.matched) {
-      command = wake.remainder;
-      if (!command) return;
-    }
     if (runLocalCommand(command)) return;
     await sendToAI(command);
   }
