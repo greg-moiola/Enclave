@@ -393,6 +393,77 @@ window.addEventListener("pageshow", clearNotificationsWhenEnclaveIsOpened);
 const ENCLAVE_NOTIFICATION_WORKER_URL =
     "https://enclave-notification.gpvyw7wnf8.workers.dev/";
 
+// Credenziali TURN temporanee: restano in memoria solo in questa scheda.
+// Il Worker genera credenziali con TTL di 24 ore; le rinnoviamo dopo 23 ore.
+let voiceCallIceServersCache = null;
+let voiceCallIceServersCacheExpiresAt = 0;
+let voiceCallIceServersRequest = null;
+
+async function getVoiceCallIceServers() {
+    if (voiceCallIceServersCache && Date.now() < voiceCallIceServersCacheExpiresAt) {
+        return voiceCallIceServersCache;
+    }
+
+    if (voiceCallIceServersRequest) return voiceCallIceServersRequest;
+
+    voiceCallIceServersRequest = (async () => {
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) {
+            throw new Error("Devi accedere a Enclave per configurare la connessione vocale.");
+        }
+
+        const idToken = await user.getIdToken();
+        const response = await fetch(ENCLAVE_NOTIFICATION_WORKER_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${idToken}`
+            },
+            body: JSON.stringify({ action: "turn-credentials" })
+        });
+
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(result.error || `Credenziali TURN non disponibili (${response.status}).`);
+        }
+
+        const suppliedIceServers = Array.isArray(result.iceServers)
+            ? result.iceServers
+            : Array.isArray(result.data?.iceServers)
+                ? result.data.iceServers
+                : [];
+
+        const iceServers = suppliedIceServers
+            .filter(server => server && server.urls)
+            .map(server => {
+                const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+                const browserUrls = urls.filter(url =>
+                    typeof url === "string" && !/:(?:53)(?:\\?|$)/.test(url)
+                );
+                return { ...server, urls: browserUrls };
+            })
+            .filter(server => server.urls.length > 0);
+
+        const hasTurnServer = iceServers.some(server =>
+            server.urls.some(url => /^turns?:/i.test(url))
+        );
+
+        if (!hasTurnServer) {
+            throw new Error("Il Worker non ha restituito server TURN validi.");
+        }
+
+        voiceCallIceServersCache = iceServers;
+        voiceCallIceServersCacheExpiresAt = Date.now() + (23 * 60 * 60 * 1000);
+        return iceServers;
+    })();
+
+    try {
+        return await voiceCallIceServersRequest;
+    } finally {
+        voiceCallIceServersRequest = null;
+    }
+}
+
 // Token FCM di questo dispositivo, tenuto in memoria per poterlo rimuovere al logout.
 let currentFcmToken = null;
 
@@ -1795,9 +1866,19 @@ async function attachVoiceCallCandidateListener(callRef, collectionName, peerCon
 }
 
 async function createVoicePeerConnection(callRef, localStream, remoteAudio) {
-    const peer = new RTCPeerConnection({
-        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-    });
+    let iceServers;
+
+    try {
+        iceServers = await getVoiceCallIceServers();
+        console.info("Enclave Calls: credenziali Cloudflare TURN caricate.");
+    } catch (error) {
+        // Mantiene disponibile la chiamata diretta se il servizio TURN è
+        // temporaneamente irraggiungibile; in questo caso non è garantito il relay.
+        console.error("Enclave Calls: TURN non disponibile, uso STUN di fallback.", error);
+        iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+    }
+
+    const peer = new RTCPeerConnection({ iceServers });
     localStream.getTracks().forEach(track => peer.addTrack(track, localStream));
     peer.ontrack = event => {
         remoteAudio.srcObject = event.streams[0];
