@@ -31,7 +31,7 @@
   const ctx = canvas.getContext("2d", { alpha: true });
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let width = 0, height = 0, dpr = 1, raf = 0, active = false;
-  let phase = "idle", phaseStarted = 0, lastFrame = 0;
+  let phase = "idle", phaseStarted = 0, lastFrame = 0, rotationStartedAt = 0;
   let particles = [];
   const searchDock = hub.querySelector("#futureSearchDock");
   const searchSlot = hub.querySelector("#futureSearchSlot");
@@ -108,7 +108,9 @@
     const collapse = phase === "closing" ? Math.max(0,1-elapsed/1.05) : 1;
     const routing = phase === "routing" ? Math.max(0,1-elapsed/.58) : 1;
     const overall = collapse * routing;
-    const time = now*.00022;
+    // Rotation starts from zero at each particle handoff, so the final canvas
+    // projection matches the exact positions reached by the dissolve particles.
+    const time = Math.max(0, now - rotationStartedAt)*.00022;
     const speaking = hub.classList.contains("is-speaking");
     // A procedural energy envelope keeps the particle shell alive while EnclaveAI speaks.
     const voiceEnergy = speaking ? (.5 + .5 * Math.sin(now * .009)) : 0;
@@ -228,7 +230,7 @@
   }
 
   function startAnimation(nextPhase) {
-    active=true;phase=nextPhase;phaseStarted=performance.now();lastFrame=0;
+    active=true;phase=nextPhase;phaseStarted=performance.now();rotationStartedAt=phaseStarted;lastFrame=0;
     if(!raf) raf=requestAnimationFrame(draw);
   }
 
@@ -293,26 +295,34 @@
       }
     }
 
-    // Keep the particle field dense but bounded on mobile.
-    const max = window.matchMedia("(pointer: coarse)").matches ? 1250 : 2200;
-    if (samples.length > max) {
+    // The dissolve and the final orb share ONE particle set. Reduce the sampled
+    // settings pixels to the canvas particle count, then give every pixel its
+    // permanent 3D destination on the same sphere used by the live renderer.
+    const targetCount = Math.max(190, Math.min(520, Math.round((innerWidth * innerHeight) / 2600)));
+    if (samples.length > targetCount) {
       for (let i=samples.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [samples[i],samples[j]]=[samples[j],samples[i]]; }
-      samples.length = max;
+      samples.length = targetCount;
     }
     const cx = innerWidth/2, cy = innerHeight/2;
-    const orbRadius = Math.min(innerWidth, innerHeight) * (innerWidth < 700 ? .18 : .205);
+    const orbRadius = Math.min(innerWidth, innerHeight) * (innerWidth < 700 ? .185 : .205);
+    const golden = Math.PI * (3 - Math.sqrt(5));
     const dots = samples.map((p, i) => {
+      const sphereY = 1 - (i / Math.max(1, samples.length - 1)) * 2;
+      const sphereRadius = Math.sqrt(1 - sphereY * sphereY);
+      const theta = golden * i;
+      const spread = rand(.96, 1.04);
+      const sphereX = Math.cos(theta) * sphereRadius * spread;
+      const sphereZ = Math.sin(theta) * sphereRadius * spread;
+      const depth = 1 / (1.8 - sphereZ * .52);
       const angle = Math.random()*Math.PI*2;
-      const spread = Math.max(innerWidth,innerHeight) * (.28 + Math.random()*.68);
-      const targetAngle = Math.random()*Math.PI*2;
-      const targetY = Math.random()*2-1;
-      const targetR = Math.sqrt(1-targetY*targetY);
+      const scatter = Math.max(innerWidth,innerHeight) * (.28 + Math.random()*.68);
       return {
         ...p,
-        mx: cx + Math.cos(angle)*spread,
-        my: cy + Math.sin(angle)*spread,
-        tx: cx + Math.cos(targetAngle)*targetR*orbRadius,
-        ty: cy + targetY*orbRadius,
+        sphereX, sphereY: sphereY * spread, sphereZ,
+        mx: cx + Math.cos(angle)*scatter,
+        my: cy + Math.sin(angle)*scatter,
+        tx: cx + sphereX*orbRadius*depth,
+        ty: cy + sphereY*spread*orbRadius*depth,
         delay: Math.random()*.22,
         phase: Math.random()*Math.PI*2
       };
@@ -347,6 +357,18 @@
       paint.globalAlpha = 1; paint.shadowBlur = 0;
       if (t < 1) requestAnimationFrame(render);
       else {
+        // Handoff the very same particles to the live canvas before removing
+        // the dissolve layer. Their 3D coordinates are already at the exact
+        // projected positions visible in the final dissolve frame.
+        particles = dots.map(p => ({
+          x: p.sphereX, y: p.sphereY, z: p.sphereZ,
+          size: Math.max(.8, Math.min(1.9, p.size)),
+          seed: p.phase,
+          startX: p.sphereX, startY: p.sphereY, startZ: p.sphereZ,
+          drift: rand(.3, 1.25),
+          alpha: rand(.72, 1)
+        }));
+        rotationStartedAt = performance.now();
         layer.remove();
         overlay.classList.add("hidden");
         panel.classList.remove("future-settings-disintegrating");
@@ -377,15 +399,22 @@
     resize();
     const activate = () => {
       hub.classList.add("is-active");
-      if (animate) startAnimation(reducedMotion ? "running" : "opening");
+      if (dissolveDuration) {
+        // The settings dissolve has already formed the orb; continue those
+        // particles immediately instead of replaying a second formation.
+        startAnimation("running");
+      } else if (animate) startAnimation(reducedMotion ? "running" : "opening");
       else {
         phase = "running";
         phaseStarted = performance.now();
+        rotationStartedAt = phaseStarted;
         active = true;
         if (!raf) raf = requestAnimationFrame(draw);
       }
     };
-    if (dissolveDuration) window.setTimeout(activate, Math.max(0, dissolveDuration - 420));
+    // Wait until the dissolve has handed its live particle objects to the hub.
+    // Showing the canvas early would expose a second, separately seeded orb.
+    if (dissolveDuration) window.setTimeout(activate, dissolveDuration + 50);
     else activate();
   }
 
