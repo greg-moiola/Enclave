@@ -31,9 +31,8 @@
   const ctx = canvas.getContext("2d", { alpha: true });
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let width = 0, height = 0, dpr = 1, raf = 0, active = false;
-  let phase = "idle", phaseStarted = 0, lastFrame = 0, rotationStartedAt = 0;
+  let phase = "idle", phaseStarted = 0, lastFrame = 0;
   let particles = [];
-  let settingsDissolvePromise = null;
   const searchDock = hub.querySelector("#futureSearchDock");
   const searchSlot = hub.querySelector("#futureSearchSlot");
   const resultsSlot = hub.querySelector("#futureResultsSlot");
@@ -44,6 +43,7 @@
   const searchBoxNext = searchBox?.nextSibling || null;
   const resultsNext = searchResults?.nextSibling || null;
   let futureDestination = null;
+  let pendingSettingsDissolveDuration = 0;
   let homeWasHidden = home.classList.contains("hidden");
   const particleCount = () => Math.max(190, Math.min(520, Math.round((width * height) / 2600)));
   const rand = (min,max) => min + Math.random() * (max-min);
@@ -108,7 +108,7 @@
     const collapse = phase === "closing" ? Math.max(0,1-elapsed/1.05) : 1;
     const routing = phase === "routing" ? Math.max(0,1-elapsed/.58) : 1;
     const overall = collapse * routing;
-    const time = Math.max(0, now - rotationStartedAt)*.00022;
+    const time = now*.00022;
     const speaking = hub.classList.contains("is-speaking");
     // A procedural energy envelope keeps the particle shell alive while EnclaveAI speaks.
     const voiceEnergy = speaking ? (.5 + .5 * Math.sin(now * .009)) : 0;
@@ -228,188 +228,133 @@
   }
 
   function startAnimation(nextPhase) {
-    active=true;phase=nextPhase;phaseStarted=performance.now();rotationStartedAt=phaseStarted;lastFrame=0;
+    active=true;phase=nextPhase;phaseStarted=performance.now();lastFrame=0;
     if(!raf) raf=requestAnimationFrame(draw);
   }
 
   function dissolveSettingsScreen() {
     const overlay = document.getElementById("enclaveSettingsOverlay");
     const panel = overlay?.querySelector(".enclave-settings-panel");
-    if (!overlay || overlay.classList.contains("hidden") || !panel) return null;
-    if (overlay.dataset.futureDissolving === "true") return settingsDissolvePromise;
+    if (!overlay || overlay.classList.contains("hidden") || !panel || overlay.dataset.futureDissolving === "true") return 0;
     overlay.dataset.futureDissolving = "true";
 
-    settingsDissolvePromise = new Promise(resolve => {
-      // Snapshot the visible settings UI as thousands of tiny points. Text glyph
-      // rectangles and real control/panel surfaces both contribute particles.
-      const rect = panel.getBoundingClientRect();
-      const layer = document.createElement("canvas");
-      layer.className = "future-dissolve-canvas";
-      layer.setAttribute("aria-hidden", "true");
-      const scale = Math.min(devicePixelRatio || 1, 1.5);
-      layer.width = Math.round(window.innerWidth * scale);
-      layer.height = Math.round(window.innerHeight * scale);
-      layer.style.width = "100vw";
-      layer.style.height = "100vh";
-      document.body.appendChild(layer);
-      const paint = layer.getContext("2d");
-      paint.setTransform(scale, 0, 0, scale, 0, 0);
+    // Snapshot the visible settings UI as thousands of tiny points. Text glyph
+    // rectangles and real control/panel surfaces both contribute particles.
+    const rect = panel.getBoundingClientRect();
+    const layer = document.createElement("canvas");
+    layer.className = "future-dissolve-canvas";
+    layer.setAttribute("aria-hidden", "true");
+    layer.width = Math.round(window.innerWidth * Math.min(devicePixelRatio || 1, 1.5));
+    layer.height = Math.round(window.innerHeight * Math.min(devicePixelRatio || 1, 1.5));
+    layer.style.width = "100vw";
+    layer.style.height = "100vh";
+    document.body.appendChild(layer);
+    const paint = layer.getContext("2d");
+    const scale = Math.min(devicePixelRatio || 1, 1.5);
+    paint.setTransform(scale, 0, 0, scale, 0, 0);
 
-      const surfaces = [panel, ...panel.querySelectorAll("h1,h2,h3,p,button,label,input,select,textarea,.settings-tab,[role=tab],.settings-section,.settings-option,svg")]
-        .map(el => ({ el, r: el.getBoundingClientRect() }))
-        .filter(item => item.r.width > 2 && item.r.height > 2);
-      const samples = [];
-      const addSample = (x, y, color, size = 1.7) => {
-        if (x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight) samples.push({ x, y, color, size });
+    const surfaces = [panel, ...panel.querySelectorAll("h1,h2,h3,p,button,label,input,select,textarea,.settings-tab,[role=tab],.settings-section,.settings-option,svg")]
+      .map(el => ({ el, r: el.getBoundingClientRect() }))
+      .filter(item => item.r.width > 2 && item.r.height > 2);
+    const samples = [];
+    const addSample = (x, y, color, size = 1.7) => {
+      if (x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight) samples.push({ x, y, color, size });
+    };
+
+    // Sample panel/control surfaces in a fine pixel grid.
+    for (const {el, r} of surfaces) {
+      const style = getComputedStyle(el);
+      const bg = style.backgroundColor;
+      const fg = style.color || "#dff7ff";
+      const opaque = bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)";
+      const step = Math.max(4, Math.min(8, Math.round(Math.sqrt((r.width*r.height)/1800))));
+      for (let y = r.top + 1; y < r.bottom; y += step) {
+        for (let x = r.left + 1; x < r.right; x += step) {
+          const edge = x-r.left < step || r.right-x < step || y-r.top < step || r.bottom-y < step;
+          if (opaque ? Math.random() < .42 : edge && Math.random() < .18) addSample(x, y, opaque ? bg : fg, rand(1.1, 2.3));
+        }
+      }
+    }
+
+    // Text is sampled per glyph rectangle, so labels break apart at their real positions.
+    const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+    let textNode;
+    while ((textNode = walker.nextNode())) {
+      if (!textNode.nodeValue.trim()) continue;
+      const range = document.createRange();
+      const parent = textNode.parentElement;
+      const color = parent ? getComputedStyle(parent).color : "#dff7ff";
+      for (let i = 0; i < textNode.nodeValue.length; i++) {
+        range.setStart(textNode, i); range.setEnd(textNode, i + 1);
+        const r = range.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const n = Math.max(1, Math.ceil((r.width*r.height)/5));
+        for (let k=0;k<n;k++) addSample(r.left+Math.random()*r.width, r.top+Math.random()*r.height, color, rand(.8,1.65));
+      }
+    }
+
+    // Keep the particle field dense but bounded on mobile.
+    const max = window.matchMedia("(pointer: coarse)").matches ? 1250 : 2200;
+    if (samples.length > max) {
+      for (let i=samples.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [samples[i],samples[j]]=[samples[j],samples[i]]; }
+      samples.length = max;
+    }
+    const cx = innerWidth/2, cy = innerHeight/2;
+    const orbRadius = Math.min(innerWidth, innerHeight) * (innerWidth < 700 ? .18 : .205);
+    const dots = samples.map((p, i) => {
+      const angle = Math.random()*Math.PI*2;
+      const spread = Math.max(innerWidth,innerHeight) * (.28 + Math.random()*.68);
+      const targetAngle = Math.random()*Math.PI*2;
+      const targetY = Math.random()*2-1;
+      const targetR = Math.sqrt(1-targetY*targetY);
+      return {
+        ...p,
+        mx: cx + Math.cos(angle)*spread,
+        my: cy + Math.sin(angle)*spread,
+        tx: cx + Math.cos(targetAngle)*targetR*orbRadius,
+        ty: cy + targetY*orbRadius,
+        delay: Math.random()*.22,
+        phase: Math.random()*Math.PI*2
       };
-
-      // Sample panel/control surfaces in a fine pixel grid.
-      for (const {el, r} of surfaces) {
-        const style = getComputedStyle(el);
-        const bg = style.backgroundColor;
-        const fg = style.color || "#dff7ff";
-        const opaque = bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)";
-        const step = Math.max(4, Math.min(8, Math.round(Math.sqrt((r.width*r.height)/1800))));
-        for (let y = r.top + 1; y < r.bottom; y += step) {
-          for (let x = r.left + 1; x < r.right; x += step) {
-            const edge = x-r.left < step || r.right-x < step || y-r.top < step || r.bottom-y < step;
-            if (opaque ? Math.random() < .42 : edge && Math.random() < .18) addSample(x, y, opaque ? bg : fg, rand(1.1, 2.3));
-          }
-        }
-      }
-
-      // Text is sampled per glyph rectangle, so labels break apart at their real positions.
-      const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
-      let textNode;
-      while ((textNode = walker.nextNode())) {
-        if (!textNode.nodeValue.trim()) continue;
-        const range = document.createRange();
-        const parent = textNode.parentElement;
-        const color = parent ? getComputedStyle(parent).color : "#dff7ff";
-        for (let i = 0; i < textNode.nodeValue.length; i++) {
-          range.setStart(textNode, i); range.setEnd(textNode, i + 1);
-          const r = range.getBoundingClientRect();
-          if (!r.width || !r.height) continue;
-          const n = Math.max(1, Math.ceil((r.width*r.height)/5));
-          for (let k=0;k<n;k++) addSample(r.left+Math.random()*r.width, r.top+Math.random()*r.height, color, rand(.8,1.65));
-        }
-      }
-
-      // Preserve the original dense particle count: 1,250 on touch devices,
-      // 2,200 on desktop. Do not thin this field to the much smaller idle-orb count.
-      const max = window.matchMedia("(pointer: coarse)").matches ? 1250 : 2200;
-      if (samples.length > max) {
-        for (let i=samples.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [samples[i],samples[j]]=[samples[j],samples[i]]; }
-        samples.length = max;
-      }
-
-      const cx = innerWidth/2, cy = innerHeight/2;
-      const orbRadius = Math.min(innerWidth, innerHeight) * (innerWidth < 700 ? .18 : .205);
-      const golden = Math.PI * (3 - Math.sqrt(5));
-      const handoffAt = performance.now() + 2250;
-      const dots = samples.map((p, i) => {
-        const sphereY = 1 - (i / Math.max(1, samples.length - 1)) * 2;
-        const sphereRadius = Math.sqrt(1 - sphereY * sphereY);
-        const theta = golden * i;
-        const spread = rand(.96, 1.04);
-        const sphereX = Math.cos(theta) * sphereRadius * spread;
-        const sphereZ = Math.sin(theta) * sphereRadius * spread;
-        const depth = 1 / (1.8 - sphereZ * .52);
-        const angle = Math.random()*Math.PI*2;
-        const scatter = Math.max(innerWidth,innerHeight) * (.28 + Math.random()*.68);
-        const seed = rand(0, Math.PI*2);
-        const drift = rand(.3, 1.25);
-        // Pre-compensate the live renderer's breathing so the first canvas frame
-        // lands on the exact same screen coordinates as the dissolve particles.
-        const pulse = 1 + .035*Math.sin(handoffAt*.0011 + seed*2);
-        const organic = 1 + .075*Math.sin(seed + handoffAt*.0007*drift) + .035*Math.cos(seed*2 - handoffAt*.0004);
-        const scaleFix = pulse * organic;
-        return {
-          ...p,
-          sphereX, sphereY: sphereY * spread, sphereZ,
-          mx: cx + Math.cos(angle)*scatter,
-          my: cy + Math.sin(angle)*scatter,
-          tx: cx + sphereX*orbRadius*depth,
-          ty: cy + sphereY*spread*orbRadius*depth,
-          liveX: sphereX / scaleFix,
-          liveY: (sphereY * spread) / scaleFix,
-          liveZ: sphereZ,
-          seed,
-          drift,
-          delay: Math.random()*.22,
-          phase: Math.random()*Math.PI*2
-        };
-      });
-
-      panel.classList.add("future-settings-disintegrating");
-      const duration = 2250;
-      const startAt = performance.now();
-      const ease = t => t*t*(3-2*t);
-      // Start the hub's opacity transition near the end, but keep the dissolve
-      // layer above it until the canvas has received the completed particle set.
-      window.setTimeout(() => hub.classList.add("is-active"), duration - 720);
-
-      function render(now) {
-        const t = Math.min(1, (now-startAt)/duration);
-        paint.clearRect(0,0,innerWidth,innerHeight);
-        for (const p of dots) {
-          const local = Math.max(0, Math.min(1, (t-p.delay)/.92));
-          let x, y, alpha, size;
-          if (local < .55) {
-            const q = ease(local/.55);
-            x = p.x+(p.mx-p.x)*q; y = p.y+(p.my-p.y)*q;
-            alpha = .96; size = p.size*(1+.22*Math.sin(q*Math.PI));
-          } else {
-            const q = ease((local-.55)/.45);
-            x = p.mx+(p.tx-p.mx)*q; y = p.my+(p.ty-p.my)*q;
-            alpha = 1-q*.08; size = p.size*(1-q*.32);
-          }
-          const shimmer = .78 + .22*Math.sin(now*.008+p.phase);
-          paint.globalAlpha = alpha*shimmer;
-          paint.fillStyle = p.color;
-          paint.shadowColor = "rgba(52,190,255,.8)";
-          paint.shadowBlur = 3.5;
-          paint.fillRect(x, y, size, size);
-        }
-        paint.globalAlpha = 1; paint.shadowBlur = 0;
-        if (t < 1) {
-          requestAnimationFrame(render);
-          return;
-        }
-
-        // Transfer every visible dissolve particle into the live 3D renderer.
-        // No timer can reveal the seeded placeholder orb before this handoff.
-        const nowHandoff = performance.now();
-        particles = dots.map(p => ({
-          x: p.liveX, y: p.liveY, z: p.liveZ,
-          size: Math.max(.75, Math.min(1.9, p.size*.68)),
-          seed: p.seed,
-          startX: p.liveX, startY: p.liveY, startZ: p.liveZ,
-          drift: p.drift,
-          alpha: rand(.72, 1)
-        }));
-        rotationStartedAt = nowHandoff;
-        hub.classList.add("is-active");
-        startAnimation("running");
-        // Remove the settings backdrop now, while the dissolve canvas still
-        // covers the hub. This lets the live orb show through the crossfade.
-        overlay.classList.add("hidden");
-        layer.style.transition = "opacity 180ms linear";
-        layer.style.opacity = "0";
-
-        // The live canvas is already drawing underneath before the last old
-        // dissolve pixels fade away.
-        window.setTimeout(() => {
-          layer.remove();
-          panel.classList.remove("future-settings-disintegrating");
-          overlay.dataset.futureDissolving = "false";
-          resolve(true);
-        }, 190);
-      }
-      requestAnimationFrame(render);
     });
 
-    return settingsDissolvePromise;
+    panel.classList.add("future-settings-disintegrating");
+    const duration = 2250;
+    const startAt = performance.now();
+    const ease = t => t*t*(3-2*t);
+    function render(now) {
+      const t = Math.min(1, (now-startAt)/duration);
+      paint.clearRect(0,0,innerWidth,innerHeight);
+      for (const p of dots) {
+        const local = Math.max(0, Math.min(1, (t-p.delay)/.92));
+        let x, y, alpha, size;
+        if (local < .55) {
+          const q = ease(local/.55);
+          x = p.x+(p.mx-p.x)*q; y = p.y+(p.my-p.y)*q;
+          alpha = .96; size = p.size*(1+.22*Math.sin(q*Math.PI));
+        } else {
+          const q = ease((local-.55)/.45);
+          x = p.mx+(p.tx-p.mx)*q; y = p.my+(p.ty-p.my)*q;
+          alpha = 1-q*.08; size = p.size*(1-q*.32);
+        }
+        const shimmer = .78 + .22*Math.sin(now*.008+p.phase);
+        paint.globalAlpha = alpha*shimmer;
+        paint.fillStyle = p.color;
+        paint.shadowColor = "rgba(52,190,255,.8)";
+        paint.shadowBlur = 3.5;
+        paint.fillRect(x, y, size, size);
+      }
+      paint.globalAlpha = 1; paint.shadowBlur = 0;
+      if (t < 1) requestAnimationFrame(render);
+      else {
+        layer.remove();
+        overlay.classList.add("hidden");
+        panel.classList.remove("future-settings-disintegrating");
+        overlay.dataset.futureDissolving = "false";
+      }
+    }
+    requestAnimationFrame(render);
+    return duration;
   }
 
   function restoreSearch() {
@@ -421,7 +366,8 @@
   function showHub(animate = false) {
     if (localStorage.getItem("enclaveFutureMode") !== "true" || home.classList.contains("hidden")) return;
     futureDestination = null;
-    const dissolvePromise = settingsDissolvePromise || dissolveSettingsScreen();
+    const dissolveDuration = pendingSettingsDissolveDuration || dissolveSettingsScreen();
+    pendingSettingsDissolveDuration = 0;
     hub.classList.remove("is-searching");
     if (searchBox) { const input = searchBox.querySelector("#chatSearch"); if (input) input.value = ""; }
     if (searchResults) searchResults.replaceChildren();
@@ -429,28 +375,18 @@
     returnButton.classList.remove("is-visible");
     hub.classList.remove("is-shutting-down","is-routing");
     resize();
-
     const activate = () => {
       hub.classList.add("is-active");
       if (animate) startAnimation(reducedMotion ? "running" : "opening");
       else {
         phase = "running";
         phaseStarted = performance.now();
-        rotationStartedAt = phaseStarted;
         active = true;
         if (!raf) raf = requestAnimationFrame(draw);
       }
     };
-
-    if (dissolvePromise) {
-      // The dissolve owns activation and performs the particle handoff itself.
-      // Wait for its actual animation completion, never a guessed duration timer.
-      dissolvePromise.then(() => {
-        if (settingsDissolvePromise === dissolvePromise) settingsDissolvePromise = null;
-      });
-    } else {
-      activate();
-    }
+    if (dissolveDuration) window.setTimeout(activate, Math.max(0, dissolveDuration - 420));
+    else activate();
   }
 
   function shutdown() {
@@ -569,7 +505,7 @@
     const close = event.target.closest(".group-info-close");
     const backdrop = event.target === overlay;
     if ((close && overlay.contains(close)) || backdrop) {
-      dissolveSettingsScreen();
+      pendingSettingsDissolveDuration = dissolveSettingsScreen();
     }
   }, true);
 
