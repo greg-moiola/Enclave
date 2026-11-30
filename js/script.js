@@ -8816,6 +8816,74 @@ function loadNexusEngine() {
   return nexusEnginePromise;
 }
 
+// Comandi rapidi di EnclaveAI. Il comando resta visibile nel messaggio inviato,
+// ma viene interpretato qui per scegliere il motore o il tipo di risposta.
+const ENCLAVE_AI_COMMANDS = [
+    { name: "volti", label: "Analisi volti", description: "Rileva volti e stima le espressioni", icon: "◉" },
+    { name: "analizza", label: "Analisi immagine", description: "Riconosce oggetti e classifica la scena", icon: "⌕" },
+    { name: "immagine", label: "Crea immagine", description: "Genera un'immagine con FLUX", icon: "✦" },
+    { name: "spiega", label: "Spiega", description: "Spiegazione chiara, passo dopo passo", icon: "?" },
+    { name: "riassumi", label: "Riassumi", description: "Riassunto dei punti essenziali", icon: "≡" },
+    { name: "traduci", label: "Traduci", description: "Traduzione del testo", icon: "⇄" },
+    { name: "approfondisci", label: "Approfondisci", description: "Analisi più dettagliata di un argomento", icon: "＋" }
+];
+
+const ENCLAVE_AI_COMMAND_INSTRUCTIONS = {
+    spiega: "Spiega in modo chiaro, graduale e comprensibile, definendo i termini difficili e usando un esempio quando utile.\n\nRichiesta: ",
+    riassumi: "Fai un riassunto fedele e ordinato, mettendo in evidenza i concetti e le informazioni essenziali.\n\nContenuto: ",
+    traduci: "Traduci il testo fornito in italiano, salvo diversa lingua esplicitamente richiesta. Mantieni significato e tono.\n\nTesto: ",
+    approfondisci: "Approfondisci l'argomento con dettagli, contesto e collegamenti utili, senza divagare.\n\nArgomento: "
+};
+
+function parseEnclaveAICommand(text) {
+    const match = String(text || "").match(/^\/(volti|analizza|immagine|spiega|riassumi|traduci|approfondisci)(?=\s|$)/i);
+    if (!match) return null;
+    return {
+        name: match[1].toLowerCase(),
+        prompt: String(text).slice(match[0].length).trim()
+    };
+}
+
+function updateEnclaveAICommandMenu() {
+    if (!enclaveAIOverlay) return;
+    const input = enclaveAIOverlay.querySelector("#enclaveAIInput");
+    const menu = enclaveAIOverlay.querySelector("#enclaveAICommandMenu");
+    if (!input || !menu) return;
+
+    const value = input.value;
+    const match = value.match(/^\/([a-z-]*)$/i);
+    if (!match) {
+        menu.hidden = true;
+        menu.replaceChildren();
+        return;
+    }
+
+    const query = match[1].toLowerCase();
+    const filtered = ENCLAVE_AI_COMMANDS.filter(command => command.name.startsWith(query));
+    menu.replaceChildren();
+    if (!filtered.length) {
+        menu.hidden = true;
+        return;
+    }
+
+    filtered.forEach(command => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "enclave-ai-command-option";
+        option.innerHTML = `<span class="enclave-ai-command-icon" aria-hidden="true">${command.icon}</span><span class="enclave-ai-command-copy"><strong>/${command.name} · ${command.label}</strong><small>${command.description}</small></span>`;
+        option.addEventListener("pointerdown", event => event.preventDefault());
+        option.addEventListener("click", () => {
+            input.value = `/${command.name} `;
+            menu.hidden = true;
+            menu.replaceChildren();
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+        });
+        menu.appendChild(option);
+    });
+    menu.hidden = false;
+}
+
 // Allegato temporaneo di EnclaveAI
 let enclaveAIAttachment = null;
 let enclaveAIAttachmentUrl = null;
@@ -8859,6 +8927,8 @@ function buildEnclaveAIPanel() {
         </div>
 
 <form class="enclave-ai-composer" id="enclaveAIForm">
+
+<div class="enclave-ai-command-menu" id="enclaveAICommandMenu" role="listbox" aria-label="Comandi EnclaveAI" hidden></div>
 
 <div class="enclave-ai-attachment" id="enclaveAIAttachmentPreview" hidden>
   <div class="enclave-ai-attachment-thumbnail" id="enclaveAIAttachmentThumbnail"></div>
@@ -8986,7 +9056,13 @@ attachmentPreview.hidden = false;
         attachmentThumbnail.replaceChildren();
     });
 
-    overlay.querySelector("#enclaveAIInput").addEventListener("keydown", e => {
+    const composerInput = overlay.querySelector("#enclaveAIInput");
+    composerInput.addEventListener("input", updateEnclaveAICommandMenu);
+    composerInput.addEventListener("keydown", e => {
+        if (e.key === "Escape") {
+            const menu = overlay.querySelector("#enclaveAICommandMenu");
+            if (menu && !menu.hidden) { e.preventDefault(); menu.hidden = true; menu.replaceChildren(); return; }
+        }
         if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); overlay.querySelector("#enclaveAIForm").requestSubmit(); }
     });
     return overlay;
@@ -9100,21 +9176,6 @@ function messagesForEnclaveAI(messages) {
         }));
 }
 
-// Rinnova sempre il token Firebase prima di contattare il Worker EnclaveAI.
-// Questo evita di riutilizzare un ID token scaduto o non aggiornato.
-async function getEnclaveAIFreshIdToken() {
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
-        throw new Error("Sessione Enclave assente. Accedi nuovamente al tuo account.");
-    }
-
-    const idToken = await currentUser.getIdToken(true);
-    if (!idToken) {
-        throw new Error("Non è stato possibile rinnovare la sessione Enclave.");
-    }
-    return idToken;
-}
-
 async function requestEnclaveAIAnswer(idToken, messages) {
     const response = await fetch(ENCLAVE_AI_WORKER_URL, {
         method: "POST",
@@ -9155,35 +9216,36 @@ async function createEnclaveAIImageDataUrl(file) {
     }
 }
 
+async function requestEnclaveAIImageAnalysis(idToken, file, prompt, nexusContext) {
+    const image = await createEnclaveAIImageDataUrl(file);
+    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+        body: JSON.stringify({
+            action: "analyze-image",
+            image,
+            prompt: prompt || "Analizza in modo completo l'immagine allegata.",
+            nexusContext: nexusContext || ""
+        })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Analisi visiva non disponibile (${response.status}).`);
+    return typeof result.analysis === "string" ? result.analysis.trim() : "";
+}
 
 async function requestEnclaveAIImageGeneration(idToken, prompt) {
     const response = await fetch(ENCLAVE_AI_WORKER_URL, {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${idToken}`
-        },
-        body: JSON.stringify({
-            action: "generate-image",
-            prompt
-        })
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+        body: JSON.stringify({ action: "generate-image", prompt })
     });
-
     const result = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-        throw new Error(
-            result.error || `Generazione immagine non disponibile (${response.status}).`
-        );
-    }
-
-    if (typeof result.imageBase64 !== "string" || !result.imageBase64) {
+    if (!response.ok) throw new Error(result.error || `Generazione immagine non disponibile (${response.status}).`);
+    if (typeof result.image !== "string" || !result.image) {
         throw new Error("Il generatore non ha restituito un'immagine valida.");
     }
-
-    return `data:${result.mimeType || "image/jpeg"};base64,${result.imageBase64}`;
+    return `data:${result.mimeType || "image/jpeg"};base64,${result.image}`;
 }
-
 
 function isEnclaveAIImageGenerationRequest(text) {
     return /\b(?:genera(?:re)?|crea(?:re|mi)?|disegna(?:re)?|realizza(?:re)?|produci|fammi)\b[\s\S]{0,120}\b(?:un['’]?immagine|una\s+immagine|immagine|illustrazione|disegno|fotografia|foto)\b/i.test(text || "");
@@ -9379,30 +9441,6 @@ function renderEnclaveAINexusReport(visualData) {
     });
     report.appendChild(stats);
 
-    if (visualData.sceneAnalysis) {
-        const scenePanel = document.createElement("div");
-        scenePanel.className = "enclave-ai-nexus-scene-summary";
-        const sceneTitle = document.createElement("strong");
-        sceneTitle.textContent = "SCENA E OGGETTI · ANALISI LOCALE";
-        scenePanel.appendChild(sceneTitle);
-        const sceneList = document.createElement("div");
-        sceneList.className = "enclave-ai-nexus-scene-tags";
-        (visualData.sceneAnalysis.scenes || []).slice(0, 5).forEach(item => {
-            const tag = document.createElement("span");
-            tag.textContent = `${item.label} · ${item.confidence}%`;
-            sceneList.appendChild(tag);
-        });
-        scenePanel.appendChild(sceneList);
-        const objectSummary = document.createElement("p");
-        const objectCounts = new Map();
-        (visualData.sceneAnalysis.objects || []).forEach(item => objectCounts.set(item.label, (objectCounts.get(item.label) || 0) + 1));
-        objectSummary.textContent = objectCounts.size
-            ? "Oggetti rilevati: " + [...objectCounts.entries()].map(([label, count]) => count > 1 ? `${label} ×${count}` : label).join(", ")
-            : "Nessun oggetto riconosciuto con sufficiente confidenza.";
-        scenePanel.appendChild(objectSummary);
-        report.appendChild(scenePanel);
-    }
-
     const frames = document.createElement("div");
     frames.className = `enclave-ai-nexus-frames${visualData.type === "video" ? " is-video" : ""}`;
 
@@ -9474,66 +9512,148 @@ function renderEnclaveAINexusReport(visualData) {
     return report;
 }
 
-async function analyzeEnclaveAIAttachment(onProgress = () => {}) {
+function renderEnclaveAINexusSceneReport(visualData) {
+    if (!visualData || !Array.isArray(visualData.frames)) return null;
+    const report = document.createElement("section");
+    report.className = "enclave-ai-nexus-report enclave-ai-scene-report";
+    report.setAttribute("aria-label", "Risultati di analisi oggetti e scena NEXUS");
+
+    const totalObjects = visualData.frames.reduce((sum, frame) => sum + (frame.objects?.length || 0), 0);
+    const header = document.createElement("div");
+    header.className = "enclave-ai-nexus-report-header";
+    header.innerHTML = `<div><span class="enclave-ai-nexus-overline">NEXUS / SCENE INTELLIGENCE</span><strong>Analisi di oggetti e ambiente</strong></div><span class="enclave-ai-verified"><i></i> COMPLETATA</span>`;
+    report.appendChild(header);
+
+    const stats = document.createElement("div");
+    stats.className = "enclave-ai-nexus-stats";
+    [[String(totalObjects), "OGGETTI RILEVATI"], [String(visualData.frames.length), "FRAME ANALIZZATI"], [visualData.durationMs ? `${visualData.durationMs} ms` : "LOCALE", "ELABORAZIONE"]].forEach(([value, label]) => {
+        const item = document.createElement("div");
+        item.className = "enclave-ai-nexus-stat";
+        const strong = document.createElement("strong"); strong.textContent = value;
+        const small = document.createElement("span"); small.textContent = label;
+        item.append(strong, small); stats.appendChild(item);
+    });
+    report.appendChild(stats);
+
+    visualData.frames.forEach((frame, index) => {
+        const card = document.createElement("article");
+        card.className = "enclave-ai-scene-frame";
+        const title = document.createElement("strong");
+        title.textContent = visualData.frames.length > 1 ? `FRAME ${String(index + 1).padStart(2, "0")}` : "SCENA RILEVATA";
+        card.appendChild(title);
+
+        if (frame.scenes?.length) {
+            const sceneList = document.createElement("div");
+            sceneList.className = "enclave-ai-scene-tags";
+            frame.scenes.slice(0, 4).forEach(scene => {
+                const tag = document.createElement("span");
+                tag.textContent = `${scene.label} · ${scene.confidence}%`;
+                sceneList.appendChild(tag);
+            });
+            card.appendChild(sceneList);
+        }
+
+        const objects = document.createElement("div");
+        objects.className = "enclave-ai-scene-objects";
+        if (frame.objects?.length) {
+            frame.objects.slice(0, 16).forEach(object => {
+                const item = document.createElement("span");
+                item.textContent = `${object.label} · ${object.confidence}%`;
+                objects.appendChild(item);
+            });
+        } else {
+            const empty = document.createElement("span");
+            empty.textContent = "Nessun oggetto riconosciuto con sufficiente sicurezza";
+            objects.appendChild(empty);
+        }
+        card.appendChild(objects);
+        report.appendChild(card);
+    });
+
+    const footer = document.createElement("div");
+    footer.className = "enclave-ai-nexus-report-footer";
+    footer.textContent = "Rilevamento oggetti e classificazione della scena eseguiti localmente con COCO-SSD e CLIP. Le classificazioni sono stime del modello.";
+    report.appendChild(footer);
+    return report;
+}
+
+async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti") {
     if (!enclaveAIAttachment) return { context: "", visualData: null };
 
     const file = enclaveAIAttachment;
     const startedAt = performance.now();
-    onProgress("CARICAMENTO NEXUS", "Caricamento dei moduli di visione artificiale sul dispositivo…", 12);
+    const sceneMode = mode === "analizza";
+    onProgress("CARICAMENTO NEXUS", sceneMode
+        ? "Caricamento dei moduli COCO-SSD e CLIP sul dispositivo…"
+        : "Caricamento del modulo Human Engine sul dispositivo…", 12);
     const nexus = await loadNexusEngine();
-    onProgress("INIZIALIZZAZIONE MOTORE", "Modello facciale e rete di stima delle espressioni pronti per l'inferenza…", 38);
+
+    const makePreview = (source, maxDimension = 1200, quality = 0.82) => {
+        const width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+        const height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+        const scale = Math.min(1, maxDimension / Math.max(width, height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Impossibile preparare l'anteprima dell'analisi.");
+        context.drawImage(source, 0, 0, canvas.width, canvas.height);
+        return { src: canvas.toDataURL("image/jpeg", quality), width, height };
+    };
+
+    const analyzeFrame = async (source, frameIndex, timestamp = null, progress = 64) => {
+        if (sceneMode) {
+            onProgress("ANALISI OGGETTI E SCENA", "COCO-SSD rileva gli oggetti; CLIP classifica il contesto visivo…", progress);
+            const result = await nexus.analyzeSceneImage(source, update => {
+                if (update?.message) onProgress("ANALISI OGGETTI E SCENA", update.message, progress);
+            });
+            const preview = makePreview(source, 1200, 0.80);
+            return {
+                scene: result,
+                frame: { ...preview, timestamp, objects: result.objects, scenes: result.scenes }
+            };
+        }
+
+        onProgress("SCANSIONE VOLTI", "Human Engine sta rilevando i volti e stimando le espressioni…", progress);
+        const result = await nexus.analyzeImage(source);
+        const preview = makePreview(source, 1200, 0.82);
+        return {
+            face: result,
+            frame: { ...preview, timestamp, faces: result.faces }
+        };
+    };
 
     if (file.type.startsWith("image/")) {
         const image = new Image();
         image.src = enclaveAIAttachmentUrl;
         await image.decode();
-        onProgress("SCANSIONE IMMAGINE", "NEXUS sta analizzando i pixel e cercando volti…", 64);
-        const result = await nexus.analyzeImage(image);
-        onProgress("ANALISI SCENA", "NEXUS sta classificando l'ambiente e rilevando gli oggetti…", 76);
-        const sceneResult = await nexus.analyzeSceneImage(image, progress => {
-            const progressValue = 76 + Math.round((progress.current / Math.max(1, progress.total)) * 14);
-            onProgress("ANALISI SCENA", progress.message, progressValue);
-        });
+        onProgress("INIZIALIZZAZIONE MOTORE", sceneMode
+            ? "Avvio del motore di riconoscimento oggetti e scene…"
+            : "Avvio del motore facciale e della stima delle espressioni…", 38);
+        const result = await analyzeFrame(image, 0, null, 64);
         const durationMs = Math.round(performance.now() - startedAt);
-        onProgress("MAPPATURA RILEVAMENTI", `${result.faceCount} volti rilevati. Preparazione della mappa visiva…`, 92);
-        const previewCanvas = document.createElement("canvas");
-        const previewScale = Math.min(1, 1200 / image.naturalWidth);
-        previewCanvas.width = Math.max(1, Math.round(image.naturalWidth * previewScale));
-        previewCanvas.height = Math.max(1, Math.round(image.naturalHeight * previewScale));
-        const previewContext = previewCanvas.getContext("2d");
-        previewContext.drawImage(image, 0, 0, previewCanvas.width, previewCanvas.height);
-        const previewSource = previewCanvas.toDataURL("image/jpeg", 0.82);
 
-        const faces = result.faces.map((face, index) => {
+        if (sceneMode) {
+            const objects = result.scene.objects || [];
+            const scenes = result.scene.scenes || [];
+            const context = [
+                "Analisi NEXUS locale di oggetti e scena:",
+                scenes.length ? "Contesto visivo più probabile: " + scenes.map(item => `${item.label} (${item.confidence}%)`).join(", ") + "." : "Contesto visivo non classificato.",
+                objects.length ? "Oggetti rilevati: " + objects.map(item => `${item.label} (${item.confidence}%)`).join(", ") + "." : "Nessun oggetto riconosciuto con sufficiente sicurezza."
+            ].join("\n");
+            onProgress("MAPPATURA RILEVAMENTI", `${objects.length} oggetti rilevati. Preparazione del rapporto…`, 92);
+            return { context, visualData: { type: "scene", durationMs, frames: [result.frame] } };
+        }
+
+        const faces = result.face.faces.map((face, index) => {
             const expression = face.mainExpression
                 ? `${face.mainExpression} (${face.confidence}%)`
                 : "Espressione non determinata con sufficiente sicurezza";
             return `Volto ${index + 1}: espressione prevalente ${expression}.`;
         });
-        const sceneLines = sceneResult.scenes.map((item, index) =>
-            `Possibile tipologia di scena ${index + 1}: ${item.label} (confidenza CLIP ${item.confidence}%).`
-        );
-        const objectLines = sceneResult.objects.map(item =>
-            `Oggetto rilevato: ${item.label} (confidenza ${item.confidence}%).`
-        );
-        const context = [
-            "Analisi visiva locale NEXUS:",
-            `Dimensioni immagine: ${sceneResult.width} × ${sceneResult.height}.`,
-            `Volti rilevati: ${result.faceCount}.`,
-            ...faces,
-            sceneLines.length ? "Classificazione semantica della scena (CLIP, risultati probabilistici):" : "CLIP non ha restituito classificazioni della scena.",
-            ...sceneLines,
-            objectLines.length ? "Oggetti rilevati da COCO-SSD:" : "COCO-SSD non ha rilevato oggetti sopra la soglia impostata.",
-            ...objectLines,
-            "Nota: le classificazioni CLIP sono ipotesi ordinate per similarità, non didascalie certe né identificazioni di luoghi famosi."
-        ].join("\n");
-        return {
-            context,
-            visualData: {
-                type: "image", durationMs, sceneAnalysis: sceneResult,
-                frames: [{ src: previewSource, width: image.naturalWidth, height: image.naturalHeight, faces: result.faces }]
-            }
-        };
+        const context = ["Analisi NEXUS dei volti:", `Volti rilevati: ${result.face.faceCount}.`, ...faces].join("\n");
+        onProgress("MAPPATURA RILEVAMENTI", `${result.face.faceCount} volti rilevati. Preparazione della mappa visiva…`, 92);
+        return { context, visualData: { type: "image", durationMs, frames: [result.frame] } };
     }
 
     if (file.type.startsWith("video/")) {
@@ -9542,7 +9662,6 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}) {
         video.muted = true;
         video.playsInline = true;
         video.preload = "auto";
-
         try {
             await new Promise((resolve, reject) => {
                 video.onloadedmetadata = resolve;
@@ -9555,17 +9674,15 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}) {
                     video.onerror = () => reject(new Error("Impossibile leggere il primo fotogramma del video."));
                 });
             }
-
             const timestamps = [0, video.duration / 2, Math.max(0, video.duration - 0.1)];
             const canvas = document.createElement("canvas");
             const context2d = canvas.getContext("2d");
             if (!context2d) throw new Error("Impossibile preparare l'analisi video.");
             const frames = [];
-            const results = [];
-
+            const summaries = [];
             for (let index = 0; index < timestamps.length; index++) {
                 const timestamp = timestamps[index];
-                onProgress(`ANALISI FRAME 0${index + 1}/03`, `Esame del fotogramma a ${timestamp.toFixed(1)} secondi…`, 48 + index * 16);
+                onProgress(`ANALISI FRAME 0${index + 1}/03`, `Esame del fotogramma a ${timestamp.toFixed(1)} secondi…`, 42 + index * 18);
                 if (Math.abs(video.currentTime - timestamp) > 0.01) {
                     await new Promise((resolve, reject) => {
                         video.onseeked = resolve;
@@ -9576,184 +9693,167 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}) {
                 canvas.width = video.videoWidth;
                 canvas.height = video.videoHeight;
                 context2d.drawImage(video, 0, 0, canvas.width, canvas.height);
-                const result = await nexus.analyzeImage(canvas);
-                results.push({ timestamp, faceCount: result.faceCount, faces: result.faces });
-                const previewCanvas = document.createElement("canvas");
-                const previewScale = Math.min(1, 960 / canvas.width);
-                previewCanvas.width = Math.max(1, Math.round(canvas.width * previewScale));
-                previewCanvas.height = Math.max(1, Math.round(canvas.height * previewScale));
-                const previewContext = previewCanvas.getContext("2d");
-                previewContext.drawImage(canvas, 0, 0, previewCanvas.width, previewCanvas.height);
-                frames.push({ src: previewCanvas.toDataURL("image/jpeg", 0.76), width: canvas.width, height: canvas.height, timestamp, faces: result.faces });
+                const result = await analyzeFrame(canvas, index, timestamp, 48 + index * 16);
+                frames.push(result.frame);
+                summaries.push(sceneMode ? result.scene : result.face);
             }
-
-            const totalFaces = results.reduce((total, frame) => total + frame.faceCount, 0);
-            const details = results.map((frame, index) => {
-                const expressions = frame.faces.filter(face => face.mainExpression).map(face => face.mainExpression);
-                return `Fotogramma ${index + 1} (${frame.timestamp.toFixed(1)}s): ${frame.faceCount} volti rilevati. ${expressions.length ? "Espressioni: " + expressions.join(", ") + "." : "Nessuna espressione determinata."}`;
-            });
-            return {
-                context: [
-                    "Analisi NEXUS del video completata.",
-                    `Durata: ${video.duration.toFixed(1)} secondi.`,
-                    "Fotogrammi analizzati: 3.",
-                    `Rilevamenti complessivi di volti nei fotogrammi: ${totalFaces}.`,
-                    ...details
-                ].join("\n"),
-                visualData: { type: "video", durationMs: Math.round(performance.now() - startedAt), frames }
-            };
+            let context;
+            if (sceneMode) {
+                const objectNames = [...new Set(summaries.flatMap(item => (item.objects || []).map(object => object.label)))];
+                const sceneNames = [...new Set(summaries.flatMap(item => (item.scenes || []).slice(0, 2).map(scene => scene.label)))];
+                context = [
+                    "Analisi NEXUS locale del video:",
+                    `Durata: ${video.duration.toFixed(1)} secondi. Fotogrammi analizzati: ${frames.length}.`,
+                    `Contesti rilevati: ${sceneNames.join(", ") || "non classificati"}.`,
+                    `Oggetti rilevati nei fotogrammi: ${objectNames.join(", ") || "nessuno con sufficiente sicurezza"}.`
+                ].join("\n");
+            } else {
+                const totalFaces = summaries.reduce((total, item) => total + item.faceCount, 0);
+                const details = summaries.map((frame, index) => {
+                    const expressions = frame.faces.filter(face => face.mainExpression).map(face => face.mainExpression);
+                    return `Fotogramma ${index + 1} (${timestamps[index].toFixed(1)}s): ${frame.faceCount} volti rilevati. ${expressions.length ? "Espressioni: " + expressions.join(", ") + "." : "Nessuna espressione determinata."}`;
+                });
+                context = ["Analisi NEXUS dei volti nel video:", `Durata: ${video.duration.toFixed(1)} secondi.`, `Fotogrammi analizzati: ${frames.length}.`, `Rilevamenti complessivi: ${totalFaces}.`, ...details].join("\n");
+            }
+            return { context, visualData: { type: sceneMode ? "scene-video" : "video", durationMs: Math.round(performance.now() - startedAt), frames } };
         } finally {
             video.removeAttribute("src");
             video.load();
         }
     }
-
     throw new Error("Formato allegato non supportato.");
 }
 
-
 async function sendEnclaveAIMessage(event) {
     event.preventDefault();
-
     if (enclaveAIWaiting) return;
 
     const input = enclaveAIOverlay.querySelector("#enclaveAIInput");
     const text = input.value.trim();
+    const command = parseEnclaveAICommand(text);
+    const commandName = command?.name || "";
+    const promptText = command ? command.prompt : text;
     const hasAttachment = Boolean(enclaveAIAttachment);
-
     if (!text && !hasAttachment) return;
 
     const user = auth.currentUser;
-
     if (!user || !user.emailVerified) {
         addEnclaveAIMessage("assistant", "Devi accedere a Enclave per utilizzare EnclaveAI.");
         return;
     }
 
+    if ((commandName === "volti" || commandName === "analizza") && !hasAttachment) {
+        addEnclaveAIMessage("assistant", commandName === "volti"
+            ? "Con /volti allega un'immagine o un video da analizzare."
+            : "Con /analizza allega un'immagine o un video da analizzare.");
+        return;
+    }
+    if (commandName === "immagine" && (!promptText || hasAttachment)) {
+        addEnclaveAIMessage("assistant", hasAttachment
+            ? "Per usare /immagine, rimuovi prima l'allegato e descrivi l'immagine che vuoi creare."
+            : "Dopo /immagine scrivi cosa vuoi generare.");
+        return;
+    }
+    if (ENCLAVE_AI_COMMAND_INSTRUCTIONS[commandName] && !promptText) {
+        addEnclaveAIMessage("assistant", `Dopo /${commandName} scrivi il testo o l'argomento su cui vuoi lavorare.`);
+        return;
+    }
+
     input.value = "";
-
+    const commandMenu = enclaveAIOverlay.querySelector("#enclaveAICommandMenu");
+    if (commandMenu) { commandMenu.hidden = true; commandMenu.replaceChildren(); }
     enclaveAIOverlay.querySelector("#enclaveAIWelcome").hidden = true;
-
-    addEnclaveAIMessage(
-        "user",
-        text || "Analizza l'allegato selezionato."
-    );
+    addEnclaveAIMessage("user", text || "Analizza l'allegato selezionato.");
 
     enclaveAIWaiting = true;
-
     const send = enclaveAIOverlay.querySelector("#enclaveAISend");
     send.disabled = true;
-
-    const typing = addEnclaveAIMessage(
-        "assistant",
-        hasAttachment ? "Analizzo il file con NEXUS…" : "Sto elaborando…"
-    );
-
+    const needsLocalAnalysis = hasAttachment;
+    const usesSceneEngine = commandName === "analizza" || (commandName && commandName !== "volti" && commandName !== "immagine");
+    const typing = addEnclaveAIMessage("assistant", needsLocalAnalysis
+        ? (usesSceneEngine ? "Analizzo oggetti e ambiente con NEXUS…" : "Analizzo i volti con NEXUS…")
+        : (commandName === "immagine" ? "Preparo la generazione dell'immagine…" : "Sto elaborando…"));
     typing.classList.add("is-typing");
-
     let userMessageAdded = false;
 
     try {
-        // Le richieste esplicite di creazione immagini passano al generatore FLUX.
-        if (!hasAttachment && isEnclaveAIImageGenerationRequest(text)) {
+        const isImageGeneration = commandName === "immagine" || (!commandName && !hasAttachment && isEnclaveAIImageGenerationRequest(text));
+        if (isImageGeneration) {
+            const generationPrompt = promptText || text;
             setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Sto creando la tua immagine…");
-            const idToken = await getEnclaveAIFreshIdToken();
-            const generatedImage = await requestEnclaveAIImageGeneration(idToken, text);
-
-            enclaveAIHistory.push({ role: "user", content: text });
+            const idToken = await user.getIdToken();
+            const generatedImage = await requestEnclaveAIImageGeneration(idToken, generationPrompt);
+            enclaveAIHistory.push({ role: "user", content: generationPrompt });
             userMessageAdded = true;
             enclaveAIHistory = enclaveAIHistory.slice(-12);
             typing.remove();
             addEnclaveAIMessage("assistant", "Ecco l'immagine che ho creato per te.");
-            addEnclaveAIImageMessage(generatedImage, `Immagine generata da EnclaveAI: ${text}`);
+            addEnclaveAIImageMessage(generatedImage, `Immagine generata da EnclaveAI: ${generationPrompt}`);
             enclaveAIHistory.push({ role: "assistant", content: "Ho generato un'immagine in base alla richiesta dell'utente." });
             enclaveAIHistory = enclaveAIHistory.slice(-12);
             return;
         }
 
         let analysisContext = "";
-
-        if (hasAttachment) {
+        let cloudImageAnalysis = "";
+        if (needsLocalAnalysis) {
             const activity = createEnclaveAINexusActivity();
             typing.querySelector(".enclave-ai-bubble")?.replaceChildren(activity);
+            const mode = usesSceneEngine ? "analizza" : "volti";
             const analysis = await analyzeEnclaveAIAttachment((stage, detail, progress) => {
                 setEnclaveAINexusStage(activity, stage, detail, progress);
-            });
+            }, mode);
             analysisContext = analysis.context;
             enclaveAIAnalysisContext = analysisContext;
 
-
-
-            const report = renderEnclaveAINexusReport(analysis.visualData);
-            if (report && typing.isConnected) {
-                enclaveAIOverlay.querySelector("#enclaveAIMessages").insertBefore(report, typing);
+            // Il comando seleziona un solo motore locale: /volti usa Human Engine;
+            // /analizza usa COCO-SSD + CLIP. Nessuna seconda analisi visiva cloud.
+            if (!commandName && enclaveAIAttachment?.type.startsWith("image/")) {
+                setEnclaveAINexusStage(activity, "ANALISI SCENA", "NEXUS ha completato la scansione locale. Analisi cloud dell'intera immagine…", 94);
+                const idToken = await user.getIdToken();
+                cloudImageAnalysis = await requestEnclaveAIImageAnalysis(idToken, enclaveAIAttachment, promptText, analysisContext);
             }
-            setEnclaveAINexusStage(activity, "ANALISI COMPLETATA", "Risultati locali pronti. EnclaveAI sta elaborando la risposta…", 100);
+
+            const report = mode === "analizza"
+                ? renderEnclaveAINexusSceneReport(analysis.visualData)
+                : renderEnclaveAINexusReport(analysis.visualData);
+            if (report && typing.isConnected) enclaveAIOverlay.querySelector("#enclaveAIMessages").insertBefore(report, typing);
+            setEnclaveAINexusStage(activity, "ANALISI COMPLETATA", "Analisi locale completata. EnclaveAI sta preparando la risposta…", 100);
             activity.classList.add("is-complete");
         }
 
+        let requestText = promptText || (hasAttachment ? "Analizza l'allegato selezionato." : "");
+        if (commandName && ENCLAVE_AI_COMMAND_INSTRUCTIONS[commandName]) {
+            requestText = ENCLAVE_AI_COMMAND_INSTRUCTIONS[commandName] + requestText;
+        }
+        if (commandName === "volti") requestText = (requestText ? requestText + "\n\n" : "") + "Commenta i risultati di rilevamento dei volti e le stime delle espressioni, ricordando che non identificano le persone né determinano con certezza il loro stato emotivo.";
+        if (commandName === "analizza") requestText = (requestText ? requestText + "\n\n" : "") + "Descrivi la scena e interpreta con prudenza gli oggetti e le categorie rilevati localmente da NEXUS.";
+
         const userContent = [
-            text || "Analizza l'allegato selezionato.",
-            analysisContext
-                ? "\n\nRisultati dell'analisi locale NEXUS:\n" + analysisContext
-                : "",
-
+            requestText,
+            analysisContext ? "\n\nRisultati dell'analisi locale NEXUS:\n" + analysisContext : "",
+            cloudImageAnalysis ? "\n\nAnalisi visiva completa dell'immagine (Workers AI):\n" + cloudImageAnalysis : ""
         ].join("");
-
-        enclaveAIHistory.push({
-            role: "user",
-            content: userContent
-        });
-
+        enclaveAIHistory.push({ role: "user", content: userContent });
         userMessageAdded = true;
-
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
-        const idToken = await getEnclaveAIFreshIdToken();
-
-
-
-        let answer = await requestEnclaveAIAnswer(
-    idToken,
-    enclaveAIHistory
-);
-
-        if (!answer) {
-            answer = "Non sono riuscito a generare una risposta.";
-        }
-
+        const idToken = await user.getIdToken();
+        let answer = await requestEnclaveAIAnswer(idToken, enclaveAIHistory);
+        if (!answer) answer = "Non sono riuscito a generare una risposta.";
         typing.remove();
-
         addEnclaveAIMessage("assistant", answer);
-
-        enclaveAIHistory.push({
-            role: "assistant",
-            content: answer
-        });
-
+        enclaveAIHistory.push({ role: "assistant", content: answer });
         enclaveAIHistory = enclaveAIHistory.slice(-12);
-
-        if (hasAttachment) {
-            clearEnclaveAIAttachment();
-        }
+        if (hasAttachment) clearEnclaveAIAttachment();
 
     } catch (error) {
         console.error("EnclaveAI/NEXUS:", error);
-
         typing.remove();
-
-        addEnclaveAIMessage(
-            "assistant",
-            error.message || "Non riesco a completare l'analisi in questo momento."
-        );
-
-        if (userMessageAdded) {
-            enclaveAIHistory.pop();
-        }
-
+        addEnclaveAIMessage("assistant", error.message || "Non riesco a completare l'analisi in questo momento.");
+        if (userMessageAdded) enclaveAIHistory.pop();
     } finally {
         enclaveAIWaiting = false;
-
         if (enclaveAIOverlay?.isConnected) {
             send.disabled = false;
             input.focus();
