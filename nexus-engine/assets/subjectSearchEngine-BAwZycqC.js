@@ -56,9 +56,7 @@ function releaseDetector() {
 async function O() {
 	if (!x) {
 		w ||= (async () => {
-			let { env: t, pipeline: e } = await import("./transformers.web-GF-3Deun.js");
-			t.backends.onnx.wasm.numThreads = 1;
-			t.backends.onnx.wasm.proxy = false;
+			let { pipeline: e } = await import("./transformers.web-GF-3Deun.js");
 			x = await e("zero-shot-image-classification", p, { dtype: "q8" });
 		})();
 		try {
