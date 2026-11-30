@@ -1,24 +1,5 @@
 type PersonDetector = import('@tensorflow-models/coco-ssd').ObjectDetection
 
-
-export interface SceneObjectDetection {
-  label: string
-  confidence: number
-  box: [number, number, number, number]
-}
-
-export interface SceneClassification {
-  label: string
-  confidence: number
-}
-
-export interface SceneAnalysisResult {
-  width: number
-  height: number
-  objects: SceneObjectDetection[]
-  scenes: SceneClassification[]
-}
-
 export interface SubjectSearchProgress {
   stage: 'loading' | 'detecting' | 'matching' | 'completed'
   current: number
@@ -54,6 +35,22 @@ export interface SubjectSearchResult {
   matchingPeople: number
   bestMatch: SubjectDetection | null
   frames: SubjectSearchFrame[]
+}
+
+export interface SceneObjectDetection {
+  label: string
+  confidence: number
+  box: [number, number, number, number]
+}
+
+export interface SceneClassification {
+  label: string
+  confidence: number
+}
+
+export interface SceneAnalysisResult {
+  objects: SceneObjectDetection[]
+  scenes: SceneClassification[]
 }
 
 type VisualSource =
@@ -94,7 +91,6 @@ const VIDEO_FRAME_INTERVAL = 2.5
 const MAX_VIDEO_FRAMES = 40
 const MAX_PEOPLE_PER_FRAME = 8
 const MAX_ANALYSIS_DIMENSION = 960
-const MAX_SCENE_ANALYSIS_DIMENSION = 768
 
 let detector: PersonDetector | null = null
 let classifier: ImageClassifier | null = null
@@ -137,21 +133,6 @@ async function initializeDetector() {
   }
 }
 
-/** Release COCO-SSD before loading CLIP on memory-constrained devices. */
-function releaseDetector() {
-  if (!detector) return
-
-  const activeDetector = detector
-  detector = null
-  detectorPromise = null
-
-  try {
-    activeDetector.dispose()
-  } catch (error) {
-    console.warn('NEXUS: unable to release the object detector cleanly.', error)
-  }
-}
-
 async function initializeClassifier() {
   if (classifier) return
 
@@ -162,7 +143,6 @@ async function initializeClassifier() {
       const loaded = await pipeline(
         'zero-shot-image-classification',
         CLIP_MODEL,
-        { dtype: 'q8' },
       )
 
       classifier = loaded as unknown as ImageClassifier
@@ -270,8 +250,80 @@ export async function initializeSubjectSearchEngine(
     stage: 'loading',
     current: 1,
     total: 2,
-    message: 'Visual matching model will load only when needed...',
+    message: 'Loading visual matching model...',
   })
+
+  await initializeClassifier()
+}
+
+const SCENE_CANDIDATES = [
+  'A kitchen', 'A living room', 'A bedroom', 'A bathroom', 'An office',
+  'A classroom', 'A restaurant', 'A supermarket', 'A street', 'A city street',
+  'A forest', 'A beach', 'A mountain landscape', 'A garden', 'A park',
+  'A gym', 'A sports field', 'A workshop', 'A construction site',
+  'A vehicle interior', 'A train station', 'An airport', 'A shop',
+  'A desk with a computer', 'A dining table with food', 'A close-up product photo',
+  'A portrait photograph', 'A group of people', 'An animal in nature',
+  'A building exterior', 'A document or printed page', 'A landscape photograph',
+]
+
+export async function analyzeSceneImage(
+  source: HTMLImageElement | HTMLCanvasElement,
+  onProgress?: (progress: SubjectSearchProgress) => void,
+): Promise<SceneAnalysisResult> {
+  report(onProgress, {
+    stage: 'loading', current: 0, total: 2,
+    message: 'Loading COCO-SSD object detection...',
+  })
+  await initializeDetector()
+
+  report(onProgress, {
+    stage: 'loading', current: 1, total: 2,
+    message: 'Loading CLIP scene classification...',
+  })
+  await initializeClassifier()
+
+  const canvas = drawSource(source)
+  report(onProgress, {
+    stage: 'detecting', current: 0, total: 1,
+    message: 'Detecting objects in the image...',
+  })
+
+  if (!detector || !classifier) {
+    throw new Error('The local scene analysis engines are not ready.')
+  }
+
+  const predictions = await detector.detect(canvas, 25, 0.25) as CocoPrediction[]
+  const objects = predictions
+    .filter((item) => item.score >= 0.25)
+    .map((item) => ({
+      label: item.class,
+      confidence: Math.round(item.score * 100),
+      box: clampBox(item.bbox, canvas.width, canvas.height),
+    }))
+    .filter((item) => item.box[2] > 0 && item.box[3] > 0)
+    .sort((a, b) => b.confidence - a.confidence)
+
+  report(onProgress, {
+    stage: 'matching', current: 0, total: 1,
+    message: 'Classifying the overall scene with CLIP...',
+  })
+
+  const imageData = canvas.toDataURL('image/jpeg', 0.78)
+  const classifications = await classifier(imageData, SCENE_CANDIDATES)
+  const scenes = classifications
+    .slice(0, 5)
+    .map((item) => ({
+      label: item.label.replace(/^A[n]?\s+/i, ''),
+      confidence: Math.round(item.score * 100),
+    }))
+
+  report(onProgress, {
+    stage: 'completed', current: 1, total: 1,
+    message: `Scene analysis completed. ${objects.length} objects detected.`,
+  })
+
+  return { objects, scenes }
 }
 
 function createCanvas(
@@ -749,93 +801,6 @@ export async function analyzeSubjectImage(
   })
 
   return result
-}
-
-const SCENE_LABELS = [
-  'a city street with buildings and traffic',
-  'a city skyline with tall skyscrapers',
-  'a historic town square with old buildings',
-  'a residential neighborhood with houses',
-  'a mountain landscape',
-  'a forest with many trees',
-  'a beach with sea and sand',
-  'a lake or river landscape',
-  'a desert landscape',
-  'a countryside with fields',
-  'an indoor living room',
-  'an indoor kitchen',
-  'an office or workplace',
-  'a shop or supermarket',
-  'a restaurant or cafe',
-  'a train station or airport',
-  'a road or highway',
-  'a bridge over water',
-  'a sports field or stadium',
-  'a museum or art gallery',
-  'a close-up product photograph',
-  'a group of people at an event',
-  'an animal in its natural environment',
-  'a document or printed page with text',
-  'a night scene with artificial lights',
-  'a sunset or sunrise landscape',
-]
-
-/** General local image scan using the existing COCO-SSD and CLIP models. */
-export async function analyzeSceneImage(
-  image: HTMLImageElement | HTMLCanvasElement,
-  onProgress?: (progress: SubjectSearchProgress) => void,
-): Promise<SceneAnalysisResult> {
-  await initializeDetector()
-
-  report(onProgress, { stage: 'detecting', current: 0, total: 2, message: 'Rilevamento locale degli oggetti…' })
-
-  const originalWidth = image instanceof HTMLImageElement ? image.naturalWidth : image.width
-  const originalHeight = image instanceof HTMLImageElement ? image.naturalHeight : image.height
-  if (!originalWidth || !originalHeight) throw new Error('Immagine non valida per l’analisi NEXUS.')
-
-  const scale = Math.min(1, MAX_SCENE_ANALYSIS_DIMENSION / Math.max(originalWidth, originalHeight))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(originalWidth * scale))
-  canvas.height = Math.max(1, Math.round(originalHeight * scale))
-  const context = canvas.getContext('2d', { alpha: false })
-  if (!context) throw new Error('Impossibile preparare l’immagine per NEXUS.')
-  context.drawImage(image, 0, 0, canvas.width, canvas.height)
-
-  let predictions: CocoPrediction[]
-  try {
-    predictions = await detector!.detect(canvas, 20, 0.30) as CocoPrediction[]
-  } finally {
-    // Do not keep TensorFlow's detector resident while Transformers.js loads CLIP.
-    releaseDetector()
-  }
-
-  const objects = predictions
-    .filter((item) => item.score >= 0.30)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 20)
-    .map((item) => ({
-      label: item.class,
-      confidence: Math.round(item.score * 100),
-      box: [
-        item.bbox[0] / scale, item.bbox[1] / scale,
-        item.bbox[2] / scale, item.bbox[3] / scale,
-      ] as [number, number, number, number],
-    }))
-
-  report(onProgress, { stage: 'matching', current: 1, total: 2, message: 'Caricamento del classificatore semantico…' })
-  await initializeClassifier()
-  report(onProgress, { stage: 'matching', current: 1, total: 2, message: 'Classificazione semantica della scena con CLIP…' })
-  const labels = await classifier!(canvas.toDataURL('image/jpeg', 0.76), SCENE_LABELS)
-  const scenes = labels
-    .filter((item) => Number.isFinite(item.score))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .map((item) => ({ label: item.label, confidence: Math.round(item.score * 100) }))
-
-  report(onProgress, { stage: 'completed', current: 2, total: 2, message: `Analisi scena completata: ${objects.length} rilevamenti oggetti.` })
-  canvas.width = 1
-  canvas.height = 1
-  return { width: originalWidth, height: originalHeight, objects, scenes }
 }
 
 function waitForVideoSeek(
