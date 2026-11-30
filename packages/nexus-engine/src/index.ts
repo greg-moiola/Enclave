@@ -14,6 +14,9 @@ import type {
   SubjectSearchFrame,
   SubjectSearchProgress,
   SubjectSearchResult,
+  SceneAnalysisResult,
+  SceneClassification,
+  SceneObjectDetection,
 } from './subjectSearchEngine'
 
 let humanEngineInitialized = false
@@ -53,6 +56,15 @@ export async function analyzeSubjectImage(
   return engine.analyzeSubjectImage(image, description, onProgress)
 }
 
+
+export async function analyzeSceneImage(
+  image: HTMLImageElement | HTMLCanvasElement,
+  onProgress?: (progress: SubjectSearchProgress) => void,
+): Promise<SceneAnalysisResult> {
+  const engine = await import('./subjectSearchEngine')
+  return engine.analyzeSceneImage(image, onProgress)
+}
+
 export async function analyzeSubjectVideo(
   video: HTMLVideoElement,
   description: string,
@@ -70,6 +82,9 @@ export type {
   SubjectSearchFrame,
   SubjectSearchProgress,
   SubjectSearchResult,
+  SceneAnalysisResult,
+  SceneClassification,
+  SceneObjectDetection,
 }
 
 export const NEXUS_ENGINE_VERSION = '1.0.0-integration-preview'
