@@ -35,3 +35,11 @@ All inference runs in the browser. The engine does not upload source images or v
 ## Important
 
 This is not yet an end-user EnclaveAI integration. Do not deploy this stage expecting new AI features to appear in the EnclaveAI chat. First build and validate the engine on a separate branch; then connect explicit EnclaveAI tools and UI flows.
+
+## EnclaveAI local scene analysis (2026-11-30)
+
+- Added `analyzeSceneImage(image, onProgress?)` to the public NEXUS API.
+- Reuses the existing browser-local COCO-SSD detector for general object detections and CLIP zero-shot image classification for broad scene categories.
+- EnclaveAI combines these results with the existing Human Engine face/expression analysis. The source image remains on-device; only the structured text analysis context is sent to the EnclaveAI chat Worker.
+- CLIP scene labels are similarity-ranked hypotheses, not guaranteed captions or reliable famous-landmark identification.
+- The independent EnclaveAI Worker no longer exposes the remote image-analysis or license-acceptance actions. Its chat and FLUX image-generation routes remain available.
