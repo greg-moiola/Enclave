@@ -16,8 +16,11 @@ async function i(e) {
 async function a(e, t, n) {
 	return (await import("./assets/subjectSearchEngine-BAwZycqC.js")).analyzeSubjectImage(e, t, n);
 }
+async function c(e, t) {
+	return (await import("./assets/subjectSearchEngine-BAwZycqC.js")).analyzeSceneImage(e, t);
+}
 async function o(e, t, n) {
 	return (await import("./assets/subjectSearchEngine-BAwZycqC.js")).analyzeSubjectVideo(e, t, n);
 }
 var s = "1.0.0-integration-preview";
-export { s as NEXUS_ENGINE_VERSION, n as analyzeImage, a as analyzeSubjectImage, o as analyzeSubjectVideo, t as initializeHumanEngine, i as initializeSubjectSearchEngine, r as isHumanEngineReady };
+export { s as NEXUS_ENGINE_VERSION, n as analyzeImage, c as analyzeSceneImage, a as analyzeSubjectImage, o as analyzeSubjectVideo, t as initializeHumanEngine, i as initializeSubjectSearchEngine, r as isHumanEngineReady };
