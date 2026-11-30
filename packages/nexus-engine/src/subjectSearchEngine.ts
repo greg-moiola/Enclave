@@ -137,6 +137,21 @@ async function initializeDetector() {
   }
 }
 
+/** Release COCO-SSD before loading CLIP on memory-constrained devices. */
+function releaseDetector() {
+  if (!detector) return
+
+  const activeDetector = detector
+  detector = null
+  detectorPromise = null
+
+  try {
+    activeDetector.dispose()
+  } catch (error) {
+    console.warn('NEXUS: unable to release the object detector cleanly.', error)
+  }
+}
+
 async function initializeClassifier() {
   if (classifier) return
 
@@ -255,10 +270,8 @@ export async function initializeSubjectSearchEngine(
     stage: 'loading',
     current: 1,
     total: 2,
-    message: 'Loading visual matching model...',
+    message: 'Visual matching model will load only when needed...',
   })
-
-  await initializeClassifier()
 }
 
 function createCanvas(
@@ -773,7 +786,6 @@ export async function analyzeSceneImage(
   onProgress?: (progress: SubjectSearchProgress) => void,
 ): Promise<SceneAnalysisResult> {
   await initializeDetector()
-  await initializeClassifier()
 
   report(onProgress, { stage: 'detecting', current: 0, total: 2, message: 'Rilevamento locale degli oggetti…' })
 
@@ -789,7 +801,14 @@ export async function analyzeSceneImage(
   if (!context) throw new Error('Impossibile preparare l’immagine per NEXUS.')
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
 
-  const predictions = await detector!.detect(canvas, 20, 0.30) as CocoPrediction[]
+  let predictions: CocoPrediction[]
+  try {
+    predictions = await detector!.detect(canvas, 20, 0.30) as CocoPrediction[]
+  } finally {
+    // Do not keep TensorFlow's detector resident while Transformers.js loads CLIP.
+    releaseDetector()
+  }
+
   const objects = predictions
     .filter((item) => item.score >= 0.30)
     .sort((a, b) => b.score - a.score)
@@ -803,6 +822,8 @@ export async function analyzeSceneImage(
       ] as [number, number, number, number],
     }))
 
+  report(onProgress, { stage: 'matching', current: 1, total: 2, message: 'Caricamento del classificatore semantico…' })
+  await initializeClassifier()
   report(onProgress, { stage: 'matching', current: 1, total: 2, message: 'Classificazione semantica della scena con CLIP…' })
   const labels = await classifier!(canvas.toDataURL('image/jpeg', 0.76), SCENE_LABELS)
   const scenes = labels
@@ -812,6 +833,8 @@ export async function analyzeSceneImage(
     .map((item) => ({ label: item.label, confidence: Math.round(item.score * 100) }))
 
   report(onProgress, { stage: 'completed', current: 2, total: 2, message: `Analisi scena completata: ${objects.length} rilevamenti oggetti.` })
+  canvas.width = 1
+  canvas.height = 1
   return { width: originalWidth, height: originalHeight, objects, scenes }
 }
 
