@@ -94,6 +94,7 @@ const VIDEO_FRAME_INTERVAL = 2.5
 const MAX_VIDEO_FRAMES = 40
 const MAX_PEOPLE_PER_FRAME = 8
 const MAX_ANALYSIS_DIMENSION = 960
+const MAX_SCENE_ANALYSIS_DIMENSION = 768
 
 let detector: PersonDetector | null = null
 let classifier: ImageClassifier | null = null
@@ -146,6 +147,7 @@ async function initializeClassifier() {
       const loaded = await pipeline(
         'zero-shot-image-classification',
         CLIP_MODEL,
+        { dtype: 'q8' },
       )
 
       classifier = loaded as unknown as ImageClassifier
@@ -779,7 +781,7 @@ export async function analyzeSceneImage(
   const originalHeight = image instanceof HTMLImageElement ? image.naturalHeight : image.height
   if (!originalWidth || !originalHeight) throw new Error('Immagine non valida per l’analisi NEXUS.')
 
-  const scale = Math.min(1, MAX_ANALYSIS_DIMENSION / Math.max(originalWidth, originalHeight))
+  const scale = Math.min(1, MAX_SCENE_ANALYSIS_DIMENSION / Math.max(originalWidth, originalHeight))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(originalWidth * scale))
   canvas.height = Math.max(1, Math.round(originalHeight * scale))
@@ -787,7 +789,7 @@ export async function analyzeSceneImage(
   if (!context) throw new Error('Impossibile preparare l’immagine per NEXUS.')
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
 
-  const predictions = await detector!.detect(canvas, 30, 0.28) as CocoPrediction[]
+  const predictions = await detector!.detect(canvas, 20, 0.30) as CocoPrediction[]
   const objects = predictions
     .filter((item) => item.score >= 0.30)
     .sort((a, b) => b.score - a.score)
@@ -802,7 +804,7 @@ export async function analyzeSceneImage(
     }))
 
   report(onProgress, { stage: 'matching', current: 1, total: 2, message: 'Classificazione semantica della scena con CLIP…' })
-  const labels = await classifier!(canvas.toDataURL('image/jpeg', 0.88), SCENE_LABELS)
+  const labels = await classifier!(canvas.toDataURL('image/jpeg', 0.76), SCENE_LABELS)
   const scenes = labels
     .filter((item) => Number.isFinite(item.score))
     .sort((a, b) => b.score - a.score)
