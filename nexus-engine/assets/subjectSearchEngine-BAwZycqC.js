@@ -42,6 +42,17 @@ async function D() {
 		}
 	}
 }
+function releaseDetector() {
+	if (!b) return;
+	const e = b;
+	b = null;
+	C = null;
+	try {
+		e.dispose();
+	} catch (e) {
+		console.warn("NEXUS: unable to release the object detector cleanly.", e);
+	}
+}
 async function O() {
 	if (!x) {
 		w ||= (async () => {
@@ -95,8 +106,8 @@ async function M(e) {
 		stage: "loading",
 		current: 1,
 		total: 2,
-		message: "Loading visual matching model..."
-	}), await O();
+		message: "Visual matching model will load only when needed..."
+	});
 }
 function N(e, t) {
 	let n = document.createElement("canvas");
@@ -373,7 +384,6 @@ async function Z(e, t, n) {
 
 async function analyzeSceneImage(image, onProgress) {
   await D();
-  await O();
   const originalWidth = image instanceof HTMLImageElement ? image.naturalWidth : image.width;
   const originalHeight = image instanceof HTMLImageElement ? image.naturalHeight : image.height;
   if (!originalWidth || !originalHeight) throw Error("Immagine non valida per l’analisi NEXUS.");
@@ -385,13 +395,22 @@ async function analyzeSceneImage(image, onProgress) {
   if (!context) throw Error("Impossibile preparare l’immagine per NEXUS.");
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   E(onProgress, { stage: "detecting", current: 0, total: 2, message: "Rilevamento locale degli oggetti…" });
-  const predictions = await b.detect(canvas, 20, .3);
+  let predictions;
+  try {
+    predictions = await b.detect(canvas, 20, .3);
+  } finally {
+    releaseDetector();
+  }
   const objects = predictions.filter(e => e.score >= .3).sort((e, t) => t.score - e.score).slice(0, 20).map(e => ({ label: e.class, confidence: Math.round(e.score * 100), box: [e.bbox[0] / scale, e.bbox[1] / scale, e.bbox[2] / scale, e.bbox[3] / scale] }));
+  E(onProgress, { stage: "matching", current: 1, total: 2, message: "Caricamento del classificatore semantico…" });
+  await O();
   E(onProgress, { stage: "matching", current: 1, total: 2, message: "Classificazione semantica della scena con CLIP…" });
   const candidates = ["a city street with buildings and traffic", "a city skyline with tall skyscrapers", "a historic town square with old buildings", "a residential neighborhood with houses", "a mountain landscape", "a forest with many trees", "a beach with sea and sand", "a lake or river landscape", "a desert landscape", "a countryside with fields", "an indoor living room", "an indoor kitchen", "an office or workplace", "a shop or supermarket", "a restaurant or cafe", "a train station or airport", "a road or highway", "a bridge over water", "a sports field or stadium", "a museum or art gallery", "a close-up product photograph", "a group of people at an event", "an animal in its natural environment", "a document or printed page with text", "a night scene with artificial lights", "a sunset or sunrise landscape"];
   const labels = await x(canvas.toDataURL("image/jpeg", .76), candidates);
   const scenes = labels.filter(e => Number.isFinite(e.score)).sort((e, t) => t.score - e.score).slice(0, 5).map(e => ({ label: e.label, confidence: Math.round(e.score * 100) }));
   E(onProgress, { stage: "completed", current: 2, total: 2, message: `Analisi scena completata: ${objects.length} rilevamenti oggetti.` });
+  canvas.width = 1;
+  canvas.height = 1;
   return { width: originalWidth, height: originalHeight, objects, scenes };
 }
 
