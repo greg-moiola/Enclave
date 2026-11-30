@@ -133,16 +133,38 @@ async function initializeDetector() {
   }
 }
 
+async function releaseDetector() {
+  const currentDetector = detector
+  detector = null
+  detectorPromise = null
+
+  if (currentDetector) {
+    currentDetector.dispose()
+  }
+
+  // Let the browser release the TensorFlow model's GPU/CPU buffers before
+  // the larger semantic model is initialized.
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => resolve())
+  })
+}
+
 async function initializeClassifier() {
   if (classifier) return
 
   if (!classifierPromise) {
     classifierPromise = (async () => {
-      const { pipeline } = await import('@huggingface/transformers')
+      const { env, pipeline } = await import('@huggingface/transformers')
+
+      // iPhone/iPad WebKit is memory constrained: use one WASM thread and
+      // quantized weights instead of keeping a full-precision CLIP model.
+      env.backends.onnx.wasm.numThreads = 1
+      env.backends.onnx.wasm.proxy = false
 
       const loaded = await pipeline(
         'zero-shot-image-classification',
         CLIP_MODEL,
+        { dtype: 'q8' },
       )
 
       classifier = loaded as unknown as ImageClassifier
@@ -277,39 +299,65 @@ export async function analyzeSceneImage(
   })
   await initializeDetector()
 
-  report(onProgress, {
-    stage: 'loading', current: 1, total: 2,
-    message: 'Loading CLIP scene classification...',
-  })
-  await initializeClassifier()
-
-  const canvas = drawSource(source)
+  // Scene analysis uses a smaller working image than person matching.
+  const sourceDimensions = getDimensions(source)
+  const sceneScale = Math.min(
+    1,
+    640 / Math.max(sourceDimensions.width, sourceDimensions.height),
+  )
+  const canvas = drawSource(source, 640)
   report(onProgress, {
     stage: 'detecting', current: 0, total: 1,
     message: 'Detecting objects in the image...',
   })
 
-  if (!detector || !classifier) {
-    throw new Error('The local scene analysis engines are not ready.')
+  if (!detector) {
+    throw new Error('The local object detection engine is not ready.')
   }
 
-  const predictions = await detector.detect(canvas, 25, 0.25) as CocoPrediction[]
+  let predictions: CocoPrediction[]
+  try {
+    predictions = await detector.detect(canvas, 20, 0.25) as CocoPrediction[]
+  } finally {
+    // Do not keep TensorFlow/COCO model weights resident while CLIP loads.
+    await releaseDetector()
+  }
+
   const objects = predictions
     .filter((item) => item.score >= 0.25)
     .map((item) => ({
       label: item.class,
       confidence: Math.round(item.score * 100),
-      box: clampBox(item.bbox, canvas.width, canvas.height),
+      box: clampBox(
+        item.bbox.map((value) => value / sceneScale) as [number, number, number, number],
+        sourceDimensions.width,
+        sourceDimensions.height,
+      ),
     }))
     .filter((item) => item.box[2] > 0 && item.box[3] > 0)
     .sort((a, b) => b.confidence - a.confidence)
+
+  // CLIP receives a compact JPEG; the large canvas backing store is released
+  // immediately afterwards, before model initialization/inference.
+  const imageData = canvas.toDataURL('image/jpeg', 0.68)
+  canvas.width = 1
+  canvas.height = 1
+
+  report(onProgress, {
+    stage: 'loading', current: 1, total: 2,
+    message: 'Loading the compressed semantic model (CLIP)...',
+  })
+  await initializeClassifier()
+
+  if (!classifier) {
+    throw new Error('The local semantic classification engine is not ready.')
+  }
 
   report(onProgress, {
     stage: 'matching', current: 0, total: 1,
     message: 'Classifying the overall scene with CLIP...',
   })
 
-  const imageData = canvas.toDataURL('image/jpeg', 0.78)
   const classifications = await classifier(imageData, SCENE_CANDIDATES)
   const scenes = classifications
     .slice(0, 5)
@@ -357,7 +405,10 @@ function getDimensions(source: VisualSource) {
   }
 }
 
-function drawSource(source: VisualSource): HTMLCanvasElement {
+function drawSource(
+  source: VisualSource,
+  maxDimension = MAX_ANALYSIS_DIMENSION,
+): HTMLCanvasElement {
   const { width, height } = getDimensions(source)
 
   if (!width || !height) {
@@ -366,7 +417,7 @@ function drawSource(source: VisualSource): HTMLCanvasElement {
 
   const scale = Math.min(
     1,
-    MAX_ANALYSIS_DIMENSION / Math.max(width, height),
+    maxDimension / Math.max(width, height),
   )
 
   const canvas = createCanvas(
