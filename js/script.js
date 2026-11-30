@@ -8870,7 +8870,7 @@ function updateEnclaveAICommandMenu() {
         const option = document.createElement("button");
         option.type = "button";
         option.className = "enclave-ai-command-option";
-        option.innerHTML = `<span class="enclave-ai-command-icon" aria-hidden="true">${command.icon}</span><span class="enclave-ai-command-copy"><strong>/${command.name} · ${command.label}</strong><small>${command.description}</small></span>`;
+        option.innerHTML = `<span class="enclave-ai-command-icon" aria-hidden="true">${command.icon}</span><span class="enclave-ai-command-copy"><strong>${command.label}</strong><small>${command.description}</small></span><kbd class="enclave-ai-command-shortcut">/${command.name}</kbd>`;
         option.addEventListener("pointerdown", event => event.preventDefault());
         option.addEventListener("click", () => {
             input.value = `/${command.name} `;
