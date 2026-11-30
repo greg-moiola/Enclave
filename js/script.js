@@ -9100,6 +9100,21 @@ function messagesForEnclaveAI(messages) {
         }));
 }
 
+// Rinnova sempre il token Firebase prima di contattare il Worker EnclaveAI.
+// Questo evita di riutilizzare un ID token scaduto o non aggiornato.
+async function getEnclaveAIFreshIdToken() {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+        throw new Error("Sessione Enclave assente. Accedi nuovamente al tuo account.");
+    }
+
+    const idToken = await currentUser.getIdToken(true);
+    if (!idToken) {
+        throw new Error("Non è stato possibile rinnovare la sessione Enclave.");
+    }
+    return idToken;
+}
+
 async function requestEnclaveAIAnswer(idToken, messages) {
     const response = await fetch(ENCLAVE_AI_WORKER_URL, {
         method: "POST",
@@ -9626,7 +9641,7 @@ async function sendEnclaveAIMessage(event) {
         // Le richieste esplicite di creazione immagini passano al generatore FLUX.
         if (!hasAttachment && isEnclaveAIImageGenerationRequest(text)) {
             setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Sto creando la tua immagine…");
-            const idToken = await user.getIdToken();
+            const idToken = await getEnclaveAIFreshIdToken();
             const generatedImage = await requestEnclaveAIImageGeneration(idToken, text);
 
             enclaveAIHistory.push({ role: "user", content: text });
@@ -9678,7 +9693,7 @@ async function sendEnclaveAIMessage(event) {
 
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
-        const idToken = await user.getIdToken();
+        const idToken = await getEnclaveAIFreshIdToken();
 
 
 
