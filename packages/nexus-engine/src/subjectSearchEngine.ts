@@ -154,12 +154,9 @@ async function initializeClassifier() {
 
   if (!classifierPromise) {
     classifierPromise = (async () => {
-      const { env, pipeline } = await import('@huggingface/transformers')
-
-      // iPhone/iPad WebKit is memory constrained: use one WASM thread and
-      // quantized weights instead of keeping a full-precision CLIP model.
-      env.backends.onnx.wasm.numThreads = 1
-      env.backends.onnx.wasm.proxy = false
+      // This bundled Transformers.js build exports `pipeline`, but not `env`.
+      // Keep initialization compatible with the actual browser bundle.
+      const { pipeline } = await import('@huggingface/transformers')
 
       const loaded = await pipeline(
         'zero-shot-image-classification',
