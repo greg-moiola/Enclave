@@ -393,77 +393,6 @@ window.addEventListener("pageshow", clearNotificationsWhenEnclaveIsOpened);
 const ENCLAVE_NOTIFICATION_WORKER_URL =
     "https://enclave-notification.gpvyw7wnf8.workers.dev/";
 
-// Credenziali TURN temporanee: restano in memoria solo in questa scheda.
-// Il Worker genera credenziali con TTL di 24 ore; le rinnoviamo dopo 23 ore.
-let voiceCallIceServersCache = null;
-let voiceCallIceServersCacheExpiresAt = 0;
-let voiceCallIceServersRequest = null;
-
-async function getVoiceCallIceServers() {
-    if (voiceCallIceServersCache && Date.now() < voiceCallIceServersCacheExpiresAt) {
-        return voiceCallIceServersCache;
-    }
-
-    if (voiceCallIceServersRequest) return voiceCallIceServersRequest;
-
-    voiceCallIceServersRequest = (async () => {
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) {
-            throw new Error("Devi accedere a Enclave per configurare la connessione vocale.");
-        }
-
-        const idToken = await user.getIdToken();
-        const response = await fetch(ENCLAVE_NOTIFICATION_WORKER_URL, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${idToken}`
-            },
-            body: JSON.stringify({ action: "turn-credentials" })
-        });
-
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            throw new Error(result.error || `Credenziali TURN non disponibili (${response.status}).`);
-        }
-
-        const suppliedIceServers = Array.isArray(result.iceServers)
-            ? result.iceServers
-            : Array.isArray(result.data?.iceServers)
-                ? result.data.iceServers
-                : [];
-
-        const iceServers = suppliedIceServers
-            .filter(server => server && server.urls)
-            .map(server => {
-                const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
-                const browserUrls = urls.filter(url =>
-                    typeof url === "string" && !/:(?:53)(?:\\?|$)/.test(url)
-                );
-                return { ...server, urls: browserUrls };
-            })
-            .filter(server => server.urls.length > 0);
-
-        const hasTurnServer = iceServers.some(server =>
-            server.urls.some(url => /^turns?:/i.test(url))
-        );
-
-        if (!hasTurnServer) {
-            throw new Error("Il Worker non ha restituito server TURN validi.");
-        }
-
-        voiceCallIceServersCache = iceServers;
-        voiceCallIceServersCacheExpiresAt = Date.now() + (23 * 60 * 60 * 1000);
-        return iceServers;
-    })();
-
-    try {
-        return await voiceCallIceServersRequest;
-    } finally {
-        voiceCallIceServersRequest = null;
-    }
-}
-
 // Token FCM di questo dispositivo, tenuto in memoria per poterlo rimuovere al logout.
 let currentFcmToken = null;
 
@@ -1866,19 +1795,9 @@ async function attachVoiceCallCandidateListener(callRef, collectionName, peerCon
 }
 
 async function createVoicePeerConnection(callRef, localStream, remoteAudio) {
-    let iceServers;
-
-    try {
-        iceServers = await getVoiceCallIceServers();
-        console.info("Enclave Calls: credenziali Cloudflare TURN caricate.");
-    } catch (error) {
-        // Mantiene disponibile la chiamata diretta se il servizio TURN è
-        // temporaneamente irraggiungibile; in questo caso non è garantito il relay.
-        console.error("Enclave Calls: TURN non disponibile, uso STUN di fallback.", error);
-        iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
-    }
-
-    const peer = new RTCPeerConnection({ iceServers });
+    const peer = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    });
     localStream.getTracks().forEach(track => peer.addTrack(track, localStream));
     peer.ontrack = event => {
         remoteAudio.srcObject = event.streams[0];
@@ -8879,7 +8798,7 @@ function loadConversations() {
 // =========================
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
-const ENCLAVE_AI_WORKER_URL = "https://enclave-notification.gpvyw7wnf8.workers.dev/";
+const ENCLAVE_AI_WORKER_URL = "https://enclave-ai.gpvyw7wnf8.workers.dev/";
 const ENCLAVE_VOICE_WORKER_URL = "https://enclave-voice.gpvyw7wnf8.workers.dev/";
 
 // NEXUS Engine - caricamento dinamico
@@ -9193,6 +9112,95 @@ async function requestEnclaveAIAnswer(idToken, messages) {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Servizio temporaneamente non disponibile (${response.status}).`);
     return typeof result.answer === "string" ? result.answer.trim() : "";
+}
+
+// Converte l'immagine in JPEG ridimensionato per rispettare i limiti del Worker.
+async function createEnclaveAIImageDataUrl(file) {
+    if (!(file instanceof Blob) || !file.type.startsWith("image/")) {
+        throw new Error("Seleziona un'immagine valida.");
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    try {
+        const image = new Image();
+        image.src = objectUrl;
+        await image.decode();
+
+        const maxDimension = 1600;
+        const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Non riesco a preparare l'immagine per l'analisi.");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL("image/jpeg", 0.82);
+    } finally {
+        URL.revokeObjectURL(objectUrl);
+    }
+}
+
+async function requestEnclaveAIImageAnalysis(idToken, file, prompt, nexusContext) {
+    const image = await createEnclaveAIImageDataUrl(file);
+    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+        body: JSON.stringify({
+            action: "analyze-image",
+            image,
+            prompt: prompt || "Analizza in modo completo l'immagine allegata.",
+            nexusContext: nexusContext || ""
+        })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Analisi visiva non disponibile (${response.status}).`);
+    return typeof result.analysis === "string" ? result.analysis.trim() : "";
+}
+
+async function requestEnclaveAIImageGeneration(idToken, prompt) {
+    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+        body: JSON.stringify({ action: "generate-image", prompt })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Generazione immagine non disponibile (${response.status}).`);
+    if (typeof result.image !== "string" || !result.image) {
+        throw new Error("Il generatore non ha restituito un'immagine valida.");
+    }
+    return `data:${result.mimeType || "image/jpeg"};base64,${result.image}`;
+}
+
+function isEnclaveAIImageGenerationRequest(text) {
+    return /\b(?:genera(?:re)?|crea(?:re|mi)?|disegna(?:re)?|realizza(?:re)?|produci|fammi)\b[\s\S]{0,120}\b(?:un['’]?immagine|una\s+immagine|immagine|illustrazione|disegno|fotografia|foto)\b/i.test(text || "");
+}
+
+function addEnclaveAIImageMessage(src, altText = "Immagine generata da EnclaveAI") {
+    const messages = enclaveAIOverlay.querySelector("#enclaveAIMessages");
+    const item = document.createElement("div");
+    item.className = "enclave-ai-message is-assistant";
+    const label = document.createElement("div");
+    label.className = "enclave-ai-message-label";
+    label.textContent = "ENCLAVEAI";
+    const bubble = document.createElement("div");
+    bubble.className = "enclave-ai-bubble enclave-ai-image-bubble";
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = altText;
+    image.loading = "lazy";
+    image.style.display = "block";
+    image.style.width = "100%";
+    image.style.maxWidth = "100%";
+    image.style.height = "auto";
+    image.style.borderRadius = "12px";
+    bubble.appendChild(image);
+    item.append(label, bubble);
+    messages.appendChild(item);
+    enclaveAIOverlay.querySelector("#enclaveAIContent").scrollTo({
+        top: enclaveAIOverlay.querySelector("#enclaveAIContent").scrollHeight,
+        behavior: "smooth"
+    });
+    return item;
 }
 
 // Voice has its own Worker: it never calls the notification/call Worker.
@@ -9591,7 +9599,25 @@ async function sendEnclaveAIMessage(event) {
     let userMessageAdded = false;
 
     try {
+        // Le richieste esplicite di creazione immagini passano al generatore FLUX.
+        if (!hasAttachment && isEnclaveAIImageGenerationRequest(text)) {
+            setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Sto creando la tua immagine…");
+            const idToken = await user.getIdToken();
+            const generatedImage = await requestEnclaveAIImageGeneration(idToken, text);
+
+            enclaveAIHistory.push({ role: "user", content: text });
+            userMessageAdded = true;
+            enclaveAIHistory = enclaveAIHistory.slice(-12);
+            typing.remove();
+            addEnclaveAIMessage("assistant", "Ecco l'immagine che ho creato per te.");
+            addEnclaveAIImageMessage(generatedImage, `Immagine generata da EnclaveAI: ${text}`);
+            enclaveAIHistory.push({ role: "assistant", content: "Ho generato un'immagine in base alla richiesta dell'utente." });
+            enclaveAIHistory = enclaveAIHistory.slice(-12);
+            return;
+        }
+
         let analysisContext = "";
+        let cloudImageAnalysis = "";
 
         if (hasAttachment) {
             const activity = createEnclaveAINexusActivity();
@@ -9601,6 +9627,17 @@ async function sendEnclaveAIMessage(event) {
             });
             analysisContext = analysis.context;
             enclaveAIAnalysisContext = analysisContext;
+
+            if (enclaveAIAttachment?.type.startsWith("image/")) {
+                setEnclaveAINexusStage(activity, "ANALISI SCENA", "NEXUS ha completato la scansione locale. Analisi cloud dell'intera immagine…", 94);
+                const idToken = await user.getIdToken();
+                cloudImageAnalysis = await requestEnclaveAIImageAnalysis(
+                    idToken,
+                    enclaveAIAttachment,
+                    text,
+                    analysisContext
+                );
+            }
 
             const report = renderEnclaveAINexusReport(analysis.visualData);
             if (report && typing.isConnected) {
@@ -9614,6 +9651,9 @@ async function sendEnclaveAIMessage(event) {
             text || "Analizza l'allegato selezionato.",
             analysisContext
                 ? "\n\nRisultati dell'analisi locale NEXUS:\n" + analysisContext
+                : "",
+            cloudImageAnalysis
+                ? "\n\nAnalisi visiva completa dell'immagine (Workers AI):\n" + cloudImageAnalysis
                 : ""
         ].join("");
 
