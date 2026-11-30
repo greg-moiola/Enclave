@@ -56,15 +56,6 @@ export async function analyzeSubjectImage(
   return engine.analyzeSubjectImage(image, description, onProgress)
 }
 
-
-export async function analyzeSceneImage(
-  image: HTMLImageElement | HTMLCanvasElement,
-  onProgress?: (progress: SubjectSearchProgress) => void,
-): Promise<SceneAnalysisResult> {
-  const engine = await import('./subjectSearchEngine')
-  return engine.analyzeSceneImage(image, onProgress)
-}
-
 export async function analyzeSubjectVideo(
   video: HTMLVideoElement,
   description: string,
@@ -72,6 +63,15 @@ export async function analyzeSubjectVideo(
 ): Promise<SubjectSearchResult> {
   const engine = await import('./subjectSearchEngine')
   return engine.analyzeSubjectVideo(video, description, onProgress)
+}
+
+
+export async function analyzeSceneImage(
+  source: HTMLImageElement | HTMLCanvasElement,
+  onProgress?: (progress: SubjectSearchProgress) => void,
+): Promise<SceneAnalysisResult> {
+  const engine = await import('./subjectSearchEngine')
+  return engine.analyzeSceneImage(source, onProgress)
 }
 
 export type {
