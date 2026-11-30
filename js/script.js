@@ -9155,19 +9155,35 @@ async function createEnclaveAIImageDataUrl(file) {
     }
 }
 
+
 async function requestEnclaveAIImageGeneration(idToken, prompt) {
     const response = await fetch(ENCLAVE_AI_WORKER_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({ action: "generate-image", prompt })
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+            action: "generate-image",
+            prompt
+        })
     });
+
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Generazione immagine non disponibile (${response.status}).`);
-    if (typeof result.image !== "string" || !result.image) {
+
+    if (!response.ok) {
+        throw new Error(
+            result.error || `Generazione immagine non disponibile (${response.status}).`
+        );
+    }
+
+    if (typeof result.imageBase64 !== "string" || !result.imageBase64) {
         throw new Error("Il generatore non ha restituito un'immagine valida.");
     }
-    return `data:${result.mimeType || "image/jpeg"};base64,${result.image}`;
+
+    return `data:${result.mimeType || "image/jpeg"};base64,${result.imageBase64}`;
 }
+
 
 function isEnclaveAIImageGenerationRequest(text) {
     return /\b(?:genera(?:re)?|crea(?:re|mi)?|disegna(?:re)?|realizza(?:re)?|produci|fammi)\b[\s\S]{0,120}\b(?:un['’]?immagine|una\s+immagine|immagine|illustrazione|disegno|fotografia|foto)\b/i.test(text || "");
