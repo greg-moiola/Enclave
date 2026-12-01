@@ -5114,74 +5114,273 @@ select:focus {
 
 
 
-/* =========================================
-   ENCLAVEAI — MOBILE LAYOUT FIX
-   Header fisso e menu comandi scorrevole
-========================================= */
+/* =========================================================
+   ENCLAVEAI — MOBILE KEYBOARD & SLASH MENU
+   Header stabile, contenuto indipendente e menu scorrevole
+========================================================= */
 
 @media (max-width: 600px) {
 
-    #enclaveAIOverlay {
+    /* Overlay principale */
+    .enclave-ai-overlay {
         position: fixed;
         inset: 0;
-        height: 100%;
+        z-index: 12000;
+
+        display: flex;
+        align-items: stretch;
+        justify-content: flex-start;
+
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+
+        padding: 0;
         overflow: hidden;
         overscroll-behavior: none;
     }
 
-    #enclaveAIOverlay .enclave-ai-panel {
+    /* Adattamento alla viewport visibile con tastiera aperta */
+    .enclave-ai-overlay.enclave-ai-keyboard-open {
+        top: var(--enclave-ai-viewport-top, 0px);
+        right: 0;
+        bottom: auto;
+        left: 0;
+
+        height: var(--enclave-ai-visible-height, 100dvh);
+        max-height: var(--enclave-ai-visible-height, 100dvh);
+    }
+
+    /* Pannello */
+    .enclave-ai-panel {
+        position: relative;
+
         display: flex;
         flex-direction: column;
-        height: 100dvh;
-        min-height: 0;
-        max-height: 100dvh;
-        overflow: hidden;
-    }
-
-    /* Header sempre visibile */
-    #enclaveAIOverlay .enclave-ai-header {
-        position: sticky;
-        top: 0;
-        z-index: 50;
-        flex: 0 0 auto;
-        min-height: 78px;
-        background: rgba(7, 10, 18, .98);
-    }
-
-    /* Solo la conversazione può espandersi */
-    #enclaveAIOverlay .enclave-ai-content {
         flex: 1 1 auto;
+
+        width: 100%;
+        height: 100%;
+        min-width: 0;
         min-height: 0;
-        overflow-x: hidden;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        -webkit-overflow-scrolling: touch;
+        max-height: 100%;
+
+        margin: 0;
+        overflow: hidden;
+
+        border: 0;
+        border-radius: 0;
     }
 
-    /* Compositore ancorato in basso */
-    #enclaveAIOverlay .enclave-ai-composer {
+    /* Header: non deve restringersi né sparire */
+    .enclave-ai-header {
         position: relative;
         z-index: 20;
+
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        justify-content: space-between;
+
+        min-height: 78px;
+        padding: 15px 17px;
+
+        background: rgba(7, 10, 18, .92);
+    }
+
+    .enclave-ai-brand {
+        min-width: 0;
+    }
+
+    .enclave-ai-header-actions {
         flex: 0 0 auto;
     }
 
-    /* Menu slash: scorrimento indipendente */
-    #enclaveAIOverlay .enclave-ai-command-menu {
-        position: absolute;
-        z-index: 60;
-        right: 12px;
-        left: 12px;
-        bottom: calc(100% + 8px);
-        max-height: min(42dvh, 360px);
+    /* Area centrale: è l'unica area principale che scorre */
+    .enclave-ai-content {
+        position: relative;
+
+        display: block;
+        flex: 1 1 0;
+
+        width: 100%;
+        min-height: 0;
+
+        padding: 18px 16px;
+
         overflow-x: hidden;
         overflow-y: auto;
-        overscroll-behavior: contain;
+
+        overscroll-behavior-y: contain;
         -webkit-overflow-scrolling: touch;
-        touch-action: pan-y;
         scrollbar-width: thin;
     }
 
-    #enclaveAIOverlay .enclave-ai-command-option {
+    .enclave-ai-messages {
+        width: 100%;
+        min-width: 0;
+    }
+
+    /* Barra di scrittura */
+    .enclave-ai-composer {
+        position: relative;
+        z-index: 30;
+
+        display: flex;
         flex: 0 0 auto;
+        flex-direction: column;
+        align-items: stretch;
+
+        width: 100%;
+        min-width: 0;
+
+        gap: 8px;
+        padding: 12px 12px 27px;
+
+        background: rgba(7, 8, 15, .97);
+    }
+
+    .enclave-ai-composer-row {
+        display: flex;
+        align-items: flex-end;
+
+        width: 100%;
+        min-width: 0;
+        gap: 8px;
+    }
+
+    .enclave-ai-composer-row textarea {
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: 100%;
+        max-height: 110px;
+
+        resize: none;
+        font-size: 16px;
+    }
+
+    .enclave-ai-composer .enclave-ai-attach {
+        flex: 0 0 47px;
+        width: 47px;
+        height: 47px;
+    }
+
+    .enclave-ai-composer #enclaveAISend {
+        flex: 0 0 47px;
+        width: 47px;
+        height: 47px;
+    }
+
+    /* Menu dei comandi slash */
+    .enclave-ai-command-menu {
+        position: absolute;
+        z-index: 50;
+
+        right: 12px;
+        bottom: calc(100% + 8px);
+        left: 12px;
+
+        display: flex;
+        flex-direction: column;
+
+        width: auto;
+        max-height: min(
+            360px,
+            calc(var(--enclave-ai-visible-height, 100dvh) - 190px)
+        );
+
+        min-height: 0;
+
+        overflow-x: hidden;
+        overflow-y: auto;
+
+        padding: 6px 8px;
+
+        overscroll-behavior-y: contain;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
+
+        scrollbar-width: thin;
+        scrollbar-color: rgba(130, 170, 190, .4) transparent;
+    }
+
+    .enclave-ai-command-menu[hidden] {
+        display: none !important;
+    }
+
+    .enclave-ai-command-option,
+    .enclave-ai-composer .enclave-ai-command-option {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+
+        width: 100%;
+        min-height: 58px;
+        height: auto;
+
+        gap: 10px;
+        padding: 8px;
+
+        touch-action: pan-y;
+    }
+
+    .enclave-ai-command-icon {
+        flex: 0 0 34px;
+        width: 34px;
+        height: 34px;
+    }
+
+    /* Allegato */
+    .enclave-ai-attachment {
+        flex: 0 0 auto;
+        min-width: 0;
+        padding: 8px;
+    }
+
+    /* Disclaimer */
+    .enclave-ai-disclaimer {
+        position: relative;
+        inset: auto;
+
+        width: 100%;
+        padding: 0 4px;
+
+        font-size: 8px;
+        line-height: 1.4;
+    }
+
+    /* Schermata iniziale */
+    .enclave-ai-welcome {
+        min-height: 100%;
+        justify-content: center;
+    }
+
+    /* Messaggi */
+    .enclave-ai-bubble {
+        max-width: 94%;
+        font-size: 13px;
+    }
+}
+
+/* =========================================================
+   ENCLAVEAI — DISPOSITIVI CON VIEWPORT MOLTO BASSA
+========================================================= */
+
+@media (max-width: 600px) and (max-height: 520px) {
+
+    .enclave-ai-header {
+        min-height: 64px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+    }
+
+    .enclave-ai-composer {
+        padding-bottom: 8px;
+    }
+
+    .enclave-ai-command-menu {
+        max-height: calc(
+            var(--enclave-ai-visible-height, 100dvh) - 145px
+        );
     }
 }
