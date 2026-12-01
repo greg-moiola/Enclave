@@ -5111,3 +5111,77 @@ select:focus {
 @media (max-width: 600px) {
     .enclave-ai-command-menu { right: 12px; left: 12px; max-height: 42vh; }
 }
+
+
+
+/* =========================================
+   ENCLAVEAI — MOBILE LAYOUT FIX
+   Header fisso e menu comandi scorrevole
+========================================= */
+
+@media (max-width: 600px) {
+
+    #enclaveAIOverlay {
+        position: fixed;
+        inset: 0;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+    }
+
+    #enclaveAIOverlay .enclave-ai-panel {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+        min-height: 0;
+        max-height: 100dvh;
+        overflow: hidden;
+    }
+
+    /* Header sempre visibile */
+    #enclaveAIOverlay .enclave-ai-header {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        flex: 0 0 auto;
+        min-height: 78px;
+        background: rgba(7, 10, 18, .98);
+    }
+
+    /* Solo la conversazione può espandersi */
+    #enclaveAIOverlay .enclave-ai-content {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* Compositore ancorato in basso */
+    #enclaveAIOverlay .enclave-ai-composer {
+        position: relative;
+        z-index: 20;
+        flex: 0 0 auto;
+    }
+
+    /* Menu slash: scorrimento indipendente */
+    #enclaveAIOverlay .enclave-ai-command-menu {
+        position: absolute;
+        z-index: 60;
+        right: 12px;
+        left: 12px;
+        bottom: calc(100% + 8px);
+        max-height: min(42dvh, 360px);
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
+        scrollbar-width: thin;
+    }
+
+    #enclaveAIOverlay .enclave-ai-command-option {
+        flex: 0 0 auto;
+    }
+}
