@@ -9241,10 +9241,13 @@ async function requestEnclaveAIImageGeneration(idToken, prompt) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Generazione immagine non disponibile (${response.status}).`);
-    if (typeof result.image !== "string" || !result.image) {
+    const generatedImage = typeof result.imageBase64 === "string"
+        ? result.imageBase64
+        : (typeof result.image === "string" ? result.image : "");
+    if (!generatedImage) {
         throw new Error("Il generatore non ha restituito un'immagine valida.");
     }
-    return `data:${result.mimeType || "image/jpeg"};base64,${result.image}`;
+    return `data:${result.mimeType || "image/jpeg"};base64,${generatedImage}`;
 }
 
 function isEnclaveAIImageGenerationRequest(text) {
