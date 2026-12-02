@@ -300,14 +300,52 @@
     return false;
   }
 
+  function exitFutureMode() {
+    // Se una chat privata è aperta, torna prima all'elenco delle conversazioni.
+    const activeChat = document.getElementById("activeChat");
+    if (activeChat && !activeChat.classList.contains("hidden")) {
+      document.getElementById("chatBackButton")?.click();
+    }
+    if (window.EnclaveFutureMode?.exit) {
+      window.EnclaveFutureMode.exit();
+      return true;
+    }
+    // Fallback per eventuali versioni in cui l'API condivisa non sia ancora caricata.
+    const futureSwitch = document.querySelector(".future-mode-switch");
+    if (futureSwitch?.getAttribute("aria-checked") === "true") {
+      futureSwitch.click();
+      return true;
+    }
+    if (localStorage.getItem("enclaveFutureMode") === "true") {
+      localStorage.setItem("enclaveFutureMode", "false");
+      document.body.classList.remove("enclave-future-mode");
+      document.documentElement.dataset.enclaveMode = "classic";
+      const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeColorMeta) themeColorMeta.setAttribute("content", "#f2f2f2");
+      document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
+        detail: { enabled: false }
+      }));
+      return true;
+    }
+    return false;
+  }
+
   function runLocalCommand(raw) {
     const value = normalize(raw);
-    if (/^(apri|vai a|mostra) (la )?(chat|conversazioni|conversazione)$/.test(value)) return route("chat");
-    if (/^(apri|vai a|mostra) (le )?impostazioni( avanzate)?$/.test(value)) return route("settings");
-    if (/^(apri|vai a) enclave ?ai$/.test(value)) {
-      document.getElementById("enclaveAIQuickButton")?.click(); return true;
+    if (/^(?:esci da(?:lla)?|disattiva|chiudi) (?:la )?(?:modalita future|future mode|future)$/.test(value) ||
+        /^(?:torna|ritorna) (?:alla )?(?:modalita normale|modalita classica|mode normale|classic mode)$/.test(value) ||
+        /^esci dalla future mode$/.test(value)) return exitFutureMode();
+
+    if (/^(?:apri|vai a|mostra) (?:la |le )?(?:chat|chats|conversazioni|conversazione|pannello chat)$/.test(value)) {
+      return route("chat");
     }
-    if (/^(cerca|apri) (un )?(utente|utenti|contatto|contatti)$/.test(value)) return route("search");
+    if (/^(?:apri|vai a|mostra) (?:le )?impostazioni(?: avanzate)?$/.test(value)) return route("settings");
+    if (/^(?:apri|vai a|mostra) enclave ?ai$/.test(value)) {
+      if (route("ai")) return true;
+      document.getElementById("enclaveAIQuickButton")?.click();
+      return true;
+    }
+    if (/^(?:cerca|apri) (?:un )?(?:utente|utenti|contatto|contatti)$/.test(value)) return route("search");
     const search = value.match(/^(cerca|trova) (.+)$/);
     if (search) {
       route("search");
