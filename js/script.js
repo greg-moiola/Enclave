@@ -242,6 +242,30 @@ const newGroupButton =
 const enclaveAIQuickButton =
     document.getElementById("enclaveAIQuickButton");
 
+
+// API condivisa: Enclave Voice può uscire da FUTURE senza aprire Impostazioni.
+function setEnclaveFutureMode(enabled) {
+    const nextEnabled = Boolean(enabled);
+    localStorage.setItem("enclaveFutureMode", String(nextEnabled));
+    document.body.classList.toggle("enclave-future-mode", nextEnabled);
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) themeColorMeta.setAttribute("content", nextEnabled ? "#07111d" : "#f2f2f2");
+    document.querySelectorAll(".future-mode-switch").forEach(switchElement => {
+        switchElement.setAttribute("aria-checked", String(nextEnabled));
+        switchElement.classList.toggle("is-on", nextEnabled);
+    });
+    document.documentElement.dataset.enclaveMode = nextEnabled ? "future" : "classic";
+    document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
+        detail: { enabled: nextEnabled }
+    }));
+    return true;
+}
+
+window.EnclaveFutureMode = Object.freeze({
+    setEnabled: setEnclaveFutureMode,
+    exit: () => setEnclaveFutureMode(false)
+});
+
 if (enclaveAIQuickButton) {
     enclaveAIQuickButton.addEventListener("click", () => {
         openEnclaveAI();
@@ -1548,16 +1572,7 @@ function createEnclaveSettingsPanel() {
 
     futureSwitch.addEventListener("click", () => {
         const enabled = futureSwitch.getAttribute("aria-checked") !== "true";
-        localStorage.setItem("enclaveFutureMode", String(enabled));
-        document.body.classList.toggle("enclave-future-mode", enabled);
-        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-        if (themeColorMeta) themeColorMeta.setAttribute("content", enabled ? "#07111d" : "#f2f2f2");
-        futureSwitch.setAttribute("aria-checked", String(enabled));
-        futureSwitch.classList.toggle("is-on", enabled);
-        document.documentElement.dataset.enclaveMode = enabled ? "future" : "classic";
-        document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
-            detail: { enabled }
-        }));
+        setEnclaveFutureMode(enabled);
     });
 
     rememberSwitch.addEventListener("click", async () => {
@@ -6278,6 +6293,10 @@ async function loadMessages(chatId) {
                         bubble.className =
                             "message-bubble";
 
+                        if (message.media?.type === "audio") {
+                            bubble.classList.add("message-audio-bubble");
+                        }
+
                         if (isReadByAllRecipients) {
                             bubble.classList.add("message-read");
                             bubble.title = "Letto";
@@ -7672,8 +7691,7 @@ let voiceRecorderCancelled = false;
 
 function openVoiceRecorderPanel() {
     if (!chatInputArea) return;
-    // Ogni nuova sessione parte pulita: dopo Annulla/Invia il flag viene
-    // impostato a true per ignorare l'evento onstop della sessione precedente.
+
     voiceRecorderCancelled = false;
     if (voiceRecorderPanel) {
         voiceRecorderPanel.remove();
@@ -7683,93 +7701,113 @@ function openVoiceRecorderPanel() {
     const panel = document.createElement("div");
     panel.className = "voice-recording-panel";
     panel.setAttribute("role", "group");
-    panel.setAttribute("aria-label", "Barra di registrazione messaggio vocale");
+    panel.setAttribute("aria-label", "Registrazione messaggio vocale");
     chatInputArea.classList.add("voice-recording-active");
 
-    const title = document.createElement("strong");
-    title.className = "voice-recording-title";
-    title.textContent = "Messaggio vocale";
+    const recordButton = document.createElement("button");
+    recordButton.type = "button";
+    recordButton.className = "voice-recording-control voice-recording-record";
+    recordButton.textContent = "●";
+    recordButton.title = "Avvia registrazione";
+    recordButton.setAttribute("aria-label", "Avvia registrazione");
+    recordButton.dataset.mode = "record";
 
-    const status = document.createElement("div");
-    status.className = "voice-recording-status";
-    status.textContent = "Premi Registra per iniziare (massimo 60 secondi).";
-
-    const timer = document.createElement("div");
-    timer.className = "voice-recording-timer";
-    timer.textContent = "00:00";
-
-    const controls = document.createElement("div");
-    controls.className = "voice-recording-controls";
-
-    const startButton = document.createElement("button");
-    startButton.type = "button";
-    startButton.textContent = "●";
-    startButton.title = "Inizia registrazione";
-    startButton.setAttribute("aria-label", "Inizia registrazione");
-
-    const stopButton = document.createElement("button");
-    stopButton.type = "button";
-    stopButton.textContent = "■";
-    stopButton.title = "Ferma registrazione";
-    stopButton.setAttribute("aria-label", "Ferma registrazione");
-    stopButton.disabled = true;
-
-    const previewButton = document.createElement("button");
-    previewButton.type = "button";
-    previewButton.textContent = "▶";
-    previewButton.title = "Ascolta anteprima";
-    previewButton.setAttribute("aria-label", "Ascolta anteprima");
-    previewButton.disabled = true;
-
-    const cancelButton = document.createElement("button");
-    cancelButton.type = "button";
-    cancelButton.textContent = "×";
-    cancelButton.title = "Annulla registrazione";
-    cancelButton.setAttribute("aria-label", "Annulla registrazione");
+    const waveform = document.createElement("div");
+    waveform.className = "voice-recording-waveform";
+    waveform.setAttribute("aria-hidden", "true");
+    const waveformBars = [];
+    for (let index = 0; index < 32; index++) {
+        const bar = document.createElement("i");
+        bar.style.setProperty("--bar-height", `${7 + ((index * 11 + 5) % 18)}px`);
+        waveform.appendChild(bar);
+        waveformBars.push(bar);
+    }
 
     const sendButton = document.createElement("button");
     sendButton.type = "button";
+    sendButton.className = "voice-recording-control voice-recording-send";
     sendButton.textContent = "↑";
     sendButton.title = "Invia messaggio vocale";
     sendButton.setAttribute("aria-label", "Invia messaggio vocale");
     sendButton.disabled = true;
 
+    const status = document.createElement("span");
+    status.className = "voice-recording-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    status.textContent = "Premi per registrare";
+
     const previewHolder = document.createElement("div");
     previewHolder.className = "voice-recording-preview";
 
-    const waveform = document.createElement("div");
-    waveform.className = "voice-recording-waveform";
-    waveform.setAttribute("aria-hidden", "true");
-    for (let index = 0; index < 24; index++) {
-        const bar = document.createElement("i");
-        bar.style.setProperty("--bar-height", `${8 + ((index * 7 + 11) % 19)}px`);
-        waveform.appendChild(bar);
-    }
-
-    controls.append(startButton, stopButton, previewButton, cancelButton, sendButton);
-    panel.append(title, status, timer, waveform, previewHolder, controls);
+    panel.append(recordButton, waveform, sendButton, status, previewHolder);
     chatInputArea.appendChild(panel);
     voiceRecorderPanel = panel;
 
-    const updateTimer = () => {
-        const elapsed = Math.min(60, Math.floor((Date.now() - voiceRecordingStartedAt) / 1000));
-        timer.textContent = `00:${String(elapsed).padStart(2, "0")}`;
-        if (elapsed >= 60 && voiceRecorder?.state === "recording") {
-            stopRecording();
+    let meterFrame = 0;
+    let meterContext = null;
+    let meterSource = null;
+    let meterAnalyser = null;
+    let previewAudio = null;
+
+    const setRecordButton = (mode, symbol, label) => {
+        recordButton.dataset.mode = mode;
+        recordButton.textContent = symbol;
+        recordButton.title = label;
+        recordButton.setAttribute("aria-label", label);
+    };
+
+    const stopMeter = () => {
+        if (meterFrame) cancelAnimationFrame(meterFrame);
+        meterFrame = 0;
+        if (meterSource) {
+            try { meterSource.disconnect(); } catch {}
+            meterSource = null;
+        }
+        if (meterContext) {
+            const context = meterContext;
+            meterContext = null;
+            context.close().catch(() => {});
+        }
+        meterAnalyser = null;
+        waveformBars.forEach(bar => { bar.style.transform = "scaleY(.28)"; });
+        panel.classList.remove("is-recording");
+    };
+
+    const startMeter = async stream => {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        try {
+            meterContext = new AudioContextClass();
+            if (meterContext.state === "suspended") await meterContext.resume();
+            meterSource = meterContext.createMediaStreamSource(stream);
+            meterAnalyser = meterContext.createAnalyser();
+            meterAnalyser.fftSize = 128;
+            meterAnalyser.smoothingTimeConstant = 0.72;
+            meterSource.connect(meterAnalyser);
+            const levels = new Uint8Array(meterAnalyser.frequencyBinCount);
+            const drawMeter = () => {
+                if (!meterAnalyser || !panel.isConnected) return;
+                meterAnalyser.getByteFrequencyData(levels);
+                waveformBars.forEach((bar, index) => {
+                    const bucket = Math.min(levels.length - 1, Math.floor(index * levels.length / waveformBars.length));
+                    const amplitude = levels[bucket] / 255;
+                    bar.style.transform = `scaleY(${0.22 + amplitude * 1.28})`;
+                });
+                meterFrame = requestAnimationFrame(drawMeter);
+            };
+            drawMeter();
+        } catch (error) {
+            console.warn("Waveform microfono non disponibile:", error);
+            stopMeter();
         }
     };
 
-    const stopRecording = () => {
-        if (voiceRecordingTimer) {
-            clearInterval(voiceRecordingTimer);
-            voiceRecordingTimer = null;
+    const stopTracks = () => {
+        if (voiceRecorderStream) {
+            voiceRecorderStream.getTracks().forEach(track => track.stop());
+            voiceRecorderStream = null;
         }
-        if (voiceRecorder && voiceRecorder.state === "recording") {
-            voiceRecorder.stop();
-        }
-        stopButton.disabled = true;
-        startButton.disabled = true;
-        status.textContent = "Elaborazione registrazione…";
     };
 
     const cleanupRecording = () => {
@@ -7781,11 +7819,15 @@ function openVoiceRecorderPanel() {
         if (voiceRecorder && voiceRecorder.state === "recording") {
             try { voiceRecorder.stop(); } catch {}
         }
-        if (voiceRecorderStream) {
-            voiceRecorderStream.getTracks().forEach(track => track.stop());
+        stopTracks();
+        stopMeter();
+        if (previewAudio) {
+            previewAudio.pause();
+            previewAudio.removeAttribute("src");
+            previewAudio.load();
+            previewAudio = null;
         }
         voiceRecorder = null;
-        voiceRecorderStream = null;
         voiceRecorderChunks = [];
         voiceRecordedBlob = null;
         voiceRecordedDuration = 0;
@@ -7800,19 +7842,51 @@ function openVoiceRecorderPanel() {
         chatInputArea?.classList.remove("voice-recording-active");
     };
 
-    startButton.addEventListener("click", async () => {
+    const stopRecording = () => {
+        if (voiceRecordingTimer) {
+            clearInterval(voiceRecordingTimer);
+            voiceRecordingTimer = null;
+        }
+        if (voiceRecorder && voiceRecorder.state === "recording") {
+            recordButton.disabled = true;
+            status.textContent = "Preparazione del vocale…";
+            try { voiceRecorder.stop(); } catch (error) {
+                console.error("Errore chiusura registrazione:", error);
+                recordButton.disabled = false;
+            }
+        }
+    };
+
+    const startRecording = async () => {
         if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-            status.textContent = "Registrazione audio non supportata da questo browser.";
+            status.textContent = "Registrazione non supportata da questo browser.";
             return;
         }
 
-        startButton.disabled = true;
+        recordButton.disabled = true;
+        sendButton.disabled = true;
         status.textContent = "Richiesta accesso al microfono…";
+        if (previewAudio) {
+            previewAudio.pause();
+            previewAudio.removeAttribute("src");
+            previewAudio.load();
+            previewAudio = null;
+        }
+        if (voicePreviewObjectUrl) {
+            URL.revokeObjectURL(voicePreviewObjectUrl);
+            voicePreviewObjectUrl = null;
+        }
+        voiceRecordedBlob = null;
+        voiceRecordedDuration = 0;
+        voiceRecorderChunks = [];
+        voiceRecorderCancelled = false;
 
         try {
             voiceRecorderStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            // Safari/iOS registra normalmente in MP4; Chromium/Android in WebM.
-            // Si sceglie un formato realmente dichiarato supportato dal browser.
+            if (voiceRecorderCancelled || voiceRecorderPanel !== panel || !panel.isConnected) {
+                stopTracks();
+                return;
+            }
             const mimeCandidates = [
                 "audio/mp4",
                 "audio/webm;codecs=opus",
@@ -7820,20 +7894,14 @@ function openVoiceRecorderPanel() {
                 "audio/ogg;codecs=opus",
                 "audio/ogg"
             ];
-            const selectedMime = mimeCandidates.find(type =>
-                MediaRecorder.isTypeSupported?.(type)
-            );
-
+            const selectedMime = mimeCandidates.find(type => MediaRecorder.isTypeSupported?.(type));
             const recorderInstance = selectedMime
                 ? new MediaRecorder(voiceRecorderStream, { mimeType: selectedMime })
                 : new MediaRecorder(voiceRecorderStream);
             voiceRecorder = recorderInstance;
 
-            voiceRecorderChunks = [];
             recorderInstance.ondataavailable = event => {
-                if (event.data && event.data.size > 0) {
-                    voiceRecorderChunks.push(event.data);
-                }
+                if (event.data?.size > 0) voiceRecorderChunks.push(event.data);
             };
 
             recorderInstance.onerror = event => {
@@ -7847,25 +7915,19 @@ function openVoiceRecorderPanel() {
                     clearInterval(voiceRecordingTimer);
                     voiceRecordingTimer = null;
                 }
-                if (voiceRecorderStream) {
-                    voiceRecorderStream.getTracks().forEach(track => track.stop());
-                    voiceRecorderStream = null;
-                }
+                stopTracks();
+                stopMeter();
 
-                if (voiceRecorderCancelled || !voiceRecorderPanel) {
+                if (voiceRecorderCancelled || !voiceRecorderPanel || voiceRecorderPanel !== panel) {
                     voiceRecorder = null;
                     voiceRecorderChunks = [];
                     return;
                 }
 
-                panel.classList.remove("is-recording");
-                panel.classList.add("is-recorded");
                 const rawMimeType = String(
                     recorderInstance.mimeType || voiceRecorderChunks.find(chunk => chunk.type)?.type || "audio/webm"
                 ).toLowerCase();
                 let mimeType = rawMimeType.split(";")[0].trim();
-                // Il Worker riceve il MIME canonico (senza parametri codecs),
-                // mentre i byte registrati restano esattamente quelli originali.
                 if (mimeType === "audio/x-m4a") mimeType = "audio/mp4";
                 if (mimeType === "audio/x-wav") mimeType = "audio/wav";
                 voiceRecordedBlob = new Blob(voiceRecorderChunks, { type: mimeType });
@@ -7875,73 +7937,76 @@ function openVoiceRecorderPanel() {
                     Math.min(60, Math.ceil((Date.now() - voiceRecordingStartedAt) / 1000))
                 );
 
-                if (voicePreviewObjectUrl) URL.revokeObjectURL(voicePreviewObjectUrl);
-                voicePreviewObjectUrl = URL.createObjectURL(voiceRecordedBlob);
-
-                const audioPreview = document.createElement("audio");
-                audioPreview.controls = true;
-                audioPreview.preload = "auto";
-                audioPreview.loop = false;
-                audioPreview.playsInline = true;
-                audioPreview.src = voicePreviewObjectUrl;
-                audioPreview.load();
-                audioPreview.addEventListener("ended", () => {
-                    previewButton.textContent = "▶";
-                });
-                previewHolder.replaceChildren(audioPreview);
-
-                timer.textContent = `00:${String(voiceRecordedDuration).padStart(2, "0")}`;
-                status.textContent = voiceRecordedBlob.size
-                    ? "Anteprima pronta. Puoi ascoltare, annullare oppure inviare."
-                    : "Registrazione vuota. Riprova.";
-                previewButton.disabled = !voiceRecordedBlob.size;
-                sendButton.disabled = !voiceRecordedBlob.size;
-                cancelButton.disabled = false;
+                if (voiceRecordedBlob.size > 0) {
+                    voicePreviewObjectUrl = URL.createObjectURL(voiceRecordedBlob);
+                    previewAudio = document.createElement("audio");
+                    previewAudio.preload = "auto";
+                    previewAudio.playsInline = true;
+                    previewAudio.src = voicePreviewObjectUrl;
+                    previewAudio.addEventListener("ended", () => {
+                        setRecordButton("restart", "↻", "Registra di nuovo");
+                    });
+                    previewAudio.addEventListener("pause", () => {
+                        if (previewAudio && !previewAudio.ended && recordButton.dataset.mode === "preview") {
+                            setRecordButton("preview", "▶", "Ascolta anteprima");
+                        }
+                    });
+                    previewAudio.load();
+                    previewHolder.replaceChildren(previewAudio);
+                    sendButton.disabled = false;
+                    setRecordButton("preview", "▶", "Ascolta anteprima");
+                    status.textContent = "Vocale pronto per l'invio";
+                } else {
+                    status.textContent = "Registrazione vuota. Riprova.";
+                    setRecordButton("record", "●", "Avvia registrazione");
+                }
+                recordButton.disabled = false;
             };
 
             voiceRecordingStartedAt = Date.now();
-            status.textContent = "Registrazione…";
             panel.classList.add("is-recording");
-            stopButton.disabled = false;
+            status.textContent = "Registrazione in corso";
+            setRecordButton("stop", "■", "Ferma registrazione");
+            recordButton.disabled = false;
             recorderInstance.start();
-            voiceRecordingTimer = setInterval(updateTimer, 250);
+            voiceRecordingTimer = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - voiceRecordingStartedAt) / 1000);
+                if (elapsed >= 60 && voiceRecorder?.state === "recording") stopRecording();
+            }, 250);
+            void startMeter(voiceRecorderStream);
         } catch (error) {
             console.error("Accesso al microfono non riuscito:", error);
-            status.textContent = "Impossibile accedere al microfono. Controlla i permessi del browser.";
-            startButton.disabled = false;
-            if (voiceRecorderStream) {
-                voiceRecorderStream.getTracks().forEach(track => track.stop());
-                voiceRecorderStream = null;
-            }
+            status.textContent = "Impossibile accedere al microfono. Controlla i permessi.";
+            recordButton.disabled = false;
+            setRecordButton("record", "●", "Riprova a registrare");
+            stopTracks();
+            stopMeter();
         }
-    });
+    };
 
-    stopButton.addEventListener("click", stopRecording);
-
-    previewButton.addEventListener("click", () => {
-        const audio = previewHolder.querySelector("audio");
-        if (audio) {
-            if (audio.paused) {
-                if (audio.ended) audio.currentTime = 0;
-                void audio.play().catch(error => console.warn("Anteprima audio:", error));
-                previewButton.textContent = "Ⅱ";
+    recordButton.addEventListener("click", () => {
+        const mode = recordButton.dataset.mode;
+        if (mode === "record" || mode === "restart") {
+            void startRecording();
+        } else if (mode === "stop") {
+            stopRecording();
+        } else if (mode === "preview" && previewAudio) {
+            if (previewAudio.paused) {
+                if (previewAudio.ended) previewAudio.currentTime = 0;
+                void previewAudio.play().catch(error => console.warn("Anteprima audio:", error));
+                setRecordButton("preview", "Ⅱ", "Metti in pausa anteprima");
             } else {
-                audio.pause();
-                previewButton.textContent = "▶";
+                previewAudio.pause();
             }
         }
     });
-
-    cancelButton.addEventListener("click", cleanupRecording);
 
     sendButton.addEventListener("click", async () => {
-        if (!voiceRecordedBlob) return;
+        if (!voiceRecordedBlob || sendButton.disabled) return;
         sendButton.disabled = true;
-        cancelButton.disabled = true;
-        startButton.disabled = true;
-        stopButton.disabled = true;
-        previewButton.disabled = true;
-        status.textContent = "Caricamento del messaggio vocale…";
+        recordButton.disabled = true;
+        status.textContent = "Invio del messaggio vocale…";
+        if (previewAudio) previewAudio.pause();
 
         const blobToSend = voiceRecordedBlob;
         const durationToSend = voiceRecordedDuration;
@@ -7950,9 +8015,16 @@ function openVoiceRecorderPanel() {
             cleanupRecording();
         } catch (error) {
             console.error(error);
-            status.textContent = "Invio non riuscito. Puoi riprovare o annullare.";
+            status.textContent = "Invio non riuscito. Puoi riprovare.";
             sendButton.disabled = false;
-            cancelButton.disabled = false;
+            recordButton.disabled = false;
+        }
+    });
+
+    panel.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            cleanupRecording();
         }
     });
 }
