@@ -40,6 +40,7 @@
     lastAIAnswer: "",
     lastError: "",
     speechPrimed: false,
+    speechPriming: false,
     speechStartTimer: null,
     conversationIdleTimer: null
   };
@@ -123,26 +124,35 @@
   // network request unless the speech engine was first activated by a tap.
   // Prime it synchronously from the user's orb tap, with a muted short utterance.
   function primeSpeechSynthesisFromGesture() {
-    if (!speechAvailable) return;
+    if (!speechAvailable || state.speechPrimed || state.speechPriming) return;
+    const synth = window.speechSynthesis;
+    const primer = new SpeechSynthesisUtterance("Enclave.");
+    state.speechPriming = true;
+    primer.lang = "it-IT";
+    // Keep the primer effectively inaudible, but not fully muted: iOS Safari
+    // may accept the API call without unlocking actual audio output at volume 0.
+    primer.volume = 0.01;
+    primer.rate = 1;
+    primer.onstart = () => {
+      state.speechPrimed = true;
+      state.speechPriming = false;
+      diagnostic("Voce di sistema sbloccata", "Motore vocale pronto dopo un'interazione utente.");
+    };
+    primer.onend = () => {
+      state.speechPriming = false;
+    };
+    primer.onerror = event => {
+      state.speechPriming = false;
+      diagnostic("Sblocco voce non riuscito", event?.error || "speech-primer-error");
+    };
     try {
-      const synth = window.speechSynthesis;
-      const primer = new SpeechSynthesisUtterance("Enclave.");
-      primer.lang = "it-IT";
-      primer.volume = 0;
-      primer.rate = 1;
-      primer.onstart = () => {
-        state.speechPrimed = true;
-        diagnostic("Voce di sistema sbloccata", "Motore vocale pronto.");
-      };
-      primer.onerror = event => {
-        diagnostic("Sblocco voce non riuscito", event?.error || "speech-primer-error");
-      };
+      // Do not cancel the primer immediately: WebKit needs to start it
+      // while the original tap activation is still valid.
       synth.cancel();
       synth.resume?.();
       synth.speak(primer);
-      // Do not cancel the primer immediately: WebKit needs to start it
-      // while the original tap activation is still valid.
     } catch (error) {
+      state.speechPriming = false;
       diagnostic("Errore inizializzazione voce", error?.message || error);
     }
   }
@@ -764,6 +774,15 @@
   function toggleVoice() { if (state.enabled) stopVoice("toggle"); else startVoice(); }
 
   if (orbButton) orbButton.addEventListener("click", toggleVoice);
+
+  // Sblocca la sintesi vocale sul primo gesto reale dell'utente, anche quando
+  // FUTURE viene attivata automaticamente e il microfono parte senza click
+  // diretto sull'orbita. Il listener capture parte prima dei gestori UI.
+  document.addEventListener("pointerdown", () => {
+    if (!state.speechPrimed && !state.speechPriming) {
+      primeSpeechSynthesisFromGesture();
+    }
+  }, { capture: true, passive: true });
 
   // Qualsiasi primo tocco dentro FUTURE sblocca AudioContext e sintesi vocale
   // sui browser mobili che richiedono un'interazione esplicita.
