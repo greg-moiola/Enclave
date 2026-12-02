@@ -890,7 +890,9 @@ function createOwnProfileNicknamePanel() {
     const cancelButton = document.createElement("button");
     cancelButton.type = "button";
     cancelButton.className = "contact-nickname-cancel";
-    cancelButton.textContent = "Annulla";
+    cancelButton.textContent = "×";
+    cancelButton.title = "Annulla registrazione";
+    cancelButton.setAttribute("aria-label", "Annulla registrazione");
 
     const saveButton = document.createElement("button");
     saveButton.type = "button";
@@ -6444,29 +6446,140 @@ async function loadMessages(chatId) {
                             message.media.objectKey &&
                             ["image", "audio"].includes(message.media.type)
                         ) {
-                            const mediaElement = document.createElement(
-                                message.media.type === "image" ? "img" : "audio"
-                            );
-
                             if (message.media.type === "image") {
+                                const mediaElement = document.createElement("img");
                                 mediaElement.className = "message-media-image";
                                 mediaElement.alt = "Immagine condivisa";
                                 mediaElement.loading = "lazy";
+                                bubble.appendChild(mediaElement);
+
+                                void loadProtectedMediaIntoElement(
+                                    mediaElement,
+                                    chatId,
+                                    message.media.objectKey,
+                                    loadVersion
+                                );
                             } else {
-                                mediaElement.className = "message-media-audio";
-                                mediaElement.controls = true;
-                                mediaElement.preload = "metadata";
-                                mediaElement.setAttribute("aria-label", "Messaggio vocale");
+                                // Player vocale compatto: pulsante, waveform e avanzamento.
+                                const player = document.createElement("div");
+                                player.className = "message-audio-player";
+
+                                const playButton = document.createElement("button");
+                                playButton.type = "button";
+                                playButton.className = "message-audio-play";
+                                playButton.textContent = "▶";
+                                playButton.setAttribute("aria-label", "Riproduci messaggio vocale");
+
+                                const waveform = document.createElement("div");
+                                waveform.className = "message-audio-waveform";
+                                waveform.setAttribute("role", "slider");
+                                waveform.setAttribute("aria-label", "Avanzamento messaggio vocale");
+                                waveform.setAttribute("aria-valuemin", "0");
+                                waveform.setAttribute("aria-valuemax", "100");
+                                waveform.setAttribute("aria-valuenow", "0");
+                                waveform.tabIndex = 0;
+
+                                const barHeights = [
+                                    9, 15, 11, 21, 14, 25, 17, 12, 23, 16, 29,
+                                    18, 12, 24, 16, 27, 13, 20, 10, 25, 17, 12,
+                                    22, 15, 28, 18, 11, 23, 15, 20, 10, 17
+                                ];
+                                barHeights.forEach(height => {
+                                    const bar = document.createElement("i");
+                                    bar.style.height = `${height}px`;
+                                    waveform.appendChild(bar);
+                                });
+
+                                const duration = document.createElement("span");
+                                duration.className = "message-audio-duration";
+                                const initialDuration = Math.max(0, Number(message.media.durationSeconds) || 0);
+                                const formatAudioTime = seconds => {
+                                    const safeSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+                                    return `${Math.floor(safeSeconds / 60)}:${String(safeSeconds % 60).padStart(2, "0")}`;
+                                };
+                                duration.textContent = formatAudioTime(initialDuration);
+
+                                const audio = document.createElement("audio");
+                                audio.className = "message-media-audio";
+                                audio.preload = "metadata";
+                                audio.setAttribute("aria-label", "Messaggio vocale");
+
+                                const updatePlayerProgress = () => {
+                                    const total = Number.isFinite(audio.duration) && audio.duration > 0
+                                        ? audio.duration
+                                        : initialDuration;
+                                    const progress = total > 0 ? Math.min(1, audio.currentTime / total) : 0;
+                                    const bars = waveform.children;
+                                    const playedBars = Math.round(progress * bars.length);
+                                    Array.from(bars).forEach((bar, index) => {
+                                        bar.classList.toggle("is-played", index < playedBars);
+                                    });
+                                    waveform.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+                                    duration.textContent = formatAudioTime(
+                                        audio.ended ? total : (audio.currentTime > 0 ? audio.currentTime : total)
+                                    );
+                                };
+
+                                playButton.addEventListener("click", () => {
+                                    if (audio.paused) {
+                                        void audio.play().catch(error => {
+                                            console.warn("Riproduzione messaggio vocale:", error);
+                                        });
+                                    } else {
+                                        audio.pause();
+                                    }
+                                });
+
+                                audio.addEventListener("play", () => {
+                                    playButton.textContent = "Ⅱ";
+                                    playButton.setAttribute("aria-label", "Metti in pausa");
+                                });
+                                audio.addEventListener("pause", () => {
+                                    playButton.textContent = "▶";
+                                    playButton.setAttribute("aria-label", "Riproduci messaggio vocale");
+                                    updatePlayerProgress();
+                                });
+                                audio.addEventListener("ended", () => {
+                                    audio.currentTime = 0;
+                                    playButton.textContent = "▶";
+                                    playButton.setAttribute("aria-label", "Riproduci messaggio vocale");
+                                    updatePlayerProgress();
+                                });
+                                audio.addEventListener("timeupdate", updatePlayerProgress);
+                                audio.addEventListener("loadedmetadata", updatePlayerProgress);
+
+                                const seekAudio = event => {
+                                    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                                    const bounds = waveform.getBoundingClientRect();
+                                    const clientX = event.clientX ?? event.touches?.[0]?.clientX;
+                                    if (typeof clientX !== "number") return;
+                                    const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+                                    audio.currentTime = ratio * audio.duration;
+                                    updatePlayerProgress();
+                                };
+                                waveform.addEventListener("click", seekAudio);
+                                waveform.addEventListener("keydown", event => {
+                                    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+                                        event.preventDefault();
+                                        if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                                        audio.currentTime = Math.max(0, Math.min(
+                                            audio.duration,
+                                            audio.currentTime + (event.key === "ArrowRight" ? 5 : -5)
+                                        ));
+                                        updatePlayerProgress();
+                                    }
+                                });
+
+                                player.append(playButton, waveform, duration, audio);
+                                bubble.appendChild(player);
+
+                                void loadProtectedMediaIntoElement(
+                                    audio,
+                                    chatId,
+                                    message.media.objectKey,
+                                    loadVersion
+                                );
                             }
-
-                            bubble.appendChild(mediaElement);
-
-                            void loadProtectedMediaIntoElement(
-                                mediaElement,
-                                chatId,
-                                message.media.objectKey,
-                                loadVersion
-                            );
                         }
 
 
@@ -7569,8 +7682,9 @@ function openVoiceRecorderPanel() {
 
     const panel = document.createElement("div");
     panel.className = "voice-recording-panel";
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Registrazione messaggio vocale");
+    panel.setAttribute("role", "group");
+    panel.setAttribute("aria-label", "Barra di registrazione messaggio vocale");
+    chatInputArea.classList.add("voice-recording-active");
 
     const title = document.createElement("strong");
     title.className = "voice-recording-title";
@@ -7589,32 +7703,51 @@ function openVoiceRecorderPanel() {
 
     const startButton = document.createElement("button");
     startButton.type = "button";
-    startButton.textContent = "● Registra";
+    startButton.textContent = "●";
+    startButton.title = "Inizia registrazione";
+    startButton.setAttribute("aria-label", "Inizia registrazione");
 
     const stopButton = document.createElement("button");
     stopButton.type = "button";
-    stopButton.textContent = "Ferma";
+    stopButton.textContent = "■";
+    stopButton.title = "Ferma registrazione";
+    stopButton.setAttribute("aria-label", "Ferma registrazione");
     stopButton.disabled = true;
 
     const previewButton = document.createElement("button");
     previewButton.type = "button";
-    previewButton.textContent = "Anteprima";
+    previewButton.textContent = "▶";
+    previewButton.title = "Ascolta anteprima";
+    previewButton.setAttribute("aria-label", "Ascolta anteprima");
     previewButton.disabled = true;
 
     const cancelButton = document.createElement("button");
     cancelButton.type = "button";
-    cancelButton.textContent = "Annulla";
+    cancelButton.textContent = "×";
+    cancelButton.title = "Annulla registrazione";
+    cancelButton.setAttribute("aria-label", "Annulla registrazione");
 
     const sendButton = document.createElement("button");
     sendButton.type = "button";
-    sendButton.textContent = "Invia";
+    sendButton.textContent = "↑";
+    sendButton.title = "Invia messaggio vocale";
+    sendButton.setAttribute("aria-label", "Invia messaggio vocale");
     sendButton.disabled = true;
 
     const previewHolder = document.createElement("div");
     previewHolder.className = "voice-recording-preview";
 
+    const waveform = document.createElement("div");
+    waveform.className = "voice-recording-waveform";
+    waveform.setAttribute("aria-hidden", "true");
+    for (let index = 0; index < 24; index++) {
+        const bar = document.createElement("i");
+        bar.style.setProperty("--bar-height", `${8 + ((index * 7 + 11) % 19)}px`);
+        waveform.appendChild(bar);
+    }
+
     controls.append(startButton, stopButton, previewButton, cancelButton, sendButton);
-    panel.append(title, status, timer, previewHolder, controls);
+    panel.append(title, status, timer, waveform, previewHolder, controls);
     chatInputArea.appendChild(panel);
     voiceRecorderPanel = panel;
 
@@ -7664,6 +7797,7 @@ function openVoiceRecorderPanel() {
             voiceRecorderPanel.remove();
             voiceRecorderPanel = null;
         }
+        chatInputArea?.classList.remove("voice-recording-active");
     };
 
     startButton.addEventListener("click", async () => {
@@ -7724,6 +7858,8 @@ function openVoiceRecorderPanel() {
                     return;
                 }
 
+                panel.classList.remove("is-recording");
+                panel.classList.add("is-recorded");
                 const rawMimeType = String(
                     recorderInstance.mimeType || voiceRecorderChunks.find(chunk => chunk.type)?.type || "audio/webm"
                 ).toLowerCase();
@@ -7750,7 +7886,7 @@ function openVoiceRecorderPanel() {
                 audioPreview.src = voicePreviewObjectUrl;
                 audioPreview.load();
                 audioPreview.addEventListener("ended", () => {
-                    previewButton.textContent = "Anteprima";
+                    previewButton.textContent = "▶";
                 });
                 previewHolder.replaceChildren(audioPreview);
 
@@ -7764,7 +7900,8 @@ function openVoiceRecorderPanel() {
             };
 
             voiceRecordingStartedAt = Date.now();
-            status.textContent = "Registrazione in corso…";
+            status.textContent = "Registrazione…";
+            panel.classList.add("is-recording");
             stopButton.disabled = false;
             recorderInstance.start();
             voiceRecordingTimer = setInterval(updateTimer, 250);
@@ -7787,10 +7924,10 @@ function openVoiceRecorderPanel() {
             if (audio.paused) {
                 if (audio.ended) audio.currentTime = 0;
                 void audio.play().catch(error => console.warn("Anteprima audio:", error));
-                previewButton.textContent = "Pausa";
+                previewButton.textContent = "Ⅱ";
             } else {
                 audio.pause();
-                previewButton.textContent = "Anteprima";
+                previewButton.textContent = "▶";
             }
         }
     });
@@ -8892,6 +9029,7 @@ let enclaveAIAnalysisContext = "";
 let enclaveAIHistory = [];
 let enclaveAIOverlay = null;
 let enclaveAIWaiting = false;
+let enclaveAIViewportCleanup = null;
 
 function buildEnclaveAIPanel() {
     if (enclaveAIOverlay) return enclaveAIOverlay;
@@ -8974,6 +9112,60 @@ function buildEnclaveAIPanel() {
       </section>`;
     document.body.appendChild(overlay);
     enclaveAIOverlay = overlay;
+
+    // Mantiene il pannello agganciato alla porzione realmente visibile
+    // dello schermo quando iOS/Android apre la tastiera virtuale.
+    const visualViewport = window.visualViewport;
+    let viewportUpdateFrame = 0;
+
+    const syncEnclaveAIViewport = () => {
+        if (!overlay.isConnected || window.innerWidth > 600) return;
+
+        const viewportHeight = visualViewport?.height || window.innerHeight;
+        const viewportTop = visualViewport?.offsetTop || 0;
+        const layoutHeight = Math.max(
+            window.innerHeight,
+            document.documentElement.clientHeight,
+            window.screen?.height || 0
+        );
+        const inputFocused = overlay.querySelector("#enclaveAIInput") === document.activeElement;
+        const keyboardOpen = inputFocused && viewportHeight < layoutHeight - 100;
+
+        if (keyboardOpen) {
+            overlay.classList.add("is-keyboard-open");
+            overlay.style.setProperty("--enclave-ai-viewport-top", `${Math.round(viewportTop)}px`);
+            overlay.style.setProperty("--enclave-ai-viewport-height", `${Math.round(viewportHeight)}px`);
+        } else {
+            overlay.classList.remove("is-keyboard-open");
+            overlay.style.removeProperty("--enclave-ai-viewport-top");
+            overlay.style.removeProperty("--enclave-ai-viewport-height");
+        }
+    };
+
+    const scheduleEnclaveAIViewportSync = () => {
+        if (viewportUpdateFrame) cancelAnimationFrame(viewportUpdateFrame);
+        viewportUpdateFrame = requestAnimationFrame(syncEnclaveAIViewport);
+    };
+
+    const aiInput = overlay.querySelector("#enclaveAIInput");
+    aiInput.addEventListener("focus", scheduleEnclaveAIViewportSync);
+    aiInput.addEventListener("blur", () => {
+        setTimeout(scheduleEnclaveAIViewportSync, 250);
+    });
+    visualViewport?.addEventListener("resize", scheduleEnclaveAIViewportSync);
+    visualViewport?.addEventListener("scroll", scheduleEnclaveAIViewportSync);
+    window.addEventListener("resize", scheduleEnclaveAIViewportSync);
+
+    enclaveAIViewportCleanup = () => {
+        if (viewportUpdateFrame) cancelAnimationFrame(viewportUpdateFrame);
+        visualViewport?.removeEventListener("resize", scheduleEnclaveAIViewportSync);
+        visualViewport?.removeEventListener("scroll", scheduleEnclaveAIViewportSync);
+        window.removeEventListener("resize", scheduleEnclaveAIViewportSync);
+        overlay.classList.remove("is-keyboard-open");
+        overlay.style.removeProperty("--enclave-ai-viewport-top");
+        overlay.style.removeProperty("--enclave-ai-viewport-height");
+        enclaveAIViewportCleanup = null;
+    };
 
     overlay.querySelector("#enclaveAIClose").addEventListener("click", closeEnclaveAI);
     overlay.querySelector("#enclaveAINew").addEventListener("click", resetEnclaveAI);
@@ -9073,7 +9265,12 @@ function openEnclaveAI() {
     const overlay = buildEnclaveAIPanel();
     requestAnimationFrame(() => overlay.classList.add("is-open"));
     document.body.classList.add("enclave-ai-active");
-    setTimeout(() => overlay.querySelector("#enclaveAIInput")?.focus(), 220);
+
+    // Su mobile non aprire la tastiera automaticamente: l'utente la apre
+    // quando tocca il campo, senza spostamenti improvvisi all'apertura.
+    if (!window.matchMedia("(max-width: 600px)").matches) {
+        setTimeout(() => overlay.querySelector("#enclaveAIInput")?.focus(), 220);
+    }
 }
 
 
@@ -9102,6 +9299,7 @@ function clearEnclaveAIAttachment() {
 function closeEnclaveAI() {
     if (!enclaveAIOverlay) return;
 
+    if (enclaveAIViewportCleanup) enclaveAIViewportCleanup();
     clearEnclaveAIAttachment();
 
     enclaveAIOverlay.classList.remove("is-open");
