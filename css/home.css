@@ -5112,275 +5112,419 @@ select:focus {
     .enclave-ai-command-menu { right: 12px; left: 12px; max-height: 42vh; }
 }
 
-
-
 /* =========================================================
-   ENCLAVEAI — MOBILE KEYBOARD & SLASH MENU
-   Header stabile, contenuto indipendente e menu scorrevole
+   ENCLAVEAI — MOBILE VIEWPORT / TASTIERA
+   Il pannello segue la viewport visibile, non quella coperta
+   dalla tastiera. Header e barra restano fuori dallo scroll.
 ========================================================= */
 
 @media (max-width: 600px) {
-
-    /* Overlay principale */
     .enclave-ai-overlay {
         position: fixed;
         inset: 0;
-        z-index: 12000;
-
-        display: flex;
+        width: 100%;
+        height: 100dvh;
+        padding: 0;
         align-items: stretch;
         justify-content: flex-start;
-
-        width: 100%;
-        height: 100vh;
-        height: 100dvh;
-
-        padding: 0;
         overflow: hidden;
         overscroll-behavior: none;
     }
 
-    /* Adattamento alla viewport visibile con tastiera aperta */
-    .enclave-ai-overlay.enclave-ai-keyboard-open {
+    .enclave-ai-overlay.is-keyboard-open {
         top: var(--enclave-ai-viewport-top, 0px);
         right: 0;
         bottom: auto;
         left: 0;
-
-        height: var(--enclave-ai-visible-height, 100dvh);
-        max-height: var(--enclave-ai-visible-height, 100dvh);
+        height: var(--enclave-ai-viewport-height, 100dvh);
+        max-height: var(--enclave-ai-viewport-height, 100dvh);
+        padding: 0;
+        align-items: stretch;
+        justify-content: flex-start;
+        transition: none;
     }
 
-    /* Pannello */
-    .enclave-ai-panel {
-        position: relative;
-
-        display: flex;
-        flex-direction: column;
-        flex: 1 1 auto;
-
+    .enclave-ai-overlay.is-keyboard-open .enclave-ai-panel {
         width: 100%;
         height: 100%;
-        min-width: 0;
-        min-height: 0;
         max-height: 100%;
+        min-height: 0;
+        border: 0;
+        border-radius: 0;
+        transform: none;
+        transition: none;
+    }
 
-        margin: 0;
-        overflow: hidden;
-
+    .enclave-ai-panel {
+        width: 100%;
+        height: 100%;
+        max-height: 100%;
+        min-height: 0;
         border: 0;
         border-radius: 0;
     }
 
-    /* Header: non deve restringersi né sparire */
     .enclave-ai-header {
         position: relative;
-        z-index: 20;
-
-        display: flex;
-        flex: 0 0 auto;
-        align-items: center;
-        justify-content: space-between;
-
-        min-height: 78px;
-        padding: 15px 17px;
-
-        background: rgba(7, 10, 18, .92);
-    }
-
-    .enclave-ai-brand {
-        min-width: 0;
-    }
-
-    .enclave-ai-header-actions {
+        z-index: 3;
         flex: 0 0 auto;
     }
 
-    /* Area centrale: è l'unica area principale che scorre */
     .enclave-ai-content {
-        position: relative;
-
-        display: block;
         flex: 1 1 0;
-
-        width: 100%;
         min-height: 0;
-
-        padding: 18px 16px;
-
         overflow-x: hidden;
         overflow-y: auto;
-
-        overscroll-behavior-y: contain;
+        overscroll-behavior: contain;
         -webkit-overflow-scrolling: touch;
-        scrollbar-width: thin;
     }
 
-    .enclave-ai-messages {
-        width: 100%;
-        min-width: 0;
-    }
-
-    /* Barra di scrittura */
     .enclave-ai-composer {
         position: relative;
-        z-index: 30;
-
-        display: flex;
+        z-index: 4;
         flex: 0 0 auto;
-        flex-direction: column;
-        align-items: stretch;
-
-        width: 100%;
-        min-width: 0;
-
-        gap: 8px;
-        padding: 12px 12px 27px;
-
-        background: rgba(7, 8, 15, .97);
     }
 
-    .enclave-ai-composer-row {
-        display: flex;
-        align-items: flex-end;
-
-        width: 100%;
-        min-width: 0;
-        gap: 8px;
-    }
-
-    .enclave-ai-composer-row textarea {
-        flex: 1 1 auto;
-        min-width: 0;
-        max-width: 100%;
-        max-height: 110px;
-
-        resize: none;
-        font-size: 16px;
-    }
-
-    .enclave-ai-composer .enclave-ai-attach {
-        flex: 0 0 47px;
-        width: 47px;
-        height: 47px;
-    }
-
-    .enclave-ai-composer #enclaveAISend {
-        flex: 0 0 47px;
-        width: 47px;
-        height: 47px;
-    }
-
-    /* Menu dei comandi slash */
     .enclave-ai-command-menu {
-        position: absolute;
-        z-index: 50;
-
-        right: 12px;
-        bottom: calc(100% + 8px);
-        left: 12px;
-
-        display: flex;
-        flex-direction: column;
-
-        width: auto;
         max-height: min(
-            360px,
-            calc(var(--enclave-ai-visible-height, 100dvh) - 190px)
+            44vh,
+            calc(var(--enclave-ai-viewport-height, 100dvh) - 205px)
         );
-
         min-height: 0;
-
         overflow-x: hidden;
         overflow-y: auto;
-
-        padding: 6px 8px;
-
         overscroll-behavior-y: contain;
         -webkit-overflow-scrolling: touch;
         touch-action: pan-y;
-
-        scrollbar-width: thin;
-        scrollbar-color: rgba(130, 170, 190, .4) transparent;
     }
 
-    .enclave-ai-command-menu[hidden] {
-        display: none !important;
-    }
-
-    .enclave-ai-command-option,
-    .enclave-ai-composer .enclave-ai-command-option {
-        display: flex;
+    .enclave-ai-command-option {
         flex: 0 0 auto;
-        align-items: center;
-
-        width: 100%;
-        min-height: 58px;
-        height: auto;
-
-        gap: 10px;
-        padding: 8px;
-
-        touch-action: pan-y;
-    }
-
-    .enclave-ai-command-icon {
-        flex: 0 0 34px;
-        width: 34px;
-        height: 34px;
-    }
-
-    /* Allegato */
-    .enclave-ai-attachment {
-        flex: 0 0 auto;
-        min-width: 0;
-        padding: 8px;
-    }
-
-    /* Disclaimer */
-    .enclave-ai-disclaimer {
-        position: relative;
-        inset: auto;
-
-        width: 100%;
-        padding: 0 4px;
-
-        font-size: 8px;
-        line-height: 1.4;
-    }
-
-    /* Schermata iniziale */
-    .enclave-ai-welcome {
-        min-height: 100%;
-        justify-content: center;
-    }
-
-    /* Messaggi */
-    .enclave-ai-bubble {
-        max-width: 94%;
-        font-size: 13px;
     }
 }
 
 /* =========================================================
-   ENCLAVEAI — DISPOSITIVI CON VIEWPORT MOLTO BASSA
+   MESSAGGI VOCALI — BARRA INLINE
+   La barra di scrittura viene sostituita temporaneamente,
+   senza popup sovrapposti alla conversazione.
 ========================================================= */
 
-@media (max-width: 600px) and (max-height: 520px) {
+.chat-input-area.voice-recording-active {
+    min-width: 0;
+    min-height: 68px;
+    gap: 0;
+    padding: 8px 12px;
+}
 
-    .enclave-ai-header {
-        min-height: 64px;
-        padding-top: 8px;
-        padding-bottom: 8px;
+.chat-input-area.voice-recording-active > #messageAttachButton,
+.chat-input-area.voice-recording-active > #messageInput,
+.chat-input-area.voice-recording-active > #sendMessageButton,
+.chat-input-area.voice-recording-active > #messageAttachMenu {
+    display: none !important;
+}
+
+.chat-input-area .voice-recording-panel {
+    position: relative;
+    inset: auto;
+    z-index: 2;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 48px;
+    gap: 9px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    box-shadow: none;
+}
+
+.voice-recording-title {
+    flex: 0 0 auto;
+    color: #777;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.voice-recording-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: #777;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.voice-recording-timer {
+    flex: 0 0 auto;
+    color: #222;
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.voice-recording-waveform {
+    display: flex;
+    flex: 1 1 60px;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 34px;
+    gap: 2px;
+    overflow: hidden;
+    opacity: .7;
+}
+
+.voice-recording-waveform i {
+    display: block;
+    flex: 1 1 2px;
+    max-width: 4px;
+    height: var(--bar-height, 12px);
+    min-height: 5px;
+    border-radius: 99px;
+    background: #999;
+    transform-origin: center;
+}
+
+.voice-recording-panel.is-recording .voice-recording-waveform i {
+    background: #e05252;
+    animation: voiceRecordingPulse .72s ease-in-out infinite alternate;
+    animation-delay: calc(var(--bar-index, 0) * 24ms);
+}
+
+.voice-recording-waveform i:nth-child(3n) { --bar-index: 1; }
+.voice-recording-waveform i:nth-child(3n + 1) { --bar-index: 2; }
+.voice-recording-waveform i:nth-child(3n + 2) { --bar-index: 3; }
+
+@keyframes voiceRecordingPulse {
+    from { transform: scaleY(.48); opacity: .65; }
+    to { transform: scaleY(1.12); opacity: 1; }
+}
+
+.voice-recording-preview {
+    flex: 0 1 150px;
+    min-width: 0;
+}
+
+.voice-recording-preview:empty {
+    display: none;
+}
+
+.voice-recording-preview audio {
+    display: block;
+    width: 100%;
+    max-width: 150px;
+    height: 32px;
+}
+
+.voice-recording-controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: nowrap;
+}
+
+.voice-recording-controls button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 34px;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    border: 1px solid rgba(120, 120, 120, .18);
+    border-radius: 50%;
+    background: #f3f4f6;
+    color: #333;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.voice-recording-controls button:first-child {
+    background: #eaf8ef;
+    border-color: #c9ead4;
+    color: #168447;
+}
+
+.voice-recording-controls button:nth-child(2) {
+    background: #fff0f0;
+    border-color: #f1cccc;
+    color: #c93636;
+}
+
+.voice-recording-controls button:last-child {
+    background: #171717;
+    border-color: #171717;
+    color: #fff;
+}
+
+.voice-recording-controls button:disabled {
+    opacity: .32;
+    cursor: not-allowed;
+}
+
+.voice-recording-panel.is-recording .voice-recording-controls button:first-child,
+.voice-recording-panel.is-recording .voice-recording-controls button:nth-child(3),
+.voice-recording-panel.is-recording .voice-recording-controls button:last-child {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .chat-input-area.voice-recording-active {
+        padding: 8px 9px;
     }
 
-    .enclave-ai-composer {
-        padding-bottom: 8px;
+    .chat-input-area .voice-recording-panel {
+        gap: 6px;
     }
 
-    .enclave-ai-command-menu {
-        max-height: calc(
-            var(--enclave-ai-visible-height, 100dvh) - 145px
-        );
+    .voice-recording-title {
+        display: none;
     }
+
+    .voice-recording-status {
+        max-width: 78px;
+        font-size: 10px;
+    }
+
+    .voice-recording-waveform {
+        flex-basis: 36px;
+        gap: 1px;
+    }
+
+    .voice-recording-preview {
+        position: absolute;
+        right: 0;
+        bottom: calc(100% + 7px);
+        left: 0;
+        z-index: 5;
+        padding: 7px 10px;
+        border: 1px solid rgba(120, 120, 120, .15);
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 5px 20px rgba(0,0,0,.12);
+    }
+
+    .voice-recording-preview audio {
+        max-width: 100%;
+    }
+
+    .voice-recording-controls {
+        gap: 4px;
+    }
+
+    .voice-recording-controls button {
+        flex-basis: 32px;
+        width: 32px;
+        min-width: 32px;
+        height: 32px;
+        min-height: 32px;
+    }
+}
+
+/* =========================================================
+   MESSAGGIO VOCALE — PLAYER CON WAVEFORM
+========================================================= */
+
+.message-audio-player {
+    display: flex;
+    align-items: center;
+    width: min(310px, 72vw);
+    max-width: 100%;
+    min-width: 210px;
+    min-height: 54px;
+    gap: 10px;
+    padding: 7px 9px;
+    border: 1px solid rgba(110, 110, 110, .12);
+    border-radius: 17px;
+    background: rgba(120, 120, 120, .075);
+}
+
+.message-own .message-audio-player {
+    border-color: rgba(255, 255, 255, .16);
+    background: rgba(255, 255, 255, .16);
+}
+
+.message-audio-play {
+    display: inline-flex;
+    flex: 0 0 36px;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0 0 0 2px;
+    border: 0;
+    border-radius: 50%;
+    background: #202020;
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.message-own .message-audio-play {
+    background: rgba(20, 20, 20, .82);
+    color: #fff;
+}
+
+.message-audio-waveform {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    height: 34px;
+    gap: 2px;
+    cursor: pointer;
+    touch-action: pan-y;
+}
+
+.message-audio-waveform i {
+    display: block;
+    flex: 1 1 2px;
+    max-width: 4px;
+    min-height: 4px;
+    border-radius: 99px;
+    background: rgba(95, 105, 115, .42);
+    transition: background-color .12s linear;
+}
+
+.message-audio-waveform i.is-played {
+    background: #278dca;
+}
+
+.message-own .message-audio-waveform i {
+    background: rgba(255, 255, 255, .42);
+}
+
+.message-own .message-audio-waveform i.is-played {
+    background: #fff;
+}
+
+.message-audio-duration {
+    flex: 0 0 auto;
+    min-width: 29px;
+    color: inherit;
+    font-size: 10px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    opacity: .75;
+    text-align: right;
+}
+
+.message-media-audio {
+    display: none !important;
 }
