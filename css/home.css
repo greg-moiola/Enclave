@@ -5209,31 +5209,52 @@ select:focus {
 ========================================================= */
 
 .chat-input-area.voice-recording-active {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: center;
+    justify-content: stretch;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
     min-height: 64px;
     gap: 0;
     padding: 8px 12px;
+    overflow: hidden;
 }
 
-.chat-input-area.voice-recording-active > #messageAttachButton,
-.chat-input-area.voice-recording-active > #messageInput,
-.chat-input-area.voice-recording-active > #sendMessageButton,
-.chat-input-area.voice-recording-active > #messageAttachMenu {
+.chat-input-area.voice-recording-active > :not(.voice-recording-panel) {
     display: none !important;
 }
 
 .chat-input-area .voice-recording-panel {
-    position: relative;
+    position: relative !important;
+    inset: auto !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    transform: none !important;
+
     display: flex;
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    flex-direction: row !important;
+    flex-wrap: nowrap;
     align-items: center;
+    justify-content: space-between;
+
+    box-sizing: border-box;
     width: 100%;
+    max-width: 100%;
     min-width: 0;
     min-height: 46px;
+    height: auto;
     gap: 12px;
+    align-self: stretch;
     margin: 0;
     padding: 0;
     overflow: hidden;
+
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -5350,16 +5371,19 @@ select:focus {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    width: min(340px, calc(100vw - 64px));
-    max-width: min(340px, calc(100vw - 64px));
+    box-sizing: border-box;
+    width: min(340px, calc(100vw - 52px));
+    max-width: min(340px, calc(100vw - 52px));
     min-width: 0;
     gap: 4px;
     padding: 10px 12px 7px;
+    overflow: hidden;
 }
 
 .message-audio-player {
     display: flex;
     align-items: center;
+    box-sizing: border-box;
     width: 100%;
     max-width: 100%;
     min-width: 0;
@@ -5430,6 +5454,8 @@ select:focus {
 .message-audio-duration {
     flex: 0 0 auto;
     min-width: 29px;
+    max-width: 42px;
+    white-space: nowrap;
     color: inherit;
     font-size: 10px;
     font-weight: 650;
@@ -5443,6 +5469,8 @@ select:focus {
     margin: 0;
     padding: 0;
     line-height: 1.2;
+    white-space: nowrap;
+    max-width: 100%;
 }
 
 .message-media-audio {
