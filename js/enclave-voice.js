@@ -47,6 +47,7 @@
   // Allow natural pauses inside long sentences; the hard cap is a safety boundary.
   const SILENCE_MS = 2500;
   const MAX_UTTERANCE_MS = 30000;
+  const CONVERSATION_IDLE_MS = 45000;
   const MIN_UTTERANCE_MS = 350;
   const STOP = /^(?:stop|ferma|basta|termina|chiudi)(?:\s+(?:enclave voice|la voce|ascolto|conversazione))?$/i;
 
@@ -250,9 +251,19 @@
   }
 
   function refreshConversationIdleTimer() {
-    // Una volta avviata, la conversazione resta attiva per tutta la sessione FUTURE.
-    // Non chiediamo nuovamente «Ehi Enclave» dopo 45 secondi di silenzio.
     clearConversationIdleTimer();
+    if (!state.enabled || !state.inConversation) return;
+    state.conversationIdleTimer = setTimeout(() => {
+      state.conversationIdleTimer = null;
+      if (!state.enabled) return;
+      if (state.busy || state.speaking || state.recorder) {
+        refreshConversationIdleTimer();
+        return;
+      }
+      state.inConversation = false;
+      diagnostic("Conversazione in standby", "Per riattivare la conversazione pronuncia «Ehi Enclave».");
+      emit("conversation-idle", { active: false });
+    }, CONVERSATION_IDLE_MS);
   }
 
   function clearPendingWake() {
@@ -284,177 +295,40 @@
   }
 
   function route(target) {
-    if (!hub.classList.contains("is-active")) return false;
     const branch = hub.querySelector(`[data-target="${target}"]`);
-    if (!branch) return false;
-    branch.click();
-    return true;
-  }
-
-  function hasNavigationIntent(value) {
-    return /\b(apri|aprimi|aprire|aprirmi|vai|portami|mostra|mostrami|visualizza|entra|spostati|passa|raggiungi)\b/.test(value) || /\bfammi vedere\b/.test(value);
-  }
-
-  function isElementOpen(element) {
-    return !!element && !element.classList.contains("hidden") &&
-      getComputedStyle(element).display !== "none";
-  }
-
-  function returnToHubThen(target, fallback) {
-    const aiOverlay = document.getElementById("enclaveAIOverlay");
-    const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
-    const activeChat = document.getElementById("activeChat");
-    let delay = 0;
-
-    if (isElementOpen(aiOverlay) && target !== "ai") {
-      document.getElementById("enclaveAIClose")?.click();
-      delay = 180;
-    } else if (isElementOpen(settingsOverlay) && target !== "settings") {
-      settingsOverlay.querySelector(".group-info-close")?.click();
-      delay = 220;
-    } else if (activeChat && !activeChat.classList.contains("hidden") && target !== "chat") {
-      document.getElementById("chatBackButton")?.click();
-      delay = 100;
-    }
-
-    window.setTimeout(() => {
-      if (!hub.classList.contains("is-active")) {
-        document.getElementById("futureReturnButton")?.click();
-      }
-      window.setTimeout(() => {
-        if (!route(target) && typeof fallback === "function") fallback();
-      }, 100);
-    }, delay);
-    return true;
-  }
-
-  function openConversationList() {
-    const aiOverlay = document.getElementById("enclaveAIOverlay");
-    const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
-    if (isElementOpen(aiOverlay) || isElementOpen(settingsOverlay)) {
-      return returnToHubThen("chat", () => {
-        document.getElementById("chatBackButton")?.click();
-        document.querySelector(".conversation-section")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      });
-    }
-    const activeChat = document.getElementById("activeChat");
-    if (activeChat && !activeChat.classList.contains("hidden")) {
-      document.getElementById("chatBackButton")?.click();
-      return true;
-    }
-    const section = document.querySelector(".conversation-section");
-    if (section) {
-      section.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      return true;
-    }
-    return false;
-  }
-
-  function exitFutureMode() {
-    // Se una chat privata è aperta, torna prima all'elenco delle conversazioni.
-    const activeChat = document.getElementById("activeChat");
-    if (activeChat && !activeChat.classList.contains("hidden")) {
-      document.getElementById("chatBackButton")?.click();
-    }
-    if (window.EnclaveFutureMode?.exit) {
-      window.EnclaveFutureMode.exit();
-      return true;
-    }
-    // Fallback per eventuali versioni in cui l'API condivisa non sia ancora caricata.
-    const futureSwitch = document.querySelector(".future-mode-switch");
-    if (futureSwitch?.getAttribute("aria-checked") === "true") {
-      futureSwitch.click();
-      return true;
-    }
-    if (localStorage.getItem("enclaveFutureMode") === "true") {
-      localStorage.setItem("enclaveFutureMode", "false");
-      document.body.classList.remove("enclave-future-mode");
-      document.documentElement.dataset.enclaveMode = "classic";
-      const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeColorMeta) themeColorMeta.setAttribute("content", "#f2f2f2");
-      document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
-        detail: { enabled: false }
-      }));
-      return true;
-    }
+    if (branch) { branch.click(); return true; }
     return false;
   }
 
   function runLocalCommand(raw) {
-    const value = normalize(raw)
-      .replace(/\b(per favore|per piacere|grazie)\b/g, " ")
-      .replace(/\s+/g, " ").trim();
-    const wantsNavigation = hasNavigationIntent(value);
-
-    // Uscita FUTURE: resta un comando prioritario e non viene inviato all'IA.
-    if (/\b(esci|uscire|disattiva|chiudi|torna|ritorna|passa)\b/.test(value) &&
-        /\b(future|future mode|modalita future|modalita normale|modalita classica|mode normale|classic mode|modalita tradizionale|normale|classica)\b/.test(value)) {
-      return exitFutureMode();
+    const value = normalize(raw);
+    if (/^(apri|vai a|mostra) (la )?(chat|conversazioni|conversazione)$/.test(value)) return route("chat");
+    if (/^(apri|vai a|mostra) (le )?impostazioni( avanzate)?$/.test(value)) return route("settings");
+    if (/^(apri|vai a) enclave ?ai$/.test(value)) {
+      document.getElementById("enclaveAIQuickButton")?.click(); return true;
     }
-
-    // Chat/conversazioni: riconosce anche «puoi aprirmi la chat?» e «vai alle chat».
-    if (wantsNavigation && /\b(chat|chats|conversazioni?|messaggi)\b/.test(value)) {
-      if (route("chat")) return true;
-      return openConversationList();
-    }
-
-    if (wantsNavigation && /\b(impostazioni|settaggi|settings)\b/.test(value)) {
-      if (isElementOpen(document.getElementById("enclaveSettingsOverlay"))) return true;
-      if (route("settings")) return true;
-      return returnToHubThen("settings", () => document.getElementById("settingsButton")?.click());
-    }
-
-    if (wantsNavigation && /enclave\s*ai|enclaveai|assistente\s*(?:ia|intelligente)?/.test(value)) {
-      if (isElementOpen(document.getElementById("enclaveAIOverlay"))) return true;
-      if (route("ai")) return true;
-      return returnToHubThen("ai", () => {
-        const aiButton = document.getElementById("enclaveAIQuickButton");
-        if (aiButton) aiButton.click();
-        else speak("Non riesco a trovare il comando per aprire EnclaveAI.");
-      });
-    }
-
-    if (wantsNavigation && /\b(ricerca|cerca|utenti|utente|contatti|contatto)\b/.test(value)) {
-      if (route("search")) return true;
-      returnToHubThen("search", () => document.getElementById("chatSearch")?.focus({ preventScroll: true }));
-      return true;
-    }
-
-    const search = value.match(/\b(cerca|trova)\s+(.+)$/);
+    if (/^(cerca|apri) (un )?(utente|utenti|contatto|contatti)$/.test(value)) return route("search");
+    const search = value.match(/^(cerca|trova) (.+)$/);
     if (search) {
-      if (!route("search")) {
-        const searchInput = document.getElementById("chatSearch");
-        if (searchInput) searchInput.focus({ preventScroll: true });
-      }
+      route("search");
       setTimeout(() => {
         const input = document.getElementById("chatSearch");
-        if (input) {
-          input.value = search[2].toUpperCase();
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-      }, 180);
+        if (input) { input.value = search[2].toUpperCase(); input.dispatchEvent(new Event("input", { bubbles: true })); }
+      }, 160);
       return true;
     }
-
-    if (/\b(torna alla bolla|mostra la bolla|torna al menu|torna alla schermata principale)\b/.test(value)) {
+    if (/^(torna alla bolla|mostra la bolla|torna al menu)$/.test(value)) {
       document.getElementById("enclaveAIClose")?.click();
-      document.getElementById("futureReturnButton")?.click();
-      return true;
+      document.getElementById("futureReturnButton")?.click(); return true;
     }
-    if (/^(aiuto|cosa puoi fare|comandi vocali)$/.test(value)) {
-      speak("Puoi parlarmi direttamente, chiedermi informazioni oppure chiedermi di aprire chat, impostazioni, ricerca utenti o EnclaveAI. Puoi anche chiedermi di tornare alla modalità normale.");
-      return true;
+    if (/^(aiuto|(?:che )?cosa puoi fare|comandi vocali)$/.test(value)) {
+      speak("Puoi parlarmi direttamente, chiedermi informazioni oppure dirmi di aprire chat, impostazioni o ricerca utenti. Puoi anche chiedermi di ripetere l'ultima risposta."); return true;
     }
     if (/^(ripeti|ripeti risposta|leggi ultima risposta)$/.test(value) && state.lastAIAnswer) {
-      speak(state.lastAIAnswer);
-      return true;
+      speak(state.lastAIAnswer); return true;
     }
     if (/^(non parlare|silenzio|muto)$/.test(value)) {
-      window.speechSynthesis.cancel();
-      state.speaking = false;
-      setOrbState();
-      startCaptureLoop();
-      return true;
+      window.speechSynthesis.cancel(); state.speaking = false; setOrbState(); startCaptureLoop(); return true;
     }
     return false;
   }
@@ -690,7 +564,7 @@
     state.raf = requestAnimationFrame(captureFrame);
   }
 
-  async function startVoice(options = {}) {
+  async function startVoice() {
     if (state.enabled) return true;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !AudioContextClass || !speechAvailable) {
       hub.classList.add("voice-unavailable-pulse");
@@ -700,9 +574,9 @@
       return false;
     }
 
-    // Prime synthesis only when activation came from a real user gesture.
-    // FUTURE auto-start may happen during page initialization without a gesture.
-    if (!options.automatic) primeSpeechSynthesisFromGesture();
+    // Prime speech synthesis synchronously inside the orb click. iOS Safari
+    // can block speech started only after the later async Whisper/Groq response.
+    primeSpeechSynthesisFromGesture();
 
     // getUserMedia is invoked directly from the orb click to preserve iOS permission/user-gesture behavior.
     state.enabled = true;
@@ -713,13 +587,7 @@
       const streamPromise = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
       // Create/resume AudioContext inside the original orb gesture (important on iOS Safari).
       state.audioContext = new AudioContextClass();
-      const resumePromise = state.audioContext.state === "suspended"
-        ? state.audioContext.resume().catch(error => {
-            // iOS può richiedere un gesto utente anche se getUserMedia è già autorizzato.
-            diagnostic("Audio in attesa di attivazione", error?.message || "Tocca una volta la schermata FUTURE per sbloccare l'audio.");
-            return false;
-          })
-        : Promise.resolve(true);
+      const resumePromise = state.audioContext.state === "suspended" ? state.audioContext.resume() : Promise.resolve();
       state.stream = await streamPromise;
       await resumePromise;
       if (!state.enabled) { releaseMicrophone(); return false; }
@@ -729,8 +597,7 @@
       state.analyser.smoothingTimeConstant = 0.15;
       state.source.connect(state.analyser);
       diagnostic("Microfono attivo", `AudioContext: ${state.audioContext.state} · MediaRecorder: disponibile`);
-      if (state.audioContext.state === "running") startCaptureLoop();
-      else diagnostic("Microfono pronto", "Tocca una volta la schermata FUTURE per attivare l'ascolto su questo browser.");
+      startCaptureLoop();
       emit("started", { capabilities: { mediaRecorder: true, transcription: true, speechSynthesis: true, mimeType: chooseMimeType() || "browser-default" } });
       return true;
     } catch (error) {
@@ -764,64 +631,12 @@
   function toggleVoice() { if (state.enabled) stopVoice("toggle"); else startVoice(); }
 
   if (orbButton) orbButton.addEventListener("click", toggleVoice);
-
-  // Qualsiasi primo tocco dentro FUTURE sblocca AudioContext e sintesi vocale
-  // sui browser mobili che richiedono un'interazione esplicita.
-  hub.addEventListener("pointerdown", event => {
-    if (!state.enabled) {
-      // Se il browser ha bloccato l'avvio automatico, il primo tocco su FUTURE
-      // avvia Voice con un gesto utente. Il tap sull'orb resta il suo toggle.
-      if (localStorage.getItem("enclaveFutureMode") === "true" &&
-          !(orbButton && (event.target === orbButton || orbButton.contains(event.target)))) {
-        startVoice();
-      }
-      return;
-    }
-    if (state.audioContext?.state === "suspended") {
-      state.audioContext.resume()
-        .then(() => {
-          if (state.enabled && !state.busy && !state.speaking) startCaptureLoop();
-        })
-        .catch(error => diagnostic("AudioContext sospeso", error?.message || error));
-    }
-    if (!state.speechPrimed) primeSpeechSynthesisFromGesture();
-  }, { capture: true, passive: true });
-
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && state.enabled) {
-      // In background fermiamo il microfono per privacy e limiti del browser.
-      stopVoice("page-hidden");
-      return;
-    }
-    if (!document.hidden && localStorage.getItem("enclaveFutureMode") === "true" && !state.enabled) {
-      startVoice({ automatic: true });
-    }
+    if (document.hidden && state.enabled) stopVoice("page-hidden");
   });
-
   document.addEventListener("enclave:future-mode-change", event => {
-    if (event.detail?.enabled) {
-      // L'attivazione FUTURE avvia automaticamente la sessione microfono.
-      const homeScreen = document.getElementById("homeScreen");
-      if (!homeScreen || !homeScreen.classList.contains("hidden")) startVoice({ automatic: true });
-    } else {
-      stopVoice("future-mode-disabled");
-    }
+    if (!event.detail?.enabled) stopVoice("future-mode-disabled");
   });
-
-  // Se l'app viene aperta con FUTURE già selezionata, avvia Voice all'ingresso.
-  if (localStorage.getItem("enclaveFutureMode") === "true" && hub.classList.contains("is-active")) {
-    startVoice({ automatic: true });
-  }
-
-  // Copre anche il caso in cui la schermata Home diventi visibile dopo il login
-  // e FUTURE completi la propria animazione qualche istante più tardi.
-  const futureHubObserver = new MutationObserver(() => {
-    if (localStorage.getItem("enclaveFutureMode") === "true" &&
-        hub.classList.contains("is-active") && !state.enabled) {
-      startVoice({ automatic: true });
-    }
-  });
-  futureHubObserver.observe(hub, { attributes: true, attributeFilter: ["class"] });
 
   window.EnclaveVoice = Object.freeze({
     speak,
