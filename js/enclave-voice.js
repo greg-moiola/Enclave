@@ -41,6 +41,8 @@
     lastError: "",
     speechPrimed: false,
     speechStartTimer: null,
+    speechToken: 0,
+    audioSource: null,
     conversationIdleTimer: null
   };
 
@@ -147,18 +149,43 @@
     }
   }
 
-  function speak(text, options = {}) {
-    const message = cleanForSpeech(text);
-    if (!message || !speechAvailable) {
-      diagnostic("Voce non disponibile", "Speech Synthesis non supportato o testo vuoto.");
-      return false;
+  function finishSpeech(token, options = {}, error = null) {
+    if (token !== state.speechToken) return;
+    if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
+    state.speechStartTimer = null;
+    state.audioSource = null;
+    state.speaking = false;
+
+    if (error) {
+      state.lastError = error?.message || String(error);
+      diagnostic("Errore riproduzione voce", state.lastError);
+      emit("error", { error: state.lastError, stage: "speech-playback" });
+    } else {
+      diagnostic("Risposta pronunciata", "Puoi parlare di nuovo.");
     }
-    stopCaptureLoop();
+
+    setOrbState();
+    emit("speaking", { active: false });
+
+    if (typeof options.onend === "function") {
+      try { options.onend({ error }); }
+      catch (callbackError) { console.error("Enclave Voice completion callback:", callbackError); }
+    } else if (state.enabled) {
+      if (state.inConversation) refreshConversationIdleTimer();
+      startCaptureLoop();
+    }
+  }
+
+  function startBrowserSpeech(token, message, options = {}) {
+    if (token !== state.speechToken) return;
+    if (!speechAvailable) {
+      finishSpeech(token, options, new Error("Sintesi vocale non disponibile in questo browser."));
+      return;
+    }
+
     const synth = window.speechSynthesis;
     try {
-      // Avoid cancel() on every response: on iOS Safari it can leave the
-      // synthesis queue stalled. Cancel only a genuinely active old utterance.
-      if (state.speaking || synth.speaking || synth.pending) synth.cancel();
+      if (synth.speaking || synth.pending) synth.cancel();
       synth.resume?.();
     } catch (_) {}
 
@@ -168,79 +195,122 @@
     utterance.pitch = options.pitch ?? 1;
     utterance.volume = options.volume ?? 1;
     const voices = synth.getVoices?.() || [];
-    const italianVoice = voices.find(v => /^it(?:-|$)/i.test(v.lang));
+    const italianVoice = voices.find(voice => /^it(?:-|$)/i.test(voice.lang));
     if (italianVoice) utterance.voice = italianVoice;
-
-    state.speaking = true;
-    setOrbState();
-    diagnostic("Riproduzione risposta in attesa", `${message.slice(0, 180)}\nVoci italiane disponibili: ${voices.filter(v => /^it(?:-|$)/i.test(v.lang)).length} · Motore sbloccato: ${state.speechPrimed ? "sì" : "non confermato"}`);
 
     let started = false;
     if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
     state.speechStartTimer = setTimeout(() => {
-      if (started || !state.speaking) return;
-      state.speaking = false;
-      state.lastError = "speech-start-timeout";
-      diagnostic("ERRORE: iPhone non avvia la voce", "La risposta è arrivata, ma Safari non ha avviato la sintesi vocale. Riprova toccando l'orbita per riattivare la voce.");
-      emit("error", { error: state.lastError, stage: "speech-synthesis-start" });
-      setOrbState();
-      if (state.enabled) {
-        if (state.inConversation) refreshConversationIdleTimer();
-        startCaptureLoop();
-      }
-    }, 5000);
+      if (started || token !== state.speechToken) return;
+      finishSpeech(token, options, new Error("speech-start-timeout"));
+    }, 6500);
 
     utterance.onstart = () => {
+      if (token !== state.speechToken) return;
       started = true;
       if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
       state.speechStartTimer = null;
       state.speechPrimed = true;
-      diagnostic("Voce avviata", `Riproduzione in corso · ${italianVoice?.name || "voce italiana predefinita"}`);
+      diagnostic("Voce avviata", "Riproduzione del browser · " + (italianVoice?.name || "voce italiana predefinita"));
       emit("speaking", { active: true });
     };
-    utterance.onend = () => {
-      if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
-      state.speechStartTimer = null;
-      state.speaking = false;
-      diagnostic("Risposta pronunciata", "Puoi parlare di nuovo.");
-      setOrbState();
-      emit("speaking", { active: false });
-      if (state.enabled) {
-        if (state.inConversation) refreshConversationIdleTimer();
-        startCaptureLoop();
-      }
-    };
-    utterance.onerror = event => {
-      if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
-      state.speechStartTimer = null;
-      state.speaking = false;
-      state.lastError = event?.error || "speech-synthesis-error";
-      diagnostic("Errore riproduzione voce", `${state.lastError} · ${event?.message || ""}`);
-      emit("error", { error: state.lastError, stage: "speech-synthesis" });
-      setOrbState();
-      if (state.enabled) {
-        if (state.inConversation) refreshConversationIdleTimer();
-        startCaptureLoop();
-      }
-    };
+    utterance.onend = () => finishSpeech(token, options);
+    utterance.onerror = event => finishSpeech(
+      token,
+      options,
+      new Error(event?.error || "speech-synthesis-error")
+    );
 
     try {
       synth.resume?.();
       synth.speak(utterance);
-      // A second resume helps with WebKit's suspended speech queue.
       setTimeout(() => {
-        if (state.speaking && !started) synth.resume?.();
+        if (token === state.speechToken && state.speaking && !started) synth.resume?.();
       }, 250);
     } catch (error) {
+      finishSpeech(token, options, error);
+    }
+  }
+
+  async function startWorkerSpeech(token, message, options = {}) {
+    const speakFromVoice = window.EnclaveAI?.speakFromVoice;
+    const context = state.audioContext;
+    if (typeof speakFromVoice !== "function" || !context || context.state === "closed") {
+      startBrowserSpeech(token, message, options);
+      return;
+    }
+
+    let fallbackStarted = false;
+    const fallback = error => {
+      if (token !== state.speechToken || fallbackStarted) return;
+      fallbackStarted = true;
       if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
       state.speechStartTimer = null;
-      state.speaking = false;
-      state.lastError = error?.message || "speech-synthesis-exception";
-      diagnostic("Errore avvio sintesi vocale", state.lastError);
-      setOrbState();
-      if (state.enabled) startCaptureLoop();
+      diagnostic("Sintesi vocale remota non disponibile", (error?.message || error || "Errore TTS") + ". Uso la voce del browser.");
+      startBrowserSpeech(token, message, options);
+    };
+
+    // Se il Worker tarda, passiamo alla voce del browser invece di lasciare
+    // l'orbita in stato di riproduzione senza produrre audio.
+    state.speechStartTimer = setTimeout(() => {
+      fallback(new Error("Timeout del servizio vocale."));
+    }, 9000);
+
+    try {
+      const audioBytes = await speakFromVoice(message);
+      if (token !== state.speechToken || fallbackStarted) return;
+      if (!(audioBytes instanceof ArrayBuffer) || audioBytes.byteLength < 128) {
+        throw new Error("Il servizio vocale ha restituito un audio non valido.");
+      }
+
+      if (context.state === "suspended") await context.resume();
+      if (token !== state.speechToken || fallbackStarted) return;
+      if (context.state !== "running") throw new Error("Il motore audio è sospeso.");
+
+      const audioBuffer = await context.decodeAudioData(audioBytes.slice(0));
+      if (token !== state.speechToken || fallbackStarted) return;
+      if (!audioBuffer || !audioBuffer.duration) throw new Error("Audio TTS vuoto.");
+
+      if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
+      state.speechStartTimer = null;
+      const source = context.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(context.destination);
+      state.audioSource = source;
+      source.onended = () => finishSpeech(token, options);
+      source.start(0);
+      state.speechPrimed = true;
+      diagnostic("Voce avviata", "Riproduzione tramite Enclave Voice.");
+      emit("speaking", { active: true });
+    } catch (error) {
+      fallback(error);
+    }
+  }
+
+  function speak(text, options = {}) {
+    const message = cleanForSpeech(text);
+    if (!message) {
+      diagnostic("Voce non disponibile", "Testo da pronunciare vuoto.");
+      if (typeof options.onend === "function") options.onend({ error: new Error("empty-speech") });
       return false;
     }
+
+    stopCaptureLoop();
+    const token = ++state.speechToken;
+    if (state.audioSource) {
+      try { state.audioSource.stop(); } catch (_) {}
+      state.audioSource = null;
+    }
+    if (speechAvailable) {
+      try {
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+
+    state.speaking = true;
+    setOrbState();
+    diagnostic("Preparazione risposta vocale", message.slice(0, 180) + "\nSintesi remota: " + (typeof window.EnclaveAI?.speakFromVoice === "function" ? "disponibile" : "non disponibile"));
+    void startWorkerSpeech(token, message, options);
     return true;
   }
 
@@ -356,28 +426,38 @@
     if (activeChat && !activeChat.classList.contains("hidden")) {
       document.getElementById("chatBackButton")?.click();
     }
-    if (window.EnclaveFutureMode?.exit) {
-      window.EnclaveFutureMode.exit();
+
+    const performExit = () => {
+      if (window.EnclaveFutureMode?.exit) {
+        window.EnclaveFutureMode.exit();
+        return true;
+      }
+      const futureSwitch = document.querySelector(".future-mode-switch");
+      if (futureSwitch?.getAttribute("aria-checked") === "true") {
+        futureSwitch.click();
+        return true;
+      }
+      if (localStorage.getItem("enclaveFutureMode") === "true") {
+        localStorage.setItem("enclaveFutureMode", "false");
+        document.body.classList.remove("enclave-future-mode");
+        document.documentElement.dataset.enclaveMode = "classic";
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeColorMeta) themeColorMeta.setAttribute("content", "#f2f2f2");
+        document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
+          detail: { enabled: false }
+        }));
+        return true;
+      }
+      return false;
+    };
+
+    // La conferma viene pronunciata PRIMA di disattivare Voice: il listener
+    // future-mode-change fermerà correttamente il microfono solo dopo l'audio.
+    if (state.enabled) {
+      speak("Certo, torno alla modalità normale.", { onend: performExit });
       return true;
     }
-    // Fallback per eventuali versioni in cui l'API condivisa non sia ancora caricata.
-    const futureSwitch = document.querySelector(".future-mode-switch");
-    if (futureSwitch?.getAttribute("aria-checked") === "true") {
-      futureSwitch.click();
-      return true;
-    }
-    if (localStorage.getItem("enclaveFutureMode") === "true") {
-      localStorage.setItem("enclaveFutureMode", "false");
-      document.body.classList.remove("enclave-future-mode");
-      document.documentElement.dataset.enclaveMode = "classic";
-      const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeColorMeta) themeColorMeta.setAttribute("content", "#f2f2f2");
-      document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
-        detail: { enabled: false }
-      }));
-      return true;
-    }
-    return false;
+    return performExit();
   }
 
   function runLocalCommand(raw) {
@@ -386,9 +466,12 @@
       .replace(/\s+/g, " ").trim();
     const wantsNavigation = hasNavigationIntent(value);
 
-    // Uscita FUTURE: resta un comando prioritario e non viene inviato all'IA.
-    if (/\b(esci|uscire|disattiva|chiudi|torna|ritorna|passa)\b/.test(value) &&
-        /\b(future|future mode|modalita future|modalita normale|modalita classica|mode normale|classic mode|modalita tradizionale|normale|classica)\b/.test(value)) {
+    // Modalità classica / uscita da FUTURE: gestisce anche «apri modalità normale».
+    const asksForClassicMode = /\b(?:modalita\s+(?:normale|classica|tradizionale)|mode\s+(?:normale|classica)|classic\s+mode|normal\s+mode)\b/.test(value) &&
+      /\b(?:apri|aprimi|aprire|vai|passa|torna|ritorna|attiva|mostra|entra)\b/.test(value);
+    const asksToCloseFutureMode = /\b(?:future(?:\s+mode)?|mode\s+future)\b/.test(value) &&
+      /\b(?:esci|uscire|disattiva|disattivare|chiudi|chiudere|torna|ritorna|passa)\b/.test(value);
+    if ((asksForClassicMode || asksToCloseFutureMode) && localStorage.getItem("enclaveFutureMode") === "true") {
       return exitFutureMode();
     }
 
@@ -752,8 +835,10 @@
     state.busy = false;
     clearPendingWake();
     clearConversationIdleTimer();
+    state.speechToken += 1;
     if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
     state.speechStartTimer = null;
+    if (state.audioSource) { try { state.audioSource.stop(); } catch (_) {} state.audioSource = null; }
     if (speechAvailable) window.speechSynthesis.cancel();
     state.speaking = false;
     releaseMicrophone();
@@ -835,7 +920,7 @@
     get lastTranscript() { return state.lastTranscript; },
     get lastError() { return state.lastError; },
     get capabilities() {
-      return { mediaRecorder: !!window.MediaRecorder, transcription: !!window.EnclaveAI?.transcribeFromVoice, speechSynthesis: speechAvailable, secureContext: !!window.isSecureContext };
+      return { mediaRecorder: !!window.MediaRecorder, transcription: !!window.EnclaveAI?.transcribeFromVoice, speechSynthesis: speechAvailable, remoteTTS: typeof window.EnclaveAI?.speakFromVoice === "function", secureContext: !!window.isSecureContext };
     }
   });
   }
