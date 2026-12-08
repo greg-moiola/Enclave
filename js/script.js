@@ -242,6 +242,30 @@ const newGroupButton =
 const enclaveAIQuickButton =
     document.getElementById("enclaveAIQuickButton");
 
+
+// API condivisa: Enclave Voice può uscire da FUTURE senza aprire Impostazioni.
+function setEnclaveFutureMode(enabled) {
+    const nextEnabled = Boolean(enabled);
+    localStorage.setItem("enclaveFutureMode", String(nextEnabled));
+    document.body.classList.toggle("enclave-future-mode", nextEnabled);
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) themeColorMeta.setAttribute("content", nextEnabled ? "#07111d" : "#f2f2f2");
+    document.querySelectorAll(".future-mode-switch").forEach(switchElement => {
+        switchElement.setAttribute("aria-checked", String(nextEnabled));
+        switchElement.classList.toggle("is-on", nextEnabled);
+    });
+    document.documentElement.dataset.enclaveMode = nextEnabled ? "future" : "classic";
+    document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
+        detail: { enabled: nextEnabled }
+    }));
+    return true;
+}
+
+window.EnclaveFutureMode = Object.freeze({
+    setEnabled: setEnclaveFutureMode,
+    exit: () => setEnclaveFutureMode(false)
+});
+
 if (enclaveAIQuickButton) {
     enclaveAIQuickButton.addEventListener("click", () => {
         openEnclaveAI();
@@ -890,7 +914,9 @@ function createOwnProfileNicknamePanel() {
     const cancelButton = document.createElement("button");
     cancelButton.type = "button";
     cancelButton.className = "contact-nickname-cancel";
-    cancelButton.textContent = "Annulla";
+    cancelButton.textContent = "×";
+    cancelButton.title = "Annulla registrazione";
+    cancelButton.setAttribute("aria-label", "Annulla registrazione");
 
     const saveButton = document.createElement("button");
     saveButton.type = "button";
@@ -1546,16 +1572,7 @@ function createEnclaveSettingsPanel() {
 
     futureSwitch.addEventListener("click", () => {
         const enabled = futureSwitch.getAttribute("aria-checked") !== "true";
-        localStorage.setItem("enclaveFutureMode", String(enabled));
-        document.body.classList.toggle("enclave-future-mode", enabled);
-        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-        if (themeColorMeta) themeColorMeta.setAttribute("content", enabled ? "#07111d" : "#f2f2f2");
-        futureSwitch.setAttribute("aria-checked", String(enabled));
-        futureSwitch.classList.toggle("is-on", enabled);
-        document.documentElement.dataset.enclaveMode = enabled ? "future" : "classic";
-        document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
-            detail: { enabled }
-        }));
+        setEnclaveFutureMode(enabled);
     });
 
     rememberSwitch.addEventListener("click", async () => {
@@ -6276,6 +6293,10 @@ async function loadMessages(chatId) {
                         bubble.className =
                             "message-bubble";
 
+                        if (message.media?.type === "audio") {
+                            bubble.classList.add("message-audio-bubble");
+                        }
+
                         if (isReadByAllRecipients) {
                             bubble.classList.add("message-read");
                             bubble.title = "Letto";
@@ -6444,29 +6465,140 @@ async function loadMessages(chatId) {
                             message.media.objectKey &&
                             ["image", "audio"].includes(message.media.type)
                         ) {
-                            const mediaElement = document.createElement(
-                                message.media.type === "image" ? "img" : "audio"
-                            );
-
                             if (message.media.type === "image") {
+                                const mediaElement = document.createElement("img");
                                 mediaElement.className = "message-media-image";
                                 mediaElement.alt = "Immagine condivisa";
                                 mediaElement.loading = "lazy";
+                                bubble.appendChild(mediaElement);
+
+                                void loadProtectedMediaIntoElement(
+                                    mediaElement,
+                                    chatId,
+                                    message.media.objectKey,
+                                    loadVersion
+                                );
                             } else {
-                                mediaElement.className = "message-media-audio";
-                                mediaElement.controls = true;
-                                mediaElement.preload = "metadata";
-                                mediaElement.setAttribute("aria-label", "Messaggio vocale");
+                                // Player vocale compatto: pulsante, waveform e avanzamento.
+                                const player = document.createElement("div");
+                                player.className = "message-audio-player";
+
+                                const playButton = document.createElement("button");
+                                playButton.type = "button";
+                                playButton.className = "message-audio-play";
+                                playButton.textContent = "▶";
+                                playButton.setAttribute("aria-label", "Riproduci messaggio vocale");
+
+                                const waveform = document.createElement("div");
+                                waveform.className = "message-audio-waveform";
+                                waveform.setAttribute("role", "slider");
+                                waveform.setAttribute("aria-label", "Avanzamento messaggio vocale");
+                                waveform.setAttribute("aria-valuemin", "0");
+                                waveform.setAttribute("aria-valuemax", "100");
+                                waveform.setAttribute("aria-valuenow", "0");
+                                waveform.tabIndex = 0;
+
+                                const barHeights = [
+                                    9, 15, 11, 21, 14, 25, 17, 12, 23, 16, 29,
+                                    18, 12, 24, 16, 27, 13, 20, 10, 25, 17, 12,
+                                    22, 15, 28, 18, 11, 23, 15, 20, 10, 17
+                                ];
+                                barHeights.forEach(height => {
+                                    const bar = document.createElement("i");
+                                    bar.style.height = `${height}px`;
+                                    waveform.appendChild(bar);
+                                });
+
+                                const duration = document.createElement("span");
+                                duration.className = "message-audio-duration";
+                                const initialDuration = Math.max(0, Number(message.media.durationSeconds) || 0);
+                                const formatAudioTime = seconds => {
+                                    const safeSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
+                                    return `${Math.floor(safeSeconds / 60)}:${String(safeSeconds % 60).padStart(2, "0")}`;
+                                };
+                                duration.textContent = formatAudioTime(initialDuration);
+
+                                const audio = document.createElement("audio");
+                                audio.className = "message-media-audio";
+                                audio.preload = "metadata";
+                                audio.setAttribute("aria-label", "Messaggio vocale");
+
+                                const updatePlayerProgress = () => {
+                                    const total = Number.isFinite(audio.duration) && audio.duration > 0
+                                        ? audio.duration
+                                        : initialDuration;
+                                    const progress = total > 0 ? Math.min(1, audio.currentTime / total) : 0;
+                                    const bars = waveform.children;
+                                    const playedBars = Math.round(progress * bars.length);
+                                    Array.from(bars).forEach((bar, index) => {
+                                        bar.classList.toggle("is-played", index < playedBars);
+                                    });
+                                    waveform.setAttribute("aria-valuenow", String(Math.round(progress * 100)));
+                                    duration.textContent = formatAudioTime(
+                                        audio.ended ? total : (audio.currentTime > 0 ? audio.currentTime : total)
+                                    );
+                                };
+
+                                playButton.addEventListener("click", () => {
+                                    if (audio.paused) {
+                                        void audio.play().catch(error => {
+                                            console.warn("Riproduzione messaggio vocale:", error);
+                                        });
+                                    } else {
+                                        audio.pause();
+                                    }
+                                });
+
+                                audio.addEventListener("play", () => {
+                                    playButton.textContent = "Ⅱ";
+                                    playButton.setAttribute("aria-label", "Metti in pausa");
+                                });
+                                audio.addEventListener("pause", () => {
+                                    playButton.textContent = "▶";
+                                    playButton.setAttribute("aria-label", "Riproduci messaggio vocale");
+                                    updatePlayerProgress();
+                                });
+                                audio.addEventListener("ended", () => {
+                                    audio.currentTime = 0;
+                                    playButton.textContent = "▶";
+                                    playButton.setAttribute("aria-label", "Riproduci messaggio vocale");
+                                    updatePlayerProgress();
+                                });
+                                audio.addEventListener("timeupdate", updatePlayerProgress);
+                                audio.addEventListener("loadedmetadata", updatePlayerProgress);
+
+                                const seekAudio = event => {
+                                    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                                    const bounds = waveform.getBoundingClientRect();
+                                    const clientX = event.clientX ?? event.touches?.[0]?.clientX;
+                                    if (typeof clientX !== "number") return;
+                                    const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+                                    audio.currentTime = ratio * audio.duration;
+                                    updatePlayerProgress();
+                                };
+                                waveform.addEventListener("click", seekAudio);
+                                waveform.addEventListener("keydown", event => {
+                                    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+                                        event.preventDefault();
+                                        if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                                        audio.currentTime = Math.max(0, Math.min(
+                                            audio.duration,
+                                            audio.currentTime + (event.key === "ArrowRight" ? 5 : -5)
+                                        ));
+                                        updatePlayerProgress();
+                                    }
+                                });
+
+                                player.append(playButton, waveform, duration, audio);
+                                bubble.appendChild(player);
+
+                                void loadProtectedMediaIntoElement(
+                                    audio,
+                                    chatId,
+                                    message.media.objectKey,
+                                    loadVersion
+                                );
                             }
-
-                            bubble.appendChild(mediaElement);
-
-                            void loadProtectedMediaIntoElement(
-                                mediaElement,
-                                chatId,
-                                message.media.objectKey,
-                                loadVersion
-                            );
                         }
 
 
@@ -7559,8 +7691,7 @@ let voiceRecorderCancelled = false;
 
 function openVoiceRecorderPanel() {
     if (!chatInputArea) return;
-    // Ogni nuova sessione parte pulita: dopo Annulla/Invia il flag viene
-    // impostato a true per ignorare l'evento onstop della sessione precedente.
+
     voiceRecorderCancelled = false;
     if (voiceRecorderPanel) {
         voiceRecorderPanel.remove();
@@ -7569,74 +7700,114 @@ function openVoiceRecorderPanel() {
 
     const panel = document.createElement("div");
     panel.className = "voice-recording-panel";
-    panel.setAttribute("role", "dialog");
+    panel.setAttribute("role", "group");
     panel.setAttribute("aria-label", "Registrazione messaggio vocale");
+    chatInputArea.classList.add("voice-recording-active");
 
-    const title = document.createElement("strong");
-    title.className = "voice-recording-title";
-    title.textContent = "Messaggio vocale";
+    const recordButton = document.createElement("button");
+    recordButton.type = "button";
+    recordButton.className = "voice-recording-control voice-recording-record";
+    recordButton.textContent = "●";
+    recordButton.title = "Avvia registrazione";
+    recordButton.setAttribute("aria-label", "Avvia registrazione");
+    recordButton.dataset.mode = "record";
 
-    const status = document.createElement("div");
-    status.className = "voice-recording-status";
-    status.textContent = "Premi Registra per iniziare (massimo 60 secondi).";
-
-    const timer = document.createElement("div");
-    timer.className = "voice-recording-timer";
-    timer.textContent = "00:00";
-
-    const controls = document.createElement("div");
-    controls.className = "voice-recording-controls";
-
-    const startButton = document.createElement("button");
-    startButton.type = "button";
-    startButton.textContent = "● Registra";
-
-    const stopButton = document.createElement("button");
-    stopButton.type = "button";
-    stopButton.textContent = "Ferma";
-    stopButton.disabled = true;
-
-    const previewButton = document.createElement("button");
-    previewButton.type = "button";
-    previewButton.textContent = "Anteprima";
-    previewButton.disabled = true;
-
-    const cancelButton = document.createElement("button");
-    cancelButton.type = "button";
-    cancelButton.textContent = "Annulla";
+    const waveform = document.createElement("div");
+    waveform.className = "voice-recording-waveform";
+    waveform.setAttribute("aria-hidden", "true");
+    const waveformBars = [];
+    for (let index = 0; index < 32; index++) {
+        const bar = document.createElement("i");
+        bar.style.setProperty("--bar-height", `${7 + ((index * 11 + 5) % 18)}px`);
+        waveform.appendChild(bar);
+        waveformBars.push(bar);
+    }
 
     const sendButton = document.createElement("button");
     sendButton.type = "button";
-    sendButton.textContent = "Invia";
+    sendButton.className = "voice-recording-control voice-recording-send";
+    sendButton.textContent = "↑";
+    sendButton.title = "Invia messaggio vocale";
+    sendButton.setAttribute("aria-label", "Invia messaggio vocale");
     sendButton.disabled = true;
+
+    const status = document.createElement("span");
+    status.className = "voice-recording-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    status.textContent = "Premi per registrare";
 
     const previewHolder = document.createElement("div");
     previewHolder.className = "voice-recording-preview";
 
-    controls.append(startButton, stopButton, previewButton, cancelButton, sendButton);
-    panel.append(title, status, timer, previewHolder, controls);
+    panel.append(recordButton, waveform, sendButton, status, previewHolder);
     chatInputArea.appendChild(panel);
     voiceRecorderPanel = panel;
 
-    const updateTimer = () => {
-        const elapsed = Math.min(60, Math.floor((Date.now() - voiceRecordingStartedAt) / 1000));
-        timer.textContent = `00:${String(elapsed).padStart(2, "0")}`;
-        if (elapsed >= 60 && voiceRecorder?.state === "recording") {
-            stopRecording();
+    let meterFrame = 0;
+    let meterContext = null;
+    let meterSource = null;
+    let meterAnalyser = null;
+    let previewAudio = null;
+
+    const setRecordButton = (mode, symbol, label) => {
+        recordButton.dataset.mode = mode;
+        recordButton.textContent = symbol;
+        recordButton.title = label;
+        recordButton.setAttribute("aria-label", label);
+    };
+
+    const stopMeter = () => {
+        if (meterFrame) cancelAnimationFrame(meterFrame);
+        meterFrame = 0;
+        if (meterSource) {
+            try { meterSource.disconnect(); } catch {}
+            meterSource = null;
+        }
+        if (meterContext) {
+            const context = meterContext;
+            meterContext = null;
+            context.close().catch(() => {});
+        }
+        meterAnalyser = null;
+        waveformBars.forEach(bar => { bar.style.transform = "scaleY(.28)"; });
+        panel.classList.remove("is-recording");
+    };
+
+    const startMeter = async stream => {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        try {
+            meterContext = new AudioContextClass();
+            if (meterContext.state === "suspended") await meterContext.resume();
+            meterSource = meterContext.createMediaStreamSource(stream);
+            meterAnalyser = meterContext.createAnalyser();
+            meterAnalyser.fftSize = 128;
+            meterAnalyser.smoothingTimeConstant = 0.72;
+            meterSource.connect(meterAnalyser);
+            const levels = new Uint8Array(meterAnalyser.frequencyBinCount);
+            const drawMeter = () => {
+                if (!meterAnalyser || !panel.isConnected) return;
+                meterAnalyser.getByteFrequencyData(levels);
+                waveformBars.forEach((bar, index) => {
+                    const bucket = Math.min(levels.length - 1, Math.floor(index * levels.length / waveformBars.length));
+                    const amplitude = levels[bucket] / 255;
+                    bar.style.transform = `scaleY(${0.22 + amplitude * 1.28})`;
+                });
+                meterFrame = requestAnimationFrame(drawMeter);
+            };
+            drawMeter();
+        } catch (error) {
+            console.warn("Waveform microfono non disponibile:", error);
+            stopMeter();
         }
     };
 
-    const stopRecording = () => {
-        if (voiceRecordingTimer) {
-            clearInterval(voiceRecordingTimer);
-            voiceRecordingTimer = null;
+    const stopTracks = () => {
+        if (voiceRecorderStream) {
+            voiceRecorderStream.getTracks().forEach(track => track.stop());
+            voiceRecorderStream = null;
         }
-        if (voiceRecorder && voiceRecorder.state === "recording") {
-            voiceRecorder.stop();
-        }
-        stopButton.disabled = true;
-        startButton.disabled = true;
-        status.textContent = "Elaborazione registrazione…";
     };
 
     const cleanupRecording = () => {
@@ -7648,11 +7819,15 @@ function openVoiceRecorderPanel() {
         if (voiceRecorder && voiceRecorder.state === "recording") {
             try { voiceRecorder.stop(); } catch {}
         }
-        if (voiceRecorderStream) {
-            voiceRecorderStream.getTracks().forEach(track => track.stop());
+        stopTracks();
+        stopMeter();
+        if (previewAudio) {
+            previewAudio.pause();
+            previewAudio.removeAttribute("src");
+            previewAudio.load();
+            previewAudio = null;
         }
         voiceRecorder = null;
-        voiceRecorderStream = null;
         voiceRecorderChunks = [];
         voiceRecordedBlob = null;
         voiceRecordedDuration = 0;
@@ -7664,21 +7839,54 @@ function openVoiceRecorderPanel() {
             voiceRecorderPanel.remove();
             voiceRecorderPanel = null;
         }
+        chatInputArea?.classList.remove("voice-recording-active");
     };
 
-    startButton.addEventListener("click", async () => {
+    const stopRecording = () => {
+        if (voiceRecordingTimer) {
+            clearInterval(voiceRecordingTimer);
+            voiceRecordingTimer = null;
+        }
+        if (voiceRecorder && voiceRecorder.state === "recording") {
+            recordButton.disabled = true;
+            status.textContent = "Preparazione del vocale…";
+            try { voiceRecorder.stop(); } catch (error) {
+                console.error("Errore chiusura registrazione:", error);
+                recordButton.disabled = false;
+            }
+        }
+    };
+
+    const startRecording = async () => {
         if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-            status.textContent = "Registrazione audio non supportata da questo browser.";
+            status.textContent = "Registrazione non supportata da questo browser.";
             return;
         }
 
-        startButton.disabled = true;
+        recordButton.disabled = true;
+        sendButton.disabled = true;
         status.textContent = "Richiesta accesso al microfono…";
+        if (previewAudio) {
+            previewAudio.pause();
+            previewAudio.removeAttribute("src");
+            previewAudio.load();
+            previewAudio = null;
+        }
+        if (voicePreviewObjectUrl) {
+            URL.revokeObjectURL(voicePreviewObjectUrl);
+            voicePreviewObjectUrl = null;
+        }
+        voiceRecordedBlob = null;
+        voiceRecordedDuration = 0;
+        voiceRecorderChunks = [];
+        voiceRecorderCancelled = false;
 
         try {
             voiceRecorderStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            // Safari/iOS registra normalmente in MP4; Chromium/Android in WebM.
-            // Si sceglie un formato realmente dichiarato supportato dal browser.
+            if (voiceRecorderCancelled || voiceRecorderPanel !== panel || !panel.isConnected) {
+                stopTracks();
+                return;
+            }
             const mimeCandidates = [
                 "audio/mp4",
                 "audio/webm;codecs=opus",
@@ -7686,20 +7894,14 @@ function openVoiceRecorderPanel() {
                 "audio/ogg;codecs=opus",
                 "audio/ogg"
             ];
-            const selectedMime = mimeCandidates.find(type =>
-                MediaRecorder.isTypeSupported?.(type)
-            );
-
+            const selectedMime = mimeCandidates.find(type => MediaRecorder.isTypeSupported?.(type));
             const recorderInstance = selectedMime
                 ? new MediaRecorder(voiceRecorderStream, { mimeType: selectedMime })
                 : new MediaRecorder(voiceRecorderStream);
             voiceRecorder = recorderInstance;
 
-            voiceRecorderChunks = [];
             recorderInstance.ondataavailable = event => {
-                if (event.data && event.data.size > 0) {
-                    voiceRecorderChunks.push(event.data);
-                }
+                if (event.data?.size > 0) voiceRecorderChunks.push(event.data);
             };
 
             recorderInstance.onerror = event => {
@@ -7713,12 +7915,10 @@ function openVoiceRecorderPanel() {
                     clearInterval(voiceRecordingTimer);
                     voiceRecordingTimer = null;
                 }
-                if (voiceRecorderStream) {
-                    voiceRecorderStream.getTracks().forEach(track => track.stop());
-                    voiceRecorderStream = null;
-                }
+                stopTracks();
+                stopMeter();
 
-                if (voiceRecorderCancelled || !voiceRecorderPanel) {
+                if (voiceRecorderCancelled || !voiceRecorderPanel || voiceRecorderPanel !== panel) {
                     voiceRecorder = null;
                     voiceRecorderChunks = [];
                     return;
@@ -7728,8 +7928,6 @@ function openVoiceRecorderPanel() {
                     recorderInstance.mimeType || voiceRecorderChunks.find(chunk => chunk.type)?.type || "audio/webm"
                 ).toLowerCase();
                 let mimeType = rawMimeType.split(";")[0].trim();
-                // Il Worker riceve il MIME canonico (senza parametri codecs),
-                // mentre i byte registrati restano esattamente quelli originali.
                 if (mimeType === "audio/x-m4a") mimeType = "audio/mp4";
                 if (mimeType === "audio/x-wav") mimeType = "audio/wav";
                 voiceRecordedBlob = new Blob(voiceRecorderChunks, { type: mimeType });
@@ -7739,72 +7937,76 @@ function openVoiceRecorderPanel() {
                     Math.min(60, Math.ceil((Date.now() - voiceRecordingStartedAt) / 1000))
                 );
 
-                if (voicePreviewObjectUrl) URL.revokeObjectURL(voicePreviewObjectUrl);
-                voicePreviewObjectUrl = URL.createObjectURL(voiceRecordedBlob);
-
-                const audioPreview = document.createElement("audio");
-                audioPreview.controls = true;
-                audioPreview.preload = "auto";
-                audioPreview.loop = false;
-                audioPreview.playsInline = true;
-                audioPreview.src = voicePreviewObjectUrl;
-                audioPreview.load();
-                audioPreview.addEventListener("ended", () => {
-                    previewButton.textContent = "Anteprima";
-                });
-                previewHolder.replaceChildren(audioPreview);
-
-                timer.textContent = `00:${String(voiceRecordedDuration).padStart(2, "0")}`;
-                status.textContent = voiceRecordedBlob.size
-                    ? "Anteprima pronta. Puoi ascoltare, annullare oppure inviare."
-                    : "Registrazione vuota. Riprova.";
-                previewButton.disabled = !voiceRecordedBlob.size;
-                sendButton.disabled = !voiceRecordedBlob.size;
-                cancelButton.disabled = false;
+                if (voiceRecordedBlob.size > 0) {
+                    voicePreviewObjectUrl = URL.createObjectURL(voiceRecordedBlob);
+                    previewAudio = document.createElement("audio");
+                    previewAudio.preload = "auto";
+                    previewAudio.playsInline = true;
+                    previewAudio.src = voicePreviewObjectUrl;
+                    previewAudio.addEventListener("ended", () => {
+                        setRecordButton("restart", "↻", "Registra di nuovo");
+                    });
+                    previewAudio.addEventListener("pause", () => {
+                        if (previewAudio && !previewAudio.ended && recordButton.dataset.mode === "preview") {
+                            setRecordButton("preview", "▶", "Ascolta anteprima");
+                        }
+                    });
+                    previewAudio.load();
+                    previewHolder.replaceChildren(previewAudio);
+                    sendButton.disabled = false;
+                    setRecordButton("preview", "▶", "Ascolta anteprima");
+                    status.textContent = "Vocale pronto per l'invio";
+                } else {
+                    status.textContent = "Registrazione vuota. Riprova.";
+                    setRecordButton("record", "●", "Avvia registrazione");
+                }
+                recordButton.disabled = false;
             };
 
             voiceRecordingStartedAt = Date.now();
-            status.textContent = "Registrazione in corso…";
-            stopButton.disabled = false;
+            panel.classList.add("is-recording");
+            status.textContent = "Registrazione in corso";
+            setRecordButton("stop", "■", "Ferma registrazione");
+            recordButton.disabled = false;
             recorderInstance.start();
-            voiceRecordingTimer = setInterval(updateTimer, 250);
+            voiceRecordingTimer = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - voiceRecordingStartedAt) / 1000);
+                if (elapsed >= 60 && voiceRecorder?.state === "recording") stopRecording();
+            }, 250);
+            void startMeter(voiceRecorderStream);
         } catch (error) {
             console.error("Accesso al microfono non riuscito:", error);
-            status.textContent = "Impossibile accedere al microfono. Controlla i permessi del browser.";
-            startButton.disabled = false;
-            if (voiceRecorderStream) {
-                voiceRecorderStream.getTracks().forEach(track => track.stop());
-                voiceRecorderStream = null;
-            }
+            status.textContent = "Impossibile accedere al microfono. Controlla i permessi.";
+            recordButton.disabled = false;
+            setRecordButton("record", "●", "Riprova a registrare");
+            stopTracks();
+            stopMeter();
         }
-    });
+    };
 
-    stopButton.addEventListener("click", stopRecording);
-
-    previewButton.addEventListener("click", () => {
-        const audio = previewHolder.querySelector("audio");
-        if (audio) {
-            if (audio.paused) {
-                if (audio.ended) audio.currentTime = 0;
-                void audio.play().catch(error => console.warn("Anteprima audio:", error));
-                previewButton.textContent = "Pausa";
+    recordButton.addEventListener("click", () => {
+        const mode = recordButton.dataset.mode;
+        if (mode === "record" || mode === "restart") {
+            void startRecording();
+        } else if (mode === "stop") {
+            stopRecording();
+        } else if (mode === "preview" && previewAudio) {
+            if (previewAudio.paused) {
+                if (previewAudio.ended) previewAudio.currentTime = 0;
+                void previewAudio.play().catch(error => console.warn("Anteprima audio:", error));
+                setRecordButton("preview", "Ⅱ", "Metti in pausa anteprima");
             } else {
-                audio.pause();
-                previewButton.textContent = "Anteprima";
+                previewAudio.pause();
             }
         }
     });
-
-    cancelButton.addEventListener("click", cleanupRecording);
 
     sendButton.addEventListener("click", async () => {
-        if (!voiceRecordedBlob) return;
+        if (!voiceRecordedBlob || sendButton.disabled) return;
         sendButton.disabled = true;
-        cancelButton.disabled = true;
-        startButton.disabled = true;
-        stopButton.disabled = true;
-        previewButton.disabled = true;
-        status.textContent = "Caricamento del messaggio vocale…";
+        recordButton.disabled = true;
+        status.textContent = "Invio del messaggio vocale…";
+        if (previewAudio) previewAudio.pause();
 
         const blobToSend = voiceRecordedBlob;
         const durationToSend = voiceRecordedDuration;
@@ -7813,9 +8015,16 @@ function openVoiceRecorderPanel() {
             cleanupRecording();
         } catch (error) {
             console.error(error);
-            status.textContent = "Invio non riuscito. Puoi riprovare o annullare.";
+            status.textContent = "Invio non riuscito. Puoi riprovare.";
             sendButton.disabled = false;
-            cancelButton.disabled = false;
+            recordButton.disabled = false;
+        }
+    });
+
+    panel.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            cleanupRecording();
         }
     });
 }
@@ -8892,6 +9101,7 @@ let enclaveAIAnalysisContext = "";
 let enclaveAIHistory = [];
 let enclaveAIOverlay = null;
 let enclaveAIWaiting = false;
+let enclaveAIViewportCleanup = null;
 
 function buildEnclaveAIPanel() {
     if (enclaveAIOverlay) return enclaveAIOverlay;
@@ -8974,6 +9184,60 @@ function buildEnclaveAIPanel() {
       </section>`;
     document.body.appendChild(overlay);
     enclaveAIOverlay = overlay;
+
+    // Mantiene il pannello agganciato alla porzione realmente visibile
+    // dello schermo quando iOS/Android apre la tastiera virtuale.
+    const visualViewport = window.visualViewport;
+    let viewportUpdateFrame = 0;
+
+    const syncEnclaveAIViewport = () => {
+        if (!overlay.isConnected || window.innerWidth > 600) return;
+
+        const viewportHeight = visualViewport?.height || window.innerHeight;
+        const viewportTop = visualViewport?.offsetTop || 0;
+        const layoutHeight = Math.max(
+            window.innerHeight,
+            document.documentElement.clientHeight,
+            window.screen?.height || 0
+        );
+        const inputFocused = overlay.querySelector("#enclaveAIInput") === document.activeElement;
+        const keyboardOpen = inputFocused && viewportHeight < layoutHeight - 100;
+
+        if (keyboardOpen) {
+            overlay.classList.add("is-keyboard-open");
+            overlay.style.setProperty("--enclave-ai-viewport-top", `${Math.round(viewportTop)}px`);
+            overlay.style.setProperty("--enclave-ai-viewport-height", `${Math.round(viewportHeight)}px`);
+        } else {
+            overlay.classList.remove("is-keyboard-open");
+            overlay.style.removeProperty("--enclave-ai-viewport-top");
+            overlay.style.removeProperty("--enclave-ai-viewport-height");
+        }
+    };
+
+    const scheduleEnclaveAIViewportSync = () => {
+        if (viewportUpdateFrame) cancelAnimationFrame(viewportUpdateFrame);
+        viewportUpdateFrame = requestAnimationFrame(syncEnclaveAIViewport);
+    };
+
+    const aiInput = overlay.querySelector("#enclaveAIInput");
+    aiInput.addEventListener("focus", scheduleEnclaveAIViewportSync);
+    aiInput.addEventListener("blur", () => {
+        setTimeout(scheduleEnclaveAIViewportSync, 250);
+    });
+    visualViewport?.addEventListener("resize", scheduleEnclaveAIViewportSync);
+    visualViewport?.addEventListener("scroll", scheduleEnclaveAIViewportSync);
+    window.addEventListener("resize", scheduleEnclaveAIViewportSync);
+
+    enclaveAIViewportCleanup = () => {
+        if (viewportUpdateFrame) cancelAnimationFrame(viewportUpdateFrame);
+        visualViewport?.removeEventListener("resize", scheduleEnclaveAIViewportSync);
+        visualViewport?.removeEventListener("scroll", scheduleEnclaveAIViewportSync);
+        window.removeEventListener("resize", scheduleEnclaveAIViewportSync);
+        overlay.classList.remove("is-keyboard-open");
+        overlay.style.removeProperty("--enclave-ai-viewport-top");
+        overlay.style.removeProperty("--enclave-ai-viewport-height");
+        enclaveAIViewportCleanup = null;
+    };
 
     overlay.querySelector("#enclaveAIClose").addEventListener("click", closeEnclaveAI);
     overlay.querySelector("#enclaveAINew").addEventListener("click", resetEnclaveAI);
@@ -9073,7 +9337,12 @@ function openEnclaveAI() {
     const overlay = buildEnclaveAIPanel();
     requestAnimationFrame(() => overlay.classList.add("is-open"));
     document.body.classList.add("enclave-ai-active");
-    setTimeout(() => overlay.querySelector("#enclaveAIInput")?.focus(), 220);
+
+    // Su mobile non aprire la tastiera automaticamente: l'utente la apre
+    // quando tocca il campo, senza spostamenti improvvisi all'apertura.
+    if (!window.matchMedia("(max-width: 600px)").matches) {
+        setTimeout(() => overlay.querySelector("#enclaveAIInput")?.focus(), 220);
+    }
 }
 
 
@@ -9102,6 +9371,7 @@ function clearEnclaveAIAttachment() {
 function closeEnclaveAI() {
     if (!enclaveAIOverlay) return;
 
+    if (enclaveAIViewportCleanup) enclaveAIViewportCleanup();
     clearEnclaveAIAttachment();
 
     enclaveAIOverlay.classList.remove("is-open");
@@ -9340,7 +9610,14 @@ window.EnclaveAI = Object.freeze({
         });
         if (!response.ok) {
             const result = await response.json().catch(() => ({}));
-            throw new Error(result.error || `Sintesi vocale non disponibile (${response.status}).`);
+            const error = new Error(result.error || `Sintesi vocale non disponibile (${response.status}).`);
+            error.code = result.code || `HTTP_${response.status}`;
+            error.status = response.status;
+            throw error;
+        }
+        const contentType = (response.headers.get("Content-Type") || "").toLowerCase();
+        if (!contentType.includes("audio") && !contentType.includes("octet-stream")) {
+            throw new Error(`Il Worker Voice ha restituito un formato non audio (${contentType || "Content-Type assente"}).`);
         }
         const audio = await response.arrayBuffer();
         if (!audio || audio.byteLength < 128) {
