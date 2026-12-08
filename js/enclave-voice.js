@@ -52,6 +52,13 @@
   const MIN_UTTERANCE_MS = 350;
   const STOP = /^(?:stop|ferma|basta|termina|chiudi)(?:\s+(?:enclave voice|la voce|ascolto|conversazione))?$/i;
 
+  // L'avvio AUTOMATICO dell'ascolto richiede il consenso esplicito salvato nel profilo
+  // (schermata Condizioni/Privacy/Voice). Senza consenso Voice si attiva solo toccando l'orb.
+  // Il consenso non sostituisce il permesso del microfono richiesto dal browser.
+  function autoListenAllowed() {
+    return window.EnclaveLegal?.voiceAutoListenAllowed === true;
+  }
+
   function normalize(value) {
     return String(value || "").toLocaleLowerCase("it-IT").normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, " ")
@@ -858,7 +865,7 @@
     if (!state.enabled) {
       // Se il browser ha bloccato l'avvio automatico, il primo tocco su FUTURE
       // avvia Voice con un gesto utente. Il tap sull'orb resta il suo toggle.
-      if (localStorage.getItem("enclaveFutureMode") === "true" &&
+      if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" &&
           !(orbButton && (event.target === orbButton || orbButton.contains(event.target)))) {
         startVoice();
       }
@@ -880,7 +887,7 @@
       stopVoice("page-hidden");
       return;
     }
-    if (!document.hidden && localStorage.getItem("enclaveFutureMode") === "true" && !state.enabled) {
+    if (!document.hidden && autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" && !state.enabled) {
       startVoice({ automatic: true });
     }
   });
@@ -889,26 +896,36 @@
     if (event.detail?.enabled) {
       // L'attivazione FUTURE avvia automaticamente la sessione microfono.
       const homeScreen = document.getElementById("homeScreen");
-      if (!homeScreen || !homeScreen.classList.contains("hidden")) startVoice({ automatic: true });
+      if (autoListenAllowed() && (!homeScreen || !homeScreen.classList.contains("hidden"))) startVoice({ automatic: true });
     } else {
       stopVoice("future-mode-disabled");
     }
   });
 
   // Se l'app viene aperta con FUTURE già selezionata, avvia Voice all'ingresso.
-  if (localStorage.getItem("enclaveFutureMode") === "true" && hub.classList.contains("is-active")) {
+  if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" && hub.classList.contains("is-active")) {
     startVoice({ automatic: true });
   }
 
   // Copre anche il caso in cui la schermata Home diventi visibile dopo il login
   // e FUTURE completi la propria animazione qualche istante più tardi.
   const futureHubObserver = new MutationObserver(() => {
-    if (localStorage.getItem("enclaveFutureMode") === "true" &&
+    if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" &&
         hub.classList.contains("is-active") && !state.enabled) {
       startVoice({ automatic: true });
     }
   });
   futureHubObserver.observe(hub, { attributes: true, attributeFilter: ["class"] });
+
+  // Il consenso viene letto dal profilo dopo il login o confermato nella schermata
+  // informativa: se Future Mode è già aperto, tenta ora l'avvio automatico.
+  document.addEventListener("enclave:voice-consent-change", event => {
+    if (event.detail?.granted === true && autoListenAllowed() &&
+        localStorage.getItem("enclaveFutureMode") === "true" &&
+        hub.classList.contains("is-active") && !state.enabled && !document.hidden) {
+      startVoice({ automatic: true });
+    }
+  });
 
   window.EnclaveVoice = Object.freeze({
     speak,

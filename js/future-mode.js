@@ -214,7 +214,11 @@
       ctx.shadowBlur=12;ctx.shadowColor="#159dff";ctx.arc(dotX,dotY,1.6,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
     }
 
-    if(phase==="opening" && elapsed>=1.6) phase="running";
+    if(phase==="opening" && elapsed>=1.6) {
+      phase="running";
+      // L'animazione iniziale è finita: solo ora il pulsante microfono può comparire.
+      hub.classList.remove("is-opening");
+    }
     if(phase==="closing" && elapsed>=1.08) {
       phase="idle"; active=false; hub.classList.remove("is-active","is-shutting-down");
       returnButton.classList.remove("is-visible");
@@ -229,6 +233,8 @@
 
   function startAnimation(nextPhase) {
     active=true;phase=nextPhase;phaseStarted=performance.now();lastFrame=0;
+    // Durante la formazione iniziale delle particelle il pulsante microfono resta nascosto.
+    hub.classList.toggle("is-opening", nextPhase === "opening");
     if(!raf) raf=requestAnimationFrame(draw);
   }
 
@@ -379,6 +385,7 @@
       hub.classList.add("is-active");
       if (animate) startAnimation(reducedMotion ? "running" : "opening");
       else {
+        hub.classList.remove("is-opening");
         phase = "running";
         phaseStarted = performance.now();
         active = true;

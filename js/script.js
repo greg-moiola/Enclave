@@ -45,6 +45,11 @@ import {
 
 import { app } from "./firebase.js";
 
+import {
+    applyStoredLegalConsent,
+    showLegalConsentScreen
+} from "./legal-consent.js";
+
 
 console.log("Enclave avviato correttamente.");
 
@@ -390,6 +395,9 @@ const ENCLAVE_VAPID_KEY =
 let foregroundMessageListenerRegistered = false;
 let userNotificationsEnabled = null;
 let notificationsPreferenceLoaded = false;
+// true finché la schermata Condizioni/Privacy/Voice non è stata confermata: il popup
+// che chiede il permesso notifiche resta in attesa.
+let legalConfirmationPending = false;
 
 // Rimuove le notifiche Enclave già presenti nel centro notifiche.
 async function clearEnclaveNotifications() {
@@ -666,6 +674,8 @@ function maybeShowNotificationsPrompt() {
 
     // Il popup iniziale viene mostrato solo finché l'utente non ha già scelto.
     if (localStorage.getItem(NOTIFICATIONS_PROMPT_KEY)) return;
+    // La richiesta di permesso arriva solo dopo la schermata Condizioni/Privacy/Voice.
+    if (legalConfirmationPending) return;
     notificationsOverlay?.classList.remove("hidden");
 }
 
@@ -853,7 +863,24 @@ async function loadUserProfile(user) {
     profileInitial.textContent =
         nickname.charAt(0).toUpperCase();
 
+    // Schermata Condizioni / Privacy / Enclave Voice: una sola volta (e a ogni nuova
+    // versione dei documenti), PRIMA della richiesta di permesso notifiche.
+    // Non blocca il caricamento: si apre sopra l'app e si chiude a conferma salvata.
+    const legalState = applyStoredLegalConsent(userData);
+    legalConfirmationPending = legalState.needsConfirmation;
+
     maybeShowNotificationsPrompt();
+
+    if (legalState.needsConfirmation) {
+        showLegalConsentScreen({ user, previousVersion: legalState.previousVersion })
+            .catch(error => console.error("Schermata legale non completata:", error))
+            .finally(() => {
+                legalConfirmationPending = false;
+                if (typeof Notification !== "undefined" && Notification.permission === "default") {
+                    maybeShowNotificationsPrompt();
+                }
+            });
+    }
 
 }
 
