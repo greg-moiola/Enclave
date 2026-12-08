@@ -8806,7 +8806,7 @@ let nexusEnginePromise = null;
 
 function loadNexusEngine() {
   if (!nexusEnginePromise) {
-    nexusEnginePromise = import("../nexus-engine/nexus-engine.js")
+    nexusEnginePromise = import("../nexus-engine/nexus-engine-ios-analysis.js")
       .catch(error => {
         nexusEnginePromise = null;
         throw error;
