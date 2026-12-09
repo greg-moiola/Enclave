@@ -45,7 +45,14 @@
   let futureDestination = null;
   let settingsDissolveActive = false;
   let homeWasHidden = home.classList.contains("hidden");
-  const particleCount = () => Math.max(190, Math.min(520, Math.round((width * height) / 2600)));
+  // Keep the richer particle density of the settings dissolve. The count is
+  // calculated once before an animation and remains fixed until the handoff.
+  const particleCount = () => {
+    const compact = window.matchMedia("(pointer: coarse)").matches;
+    const minimum = compact ? 650 : 1000;
+    const maximum = compact ? 1250 : 2200;
+    return Math.max(minimum, Math.min(maximum, Math.round((width * height) / 420)));
+  };
   const rand = (min,max) => min + Math.random() * (max-min);
 
   function resize() {
