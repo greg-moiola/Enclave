@@ -232,12 +232,15 @@ html:not([data-enclave-mode="future"]) .enclave-ai-menu-option { display: flex !
   width: clamp(118px, 24vmin, 220px); height: clamp(118px, 24vmin, 220px);
   transform: translate(-50%,-50%); border: 0; border-radius: 50%;
   background: transparent; color: transparent; cursor: pointer;
-  opacity: 0; pointer-events: none; -webkit-tap-highlight-color: transparent;
+  opacity: 0; visibility: hidden; pointer-events: none; -webkit-tap-highlight-color: transparent;
 }
-#futureHub.is-active .future-voice-trigger { opacity: 1; pointer-events: auto; }
-/* Nascosto per tutta l'animazione iniziale delle particelle (classe is-opening, gestita
-   da future-mode.js): compare solo a formazione dell'orb completata. */
-#futureHub.is-opening .future-voice-trigger { opacity: 0; visibility: hidden; pointer-events: none; }
+/* The hit-area is enabled only after the live particle orb has completed formation. */
+#futureHub.is-active.is-voice-ready .future-voice-trigger {
+  opacity: 1; visibility: visible; pointer-events: auto;
+}
+#futureHub.is-opening .future-voice-trigger {
+  opacity: 0; visibility: hidden; pointer-events: none;
+}
 .future-voice-trigger:focus-visible { outline: 1px solid rgba(90,210,255,.42); outline-offset: 5px; }
 /* The voice hit-area stays visually empty; the particle canvas alone draws the orb. */
 #futureHub.is-listening #futureParticleField {
