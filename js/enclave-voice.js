@@ -49,9 +49,9 @@
   };
 
   // Allow natural pauses inside long sentences; the hard cap is a safety boundary.
-  const SILENCE_MS = 1100;
+  const SILENCE_MS = 700;
   const CONVERSATION_IDLE_MS = 25000;
-  const POST_SPEECH_PAUSE_MS = 380;
+  const POST_SPEECH_PAUSE_MS = 180;
   const MAX_UTTERANCE_MS = 30000;
   const MIN_UTTERANCE_MS = 350;
   const STOP = /^(?:stop|ferma|basta|termina|chiudi)(?:\s+(?:enclave voice|la voce|ascolto|conversazione))?$/i;
@@ -761,7 +761,7 @@
         diagnostic("Registrazione conclusa", `${blob.size} byte · ${Math.round(duration)} ms · ${state.mimeType}`);
         if (state.enabled) handleRecordedAudio(blob, state.mimeType, duration);
       };
-      recorder.start(250);
+      recorder.start(100);
       setOrbState();
     } catch (error) {
       state.lastError = error?.message || "recorder-start-failed";
@@ -833,7 +833,7 @@
     state.listening = true;
     state.speechStartedAt = 0;
     setOrbState();
-    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 1,1 secondi di silenzio.");
+    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 0,7 secondi di silenzio.");
     emit("listening", { active: true });
     state.raf = requestAnimationFrame(captureFrame);
   }
@@ -917,7 +917,26 @@
     emit("stopped", { reason });
   }
 
-  function toggleVoice() { if (state.enabled) stopVoice("toggle"); else startVoice(); }
+  function toggleVoice() {
+    if (!state.enabled) return startVoice();
+
+    // In automatic Future Mode the microphone is a session-level feature:
+    // tapping the orb must never turn off the already active microphone.
+    // On mobile it can instead unlock/resume a suspended AudioContext.
+    if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true") {
+      if (state.audioContext?.state === "suspended") {
+        state.audioContext.resume().then(() => {
+          if (state.enabled && !state.busy && !state.speaking) startCaptureLoop();
+        }).catch(error => diagnostic("AudioContext sospeso", error?.message || error));
+      } else if (!state.busy && !state.speaking && !state.listening) {
+        startCaptureLoop();
+      }
+      return true;
+    }
+
+    stopVoice("toggle");
+    return false;
+  }
 
   if (orbButton) orbButton.addEventListener("click", toggleVoice);
 
