@@ -20,6 +20,7 @@
     listening: false,
     speaking: false,
     inConversation: false,
+    awaitingWakeWord: false,
     busy: false,
     stream: null,
     audioContext: null,
@@ -43,11 +44,14 @@
     speechStartTimer: null,
     speechToken: 0,
     audioSource: null,
-    conversationIdleTimer: null
+    conversationIdleTimer: null,
+    captureResumeTimer: null
   };
 
   // Allow natural pauses inside long sentences; the hard cap is a safety boundary.
-  const SILENCE_MS = 2500;
+  const SILENCE_MS = 1100;
+  const CONVERSATION_IDLE_MS = 25000;
+  const POST_SPEECH_PAUSE_MS = 380;
   const MAX_UTTERANCE_MS = 30000;
   const MIN_UTTERANCE_MS = 350;
   const STOP = /^(?:stop|ferma|basta|termina|chiudi)(?:\s+(?:enclave voice|la voce|ascolto|conversazione))?$/i;
@@ -81,7 +85,14 @@
     hub.classList.toggle("is-hearing", state.listening && !!state.recorder);
     if (orbButton) {
       orbButton.setAttribute("aria-pressed", String(state.enabled));
-      orbButton.setAttribute("aria-label", state.enabled ? "Disattiva Enclave Voice" : "Attiva Enclave Voice");
+      const permissionRequired = !state.enabled && ["NotAllowedError", "SecurityError"].includes(state.lastError);
+      orbButton.setAttribute(
+        "aria-label",
+        state.enabled ? "Disattiva Enclave Voice" :
+          permissionRequired ? "Consenti al browser di usare il microfono per attivare Enclave Voice" :
+          "Attiva Enclave Voice"
+      );
+      orbButton.title = permissionRequired ? "Il browser richiede il permesso del microfono" : "";
     }
   }
 
@@ -179,8 +190,16 @@
       catch (callbackError) { console.error("Enclave Voice completion callback:", callbackError); }
     } else if (state.enabled) {
       if (state.inConversation) refreshConversationIdleTimer();
-      startCaptureLoop();
+      scheduleCaptureResume();
     }
+  }
+
+  function scheduleCaptureResume() {
+    if (state.captureResumeTimer) clearTimeout(state.captureResumeTimer);
+    state.captureResumeTimer = setTimeout(() => {
+      state.captureResumeTimer = null;
+      if (state.enabled && !state.busy && !state.speaking) startCaptureLoop();
+    }, POST_SPEECH_PAUSE_MS);
   }
 
   function startBrowserSpeech(token, message, options = {}) {
@@ -329,9 +348,24 @@
   }
 
   function refreshConversationIdleTimer() {
-    // Una volta avviata, la conversazione resta attiva per tutta la sessione FUTURE.
-    // Non chiediamo nuovamente «Ehi Enclave» dopo 45 secondi di silenzio.
     clearConversationIdleTimer();
+    if (!state.enabled || !state.inConversation) return;
+
+    state.conversationIdleTimer = setTimeout(() => {
+      state.conversationIdleTimer = null;
+      if (!state.enabled || !state.inConversation) return;
+
+      // Never close a turn while the user is still speaking or a request is running.
+      if (state.busy || state.speaking || state.recorder) {
+        refreshConversationIdleTimer();
+        return;
+      }
+
+      state.inConversation = false;
+      state.awaitingWakeWord = true;
+      diagnostic("Conversazione terminata", "Per iniziarne una nuova, pronuncia «Ehi Enclave».");
+      speak("Conversazione terminata. Quando vuoi iniziarne una nuova, dì Ehi Enclave.");
+    }, CONVERSATION_IDLE_MS);
   }
 
   function clearPendingWake() {
@@ -567,26 +601,43 @@
     const wake = parseWakePrefix(normalized);
 
     if (!state.inConversation) {
-      if (/^(?:ehi|ei|hey|hei|e)$/.test(normalized)) {
-        state.pendingWakeLead = true;
-        state.pendingWakeAt = Date.now();
-        clearTimeout(state.pendingWakeTimer);
-        state.pendingWakeTimer = setTimeout(() => {
-          state.pendingWakeTimer = null;
-          if (!state.enabled || state.busy || state.speaking) return;
-          state.pendingWakeLead = false;
-          state.pendingWakeAt = 0;
-          speak("Ti ascolto.");
-        }, 2200);
-        return;
-      }
-
-      state.inConversation = true;
-      clearPendingWake();
-      refreshConversationIdleTimer();
-      if (wake.matched) {
+      if (state.awaitingWakeWord) {
+        // After the idle timeout a new turn starts only with the wake phrase.
+        if (!wake.matched) {
+          diagnostic("In attesa della parola di attivazione", "Pronuncia «Ehi Enclave» per iniziare una nuova conversazione.");
+          speak("Per iniziare una nuova conversazione, dì Ehi Enclave.");
+          return;
+        }
+        state.awaitingWakeWord = false;
+        state.inConversation = true;
+        clearPendingWake();
+        refreshConversationIdleTimer();
         command = wake.remainder;
         if (!command) { armWakePrompt(); return; }
+      } else {
+        if (/^(?:ehi|ei|hey|hei|e)$/.test(normalized)) {
+          state.pendingWakeLead = true;
+          state.pendingWakeAt = Date.now();
+          clearTimeout(state.pendingWakeTimer);
+          state.pendingWakeTimer = setTimeout(() => {
+            state.pendingWakeTimer = null;
+            if (!state.enabled || state.busy || state.speaking) return;
+            state.pendingWakeLead = false;
+            state.pendingWakeAt = 0;
+            speak("Ti ascolto.");
+          }, 2200);
+          return;
+        }
+
+        // The first request after manually/automatically activating Voice can
+        // be spoken naturally; the wake phrase is required again after idle.
+        state.inConversation = true;
+        clearPendingWake();
+        refreshConversationIdleTimer();
+        if (wake.matched) {
+          command = wake.remainder;
+          if (!command) { armWakePrompt(); return; }
+        }
       }
     } else {
       refreshConversationIdleTimer();
@@ -677,6 +728,7 @@
 
   function beginRecording(now) {
     if (!state.stream || state.recorder || state.busy || state.speaking) return;
+    if (state.pendingWakeTimer) clearPendingWake();
     try {
       const mimeType = chooseMimeType();
       const recorder = mimeType ? new MediaRecorder(state.stream, { mimeType }) : new MediaRecorder(state.stream);
@@ -774,10 +826,14 @@
 
   function startCaptureLoop() {
     if (!state.enabled || state.busy || state.speaking || !state.stream || !state.analyser || state.raf) return;
+    if (state.captureResumeTimer) {
+      clearTimeout(state.captureResumeTimer);
+      state.captureResumeTimer = null;
+    }
     state.listening = true;
     state.speechStartedAt = 0;
     setOrbState();
-    diagnostic("In ascolto", "Parla normalmente. La registrazione termina dopo circa 1,15 secondi di silenzio.");
+    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 1,1 secondi di silenzio.");
     emit("listening", { active: true });
     state.raf = requestAnimationFrame(captureFrame);
   }
@@ -794,11 +850,14 @@
 
     // Prime synthesis only when activation came from a real user gesture.
     // FUTURE auto-start may happen during page initialization without a gesture.
-    if (!options.automatic) primeSpeechSynthesisFromGesture();
+    if (!options.automatic || navigator.userActivation?.isActive === true) {
+      primeSpeechSynthesisFromGesture();
+    }
 
-    // getUserMedia is invoked directly from the orb click to preserve iOS permission/user-gesture behavior.
+    // Request the browser permission immediately when activation comes from a user gesture (for example, opening FUTURE).
     state.enabled = true;
     state.inConversation = false;
+    state.awaitingWakeWord = false;
     state.lastError = "";
     setOrbState();
     try {
@@ -833,7 +892,7 @@
       releaseMicrophone();
       setOrbState();
       emit("error", { error: state.lastError, stage: "microphone-permission" });
-      speak(error?.name === "NotAllowedError" ? "Consenti a Enclave di utilizzare il microfono nelle impostazioni del browser." : "Non riesco ad avviare il microfono. Controlla che sia disponibile e riprova.");
+      speak(error?.name === "NotAllowedError" ? "Il browser richiede il permesso del microfono. Tocca l’orb e consenti l’accesso quando richiesto." : "Non riesco ad avviare il microfono. Controlla che sia disponibile e riprova.");
       return false;
     }
   }
@@ -841,9 +900,12 @@
   function stopVoice(reason = "manual") {
     state.enabled = false;
     state.inConversation = false;
+    state.awaitingWakeWord = false;
     state.busy = false;
     clearPendingWake();
     clearConversationIdleTimer();
+    if (state.captureResumeTimer) clearTimeout(state.captureResumeTimer);
+    state.captureResumeTimer = null;
     state.speechToken += 1;
     if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
     state.speechStartTimer = null;
