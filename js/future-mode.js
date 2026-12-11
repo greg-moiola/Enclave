@@ -47,19 +47,15 @@
   let homeWasHidden = home.classList.contains("hidden");
   // Keep the richer particle density of the settings dissolve. The count is
   // calculated once before an animation and remains fixed until the handoff.
-  const particleCount = () => {
-    const compact = window.matchMedia("(pointer: coarse)").matches;
-    const minimum = compact ? 650 : 1000;
-    const maximum = compact ? 1250 : 2200;
-    return Math.max(minimum, Math.min(maximum, Math.round((width * height) / 420)));
-  };
+  const particleCount = () =>
+    window.matchMedia("(pointer: coarse)").matches ? 1250 : 2200;
   const rand = (min,max) => min + Math.random() * (max-min);
 
   function resize() {
     const rect = hub.getBoundingClientRect();
     width = Math.max(1, rect.width);
     height = Math.max(1, rect.height);
-    dpr = Math.min(window.devicePixelRatio || 1, window.matchMedia("(pointer: coarse)").matches ? 1.35 : 1.8);
+    dpr = Math.min(window.devicePixelRatio || 1, window.matchMedia("(pointer: coarse)").matches ? 1.35 : 1.5);
     canvas.width = Math.round(width*dpr);
     canvas.height = Math.round(height*dpr);
     canvas.style.width = width+"px";
@@ -93,6 +89,65 @@
         alpha: rand(.48,1)
       });
     }
+  }
+
+  // ---- Sprite pre-renderizzati --------------------------------------------------
+  // Glow e colore della particella vengono disegnati UNA volta su piccoli canvas fuori
+  // schermo; nei loop di disegno restano solo drawImage() + globalAlpha: niente
+  // shadowBlur, arc() o stringhe rgba() per particella e per frame.
+  const SPRITE_HALF = 18, SPRITE_REF = 1.35, FRONT_STEPS = 8;
+  const spriteScale = () => Math.min(window.devicePixelRatio || 1, 1.5);
+  let orbSpriteSet = null;
+  const mixSpriteCache = new Map();
+
+  function buildSprite(core, halo, front) {
+    const s = spriteScale(), px = Math.ceil(SPRITE_HALF * 2 * s);
+    const c = document.createElement("canvas");
+    c.width = c.height = px;
+    const g = c.getContext("2d");
+    g.translate(px / 2, px / 2);
+    g.beginPath();
+    g.fillStyle = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},.075)`;
+    g.shadowBlur = SPRITE_REF * 7.2 * s;
+    g.shadowColor = "rgba(34,174,255,.32)";
+    g.arc(0, 0, SPRITE_REF * 7.2 * .18 * s, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.fillStyle = `rgb(${Math.round(core[0])},${Math.round(core[1])},${Math.round(core[2])})`;
+    g.shadowBlur = (4 + front * 8) * s;
+    g.shadowColor = "rgba(28,164,255,.85)";
+    g.arc(0, 0, SPRITE_REF * s, 0, Math.PI * 2);
+    g.fill();
+    return c;
+  }
+
+  // Sprite dell'orb per livello di profondità (stessi colori della versione precedente).
+  function orbSprites() {
+    if (!orbSpriteSet) {
+      orbSpriteSet = [];
+      for (let i = 0; i < FRONT_STEPS; i++) {
+        const f = (i + .5) / FRONT_STEPS;
+        orbSpriteSet.push(buildSprite([55 + 35*f, 166 + 82*f, 255], [24 + 35*f, 130 + 90*f, 255], f));
+      }
+    }
+    return orbSpriteSet;
+  }
+
+  // Sprite di transizione: colore sorgente della UI → colore dell'orb (livello 0..levels-1).
+  const MIX_LEVELS = [0, .22, .44, .66, .84];
+  function mixSprite(rgb, level) {
+    const key = `${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])}|${level}`;
+    let sprite = mixSpriteCache.get(key);
+    if (!sprite) {
+      const m = MIX_LEVELS[level], orbCore = [72, 207, 255], orbHalo = [41, 175, 255];
+      sprite = buildSprite(
+        [0,1,2].map(i => rgb[i] + (orbCore[i] - rgb[i]) * m),
+        [0,1,2].map(i => rgb[i] + (orbHalo[i] - rgb[i]) * m),
+        .5
+      );
+      mixSpriteCache.set(key, sprite);
+    }
+    return sprite;
   }
 
   function draw(now) {
@@ -155,7 +210,10 @@
     }
 
     // Loose energy filaments: local links only, avoiding a geometric wireframe appearance.
+    // Filamenti raggruppati in 4 livelli di opacità: 4 tracciati invece di uno per segmento.
     ctx.lineWidth=.55;
+    const filamentBase = speaking ? .25 : .11;
+    const filamentBuckets=[[],[],[],[]];
     for(let i=0;i<projected.length;i+=2) {
       const a=projected[i];
       for(let j=i+7;j<Math.min(i+22,projected.length);j+=5) {
@@ -163,10 +221,18 @@
         const dx=a.x-b.x,dy=a.y-b.y,dist=dx*dx+dy*dy;
         if(dist < radius*radius*.085 && a.z>-.35 && b.z>-.35) {
           const alpha=(1-Math.sqrt(dist)/(radius*.292))*(speaking ? .17 + voiceEnergy*.08 : .11)*Math.min(a.alpha,b.alpha);
-          ctx.strokeStyle=`rgba(44,177,255,${alpha})`;
-          ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+          const level=Math.min(3,Math.max(0,Math.floor(alpha/(filamentBase/4))));
+          filamentBuckets[level].push(a.x,a.y,b.x,b.y);
         }
       }
+    }
+    for(let level=0;level<4;level++) {
+      const segs=filamentBuckets[level];
+      if(!segs.length) continue;
+      ctx.strokeStyle=`rgba(44,177,255,${(level+.5)*filamentBase/4})`;
+      ctx.beginPath();
+      for(let k=0;k<segs.length;k+=4){ctx.moveTo(segs[k],segs[k+1]);ctx.lineTo(segs[k+2],segs[k+3]);}
+      ctx.stroke();
     }
 
     // No pre-drawn orb: the luminous shell is made entirely from the projected particles.
@@ -175,28 +241,17 @@
     // The luminous volume is accumulated from the particles themselves, never from a fixed orb image.
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
+    const speakScale = speaking ? 1.08 + voiceEnergy * .1 : 1;
+    const orbSet = orbSprites();
     for(const p of projected) {
       if(p.alpha<.012) continue;
       const flicker=.82+.18*Math.sin(now*.0017+p.x*.014+p.y*.011);
-      const voiceFlicker = speaking ? (.78 + .22 * Math.sin(now * .012 + p.x * .035 + p.y * .027)) : 1;
       const a=p.alpha*flicker*(speaking ? .9 + voiceEnergy*.24 : 1);
-      const haloRadius=p.size*(speaking ? 8.8+voiceEnergy*2.4 : 7.2);
-      ctx.beginPath();
-      ctx.fillStyle=`rgba(${Math.round(24+35*p.front)},${Math.round(130+90*p.front)},255,${a*.075})`;
-      ctx.shadowBlur=haloRadius;
-      ctx.shadowColor=`rgba(34,174,255,${a*(speaking ? .48 : .34)})`;
-      ctx.arc(p.x,p.y,haloRadius*.18,0,Math.PI*2);
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.fillStyle=`rgba(${Math.round(55+35*p.front)},${Math.round(166+82*p.front)},255,${a})`;
-      ctx.shadowBlur=4+p.front*8+(speaking ? 6+voiceFlicker*8 : 0);
-      ctx.shadowColor=`rgba(28,164,255,${a*.92})`;
-      ctx.arc(p.x,p.y,p.size*(speaking ? 1.08 : 1),0,Math.PI*2);
-      ctx.fill();
+      const half=SPRITE_HALF*(p.size/SPRITE_REF)*speakScale;
+      ctx.globalAlpha=a>1?1:a;
+      ctx.drawImage(orbSet[Math.min(FRONT_STEPS-1,Math.max(0,(p.front*FRONT_STEPS)|0))],p.x-half,p.y-half,half*2,half*2);
     }
     ctx.restore();
-    ctx.shadowBlur=0;
 
     // No geometric orb overlays: only the live particle field defines the sphere.
 
@@ -429,6 +484,18 @@
       };
     });
 
+    // Palette dei colori sorgente (pochi, quelli della UI) e livello di profondità finale:
+    // permettono di scegliere uno sprite già pronto invece di costruire colori per frame.
+    const paletteIndex = new Map(), palette = [];
+    for (const dot of dots) {
+      const key = dot.sourceRgb.map(c => Math.round(c / 32)).join(",");
+      if (!paletteIndex.has(key)) { paletteIndex.set(key, palette.length); palette.push(dot.sourceRgb); }
+      dot.paletteIdx = paletteIndex.get(key);
+      dot.frontIdx = Math.min(FRONT_STEPS - 1, Math.max(0, Math.round(((dot.targetRgb[0] - 55) / 35) * FRONT_STEPS - .5)));
+    }
+    const orbSet = orbSprites();
+    for (const rgb of palette) for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level);
+
     panel.classList.add("future-settings-disintegrating");
     let hubActivated = false;
 
@@ -461,32 +528,21 @@
         }
 
         const colorMix = Math.max(0, Math.min(1, (local - .25) / .75));
-        const rgb = p.sourceRgb.map((channel, index) =>
-          Math.round(channel + (p.targetRgb[index] - channel) * colorMix)
-        );
         const size = p.sphere.size * (.72 + .28 * local);
-        const front = (p.sphere.z + 1) / 2;
+        const front = (p.frontIdx + .5) / FRONT_STEPS;
         const sourceAlpha = .96 * (.78 + .22 * Math.sin(now * .008 + p.phase));
         const targetAlpha = (.22 + front * .78) * p.sphere.alpha
           * (.82 + .18 * Math.sin(now * .0017 + x * .014 + y * .011));
         const particleAlpha = sourceAlpha + (targetAlpha - sourceAlpha) * colorMix;
-        paint.globalAlpha = 1;
 
-        // Match the live orb's halo and core so the canvas handoff does not
-        // change particle identity, size, position, or color at the final frame.
-        paint.beginPath();
-        paint.fillStyle = `rgba(${Math.round(24 + 35 * front)},${Math.round(130 + 90 * front)},255,${particleAlpha * .075})`;
-        paint.shadowBlur = size * 7.2;
-        paint.shadowColor = `rgba(34,174,255,${particleAlpha * .34})`;
-        paint.arc(x, y, size * 7.2 * .18, 0, Math.PI * 2);
-        paint.fill();
-
-        paint.beginPath();
-        paint.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${particleAlpha})`;
-        paint.shadowBlur = 4 + front * 8;
-        paint.shadowColor = `rgba(28,164,255,${particleAlpha * .92})`;
-        paint.arc(x, y, size, 0, Math.PI * 2);
-        paint.fill();
+        // Solo sprite pre-renderizzati: in prossimità dell'orb finale gli stessi della
+        // sfera viva, così la consegna al canvas dell'hub non cambia aspetto.
+        const sprite = colorMix >= .9
+          ? orbSet[p.frontIdx]
+          : mixSprite(p.sourceRgb, Math.min(MIX_LEVELS.length - 1, ((colorMix / .9) * MIX_LEVELS.length) | 0));
+        const half = SPRITE_HALF * (size / SPRITE_REF);
+        paint.globalAlpha = particleAlpha > 1 ? 1 : (particleAlpha < 0 ? 0 : particleAlpha);
+        paint.drawImage(sprite, x - half, y - half, half * 2, half * 2);
       }
 
       paint.globalAlpha = 1;

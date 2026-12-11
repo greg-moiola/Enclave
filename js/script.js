@@ -1838,9 +1838,46 @@ async function attachVoiceCallCandidateListener(callRef, collectionName, peerCon
     unsubscribeCallCandidates.push(unsubscribe);
 }
 
+// Credenziali TURN temporanee dal Worker (azione "turn-credentials"). Senza TURN le
+// chiamate falliscono quando uno dei due dispositivi è su rete mobile (NAT simmetrico/CGNAT).
+let cachedVoiceIceServers = null;
+let cachedVoiceIceServersExpiresAt = 0;
+
+async function getVoiceIceServers() {
+    const stunOnly = [{ urls: "stun:stun.l.google.com:19302" }];
+    if (cachedVoiceIceServers && Date.now() < cachedVoiceIceServersExpiresAt) return cachedVoiceIceServers;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+        const user = auth.currentUser;
+        if (!user) return stunOnly;
+        const idToken = await user.getIdToken();
+        const response = await fetch(ENCLAVE_NOTIFICATION_WORKER_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+            body: JSON.stringify({ action: "turn-credentials" }),
+            signal: controller.signal
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.ok && Array.isArray(data.iceServers) && data.iceServers.length) {
+            cachedVoiceIceServers = data.iceServers;
+            cachedVoiceIceServersExpiresAt = Date.now() + 6 * 60 * 60 * 1000;
+            console.info("[Chiamata] Credenziali TURN ricevute:", data.iceServers.length, "server ICE");
+            return cachedVoiceIceServers;
+        }
+        console.warn("[Chiamata] TURN non disponibile, uso solo STUN:", response.status, data?.error || "");
+    } catch (error) {
+        console.warn("[Chiamata] Richiesta TURN non riuscita, uso solo STUN:", error?.message || error);
+    } finally {
+        clearTimeout(timer);
+    }
+    return stunOnly;
+}
+
 async function createVoicePeerConnection(callRef, localStream, remoteAudio) {
     const peer = new RTCPeerConnection({
-        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+        iceServers: await getVoiceIceServers(),
+        iceCandidatePoolSize: 2
     });
     localStream.getTracks().forEach(track => peer.addTrack(track, localStream));
     peer.ontrack = event => {
@@ -1853,8 +1890,12 @@ async function createVoicePeerConnection(callRef, localStream, remoteAudio) {
         if (["failed", "disconnected"].includes(peer.connectionState)) updateVoiceCallStatus("Connessione instabile. Verifica la rete.");
         if (peer.connectionState === "closed") updateVoiceCallStatus("Chiamata terminata");
     };
+    peer.oniceconnectionstatechange = () => console.info("[Chiamata] ICE:", peer.iceConnectionState);
+    peer.onicecandidateerror = event => console.warn("[Chiamata] Errore ICE:", event.errorCode, event.errorText || "", event.url || "");
     peer.onicecandidate = event => {
         if (!event.candidate) return;
+        // Tipo di candidato (host/srflx/relay): "relay" indica che TURN funziona.
+        console.info("[Chiamata] Candidato ICE:", event.candidate.type || "?", event.candidate.protocol || "");
         const target = activeVoiceCall?.isCaller ? "callerCandidates" : "calleeCandidates";
         const callChatId = getVoiceCallChatId(callRef);
         addDoc(collection(db, "chats", callChatId, "calls", callRef.id, target), {
@@ -1874,6 +1915,7 @@ async function startVoiceCall() {
     }
 
     try {
+        void getVoiceIceServers();
         const stream = await requestMicrophoneStream(voiceCallSession);
         const callRef = doc(collection(db, "chats", currentChatId, "calls"));
         const remoteAudio = document.createElement("audio");
@@ -1944,6 +1986,8 @@ async function startVoiceCall() {
 }
 
 function updateIncomingCallIndicator(chatId, callerUid, isRinging) {
+    // Precarica le credenziali TURN mentre squilla: la risposta non aspetta la rete.
+    if (isRinging) void getVoiceIceServers();
     if (isRinging) incomingCallIndicators.set(chatId, callerUid);
     else incomingCallIndicators.delete(chatId);
 

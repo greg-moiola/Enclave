@@ -63,6 +63,37 @@
     return window.EnclaveLegal?.voiceAutoListenAllowed === true;
   }
 
+  // Avvio automatico solo a orb COMPLETATA (is-voice-ready) e con un piccolo ritardo:
+  // permesso del microfono, AudioContext e MediaRecorder non devono bloccare o
+  // rallentare l'animazione delle particelle (soprattutto su mobile).
+  let autoStartTimer = null;
+  function autoStartReady() {
+    return autoListenAllowed() &&
+      !document.hidden &&
+      localStorage.getItem("enclaveFutureMode") === "true" &&
+      hub.classList.contains("is-active") &&
+      hub.classList.contains("is-voice-ready") &&
+      !hub.classList.contains("is-opening");
+  }
+  function scheduleAutoStart() {
+    if (autoStartTimer || state.enabled) return;
+    autoStartTimer = setTimeout(() => {
+      autoStartTimer = null;
+      if (autoStartReady() && !state.enabled) startVoice({ automatic: true });
+    }, 400);
+  }
+
+  // Cronometro dell'ultimo turno vocale: ogni fase viene misurata e riportata nei log.
+  const turn = { t0: 0, stt: 0, ai: 0, tts: 0 };
+  function reportTurn(stage) {
+    if (!turn.t0) return;
+    const total = Math.round(performance.now() - turn.t0);
+    const line = `trascrizione ${turn.stt} ms · EnclaveAI ${turn.ai} ms · sintesi vocale ${turn.tts} ms · totale dalla fine della frase ${total} ms`;
+    console.info("[Enclave Voice] latenza:", line);
+    diagnostic("Latenza risposta", line);
+    turn.t0 = 0;
+  }
+
   function normalize(value) {
     return String(value || "").toLocaleLowerCase("it-IT").normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, " ")
@@ -284,35 +315,66 @@
       fallback(new Error("Timeout del servizio vocale."));
     }, 9000);
 
-    try {
-      const audioBytes = await speakFromVoice(message);
-      if (token !== state.speechToken || fallbackStarted) return;
+    // Risposte lunghe: la prima frase viene sintetizzata a parte e parte subito;
+    // il resto viene richiesto in parallelo e riprodotto di seguito.
+    const chunks = splitSpeechChunks(message);
+    const ttsStart = performance.now();
+    const decoded = chunks.map(async chunk => {
+      const audioBytes = await speakFromVoice(chunk);
       if (!(audioBytes instanceof ArrayBuffer) || audioBytes.byteLength < 128) {
         throw new Error("Il servizio vocale ha restituito un audio non valido.");
       }
+      const buffer = await context.decodeAudioData(audioBytes.slice(0));
+      if (!buffer || !buffer.duration) throw new Error("Audio TTS vuoto.");
+      return buffer;
+    });
+    decoded.forEach(promise => promise.catch(() => {}));
 
-      if (context.state === "suspended") await context.resume();
-      if (token !== state.speechToken || fallbackStarted) return;
-      if (context.state !== "running") throw new Error("Il motore audio è sospeso.");
+    let started = false;
+    try {
+      for (let i = 0; i < decoded.length; i++) {
+        const audioBuffer = await decoded[i];
+        if (token !== state.speechToken || fallbackStarted) return;
+        if (i === 0) turn.tts = Math.round(performance.now() - ttsStart);
 
-      const audioBuffer = await context.decodeAudioData(audioBytes.slice(0));
-      if (token !== state.speechToken || fallbackStarted) return;
-      if (!audioBuffer || !audioBuffer.duration) throw new Error("Audio TTS vuoto.");
+        if (context.state === "suspended") await context.resume();
+        if (token !== state.speechToken || fallbackStarted) return;
+        if (context.state !== "running") throw new Error("Il motore audio è sospeso.");
 
-      if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
-      state.speechStartTimer = null;
-      const source = context.createBufferSource();
-      source.buffer = audioBuffer;
-      source.connect(context.destination);
-      state.audioSource = source;
-      source.onended = () => finishSpeech(token, options);
-      source.start(0);
-      state.speechPrimed = true;
-      diagnostic("Voce avviata", "Riproduzione tramite Enclave Voice.");
-      emit("speaking", { active: true });
+        if (!started) {
+          started = true;
+          if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
+          state.speechStartTimer = null;
+          state.speechPrimed = true;
+          diagnostic("Voce avviata", "Riproduzione tramite Enclave Voice.");
+          emit("speaking", { active: true });
+          reportTurn("speech-start");
+        }
+        await new Promise(resolve => {
+          const source = context.createBufferSource();
+          source.buffer = audioBuffer;
+          source.connect(context.destination);
+          state.audioSource = source;
+          source.onended = resolve;
+          source.start(0);
+        });
+        if (token !== state.speechToken) return;
+      }
+      finishSpeech(token, options);
     } catch (error) {
+      // Se la voce era già partita non si ripete tutto con la voce del browser.
+      if (started) { finishSpeech(token, options, error); return; }
       fallback(error);
     }
+  }
+
+  function splitSpeechChunks(message) {
+    if (message.length < 220) return [message];
+    const first = message.slice(0, 280).match(/^[\s\S]{60,280}?[.!?…](?=\s|$)/);
+    if (!first) return [message];
+    const head = first[0].trim();
+    const rest = message.slice(first[0].length).trim();
+    return rest ? [head, rest] : [head];
   }
 
   function speak(text, options = {}) {
@@ -625,7 +687,7 @@
             state.pendingWakeLead = false;
             state.pendingWakeAt = 0;
             speak("Ti ascolto.");
-          }, 2200);
+          }, 1200);
           return;
         }
 
@@ -660,7 +722,9 @@
     diagnostic("Invio domanda a EnclaveAI", message.slice(0, 180));
     try {
       if (!window.EnclaveAI?.askFromVoice) throw new Error("Motore EnclaveAI non disponibile.");
+      const aiStart = performance.now();
       const answer = await window.EnclaveAI.askFromVoice(message);
+      turn.ai = Math.round(performance.now() - aiStart);
       if (!state.enabled) return false;
       if (!answer) throw new Error("EnclaveAI non ha restituito una risposta.");
       state.lastAIAnswer = answer;
@@ -700,9 +764,11 @@
     state.listening = false;
     setOrbState();
     emit("thinking", { active: true, stage: "transcription" });
+    turn.t0 = performance.now(); turn.stt = 0; turn.ai = 0; turn.tts = 0;
     diagnostic("Invio audio a Whisper", `${blob.size} byte · ${Math.round(duration)} ms · ${mimeType || "MIME sconosciuto"}`);
     try {
       const transcript = await transcribe(blob, mimeType);
+      turn.stt = Math.round(performance.now() - turn.t0);
       if (!state.enabled) return;
       state.busy = false;
       diagnostic("Trascrizione completata", transcript ? transcript.slice(0, 220) : "Whisper ha restituito testo vuoto.");
@@ -731,7 +797,11 @@
     if (state.pendingWakeTimer) clearPendingWake();
     try {
       const mimeType = chooseMimeType();
-      const recorder = mimeType ? new MediaRecorder(state.stream, { mimeType }) : new MediaRecorder(state.stream);
+      // 24 kbps bastano per il parlato e riducono il caricamento verso la trascrizione.
+      const recorderOptions = mimeType ? { mimeType, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+      let recorder;
+      try { recorder = new MediaRecorder(state.stream, recorderOptions); }
+      catch (_) { recorder = mimeType ? new MediaRecorder(state.stream, { mimeType }) : new MediaRecorder(state.stream); }
       state.mimeType = recorder.mimeType || mimeType || "audio/webm";
       state.recorder = recorder;
       state.chunks = [];
@@ -862,25 +932,32 @@
     setOrbState();
     try {
       const streamPromise = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
-      // Create/resume AudioContext inside the original orb gesture (important on iOS Safari).
-      state.audioContext = new AudioContextClass();
-      const resumePromise = state.audioContext.state === "suspended"
-        ? state.audioContext.resume().catch(error => {
-            // iOS può richiedere un gesto utente anche se getUserMedia è già autorizzato.
-            diagnostic("Audio in attesa di attivazione", error?.message || "Tocca una volta la schermata FUTURE per sbloccare l'audio.");
-            return false;
-          })
-        : Promise.resolve(true);
+      // Attivazione manuale: l'AudioContext nasce dentro il gesto (necessario su iOS Safari).
+      // Attivazione automatica (nessun gesto): nasce dopo il permesso, così parte già attivo.
+      if (!options.automatic) state.audioContext = new AudioContextClass();
       state.stream = await streamPromise;
-      await resumePromise;
       if (!state.enabled) { releaseMicrophone(); return false; }
-      state.source = state.audioContext.createMediaStreamSource(state.stream);
-      state.analyser = state.audioContext.createAnalyser();
+      if (!state.audioContext || state.audioContext.state === "closed") state.audioContext = new AudioContextClass();
+      const context = state.audioContext;
+      state.source = context.createMediaStreamSource(state.stream);
+      state.analyser = context.createAnalyser();
       state.analyser.fftSize = 2048;
       state.analyser.smoothingTimeConstant = 0.15;
       state.source.connect(state.analyser);
-      diagnostic("Microfono attivo", `AudioContext: ${state.audioContext.state} · MediaRecorder: disponibile`);
-      if (state.audioContext.state === "running") startCaptureLoop();
+
+      // L'ascolto inizia appena il contesto audio è attivo, comunque ciò accada
+      // (subito, dopo resume() o al primo tocco): nessun attendere bloccante.
+      const beginWhenRunning = () => {
+        if (state.enabled && state.audioContext === context && context.state === "running" && !state.busy && !state.speaking) startCaptureLoop();
+      };
+      context.onstatechange = beginWhenRunning;
+      if (context.state === "suspended") {
+        context.resume().then(beginWhenRunning).catch(error => {
+          diagnostic("Audio in attesa di attivazione", error?.message || "Tocca una volta la schermata FUTURE per sbloccare l'audio.");
+        });
+      }
+      diagnostic("Microfono attivo", `AudioContext: ${context.state} · MediaRecorder: disponibile`);
+      if (context.state === "running") startCaptureLoop();
       else diagnostic("Microfono pronto", "Tocca una volta la schermata FUTURE per attivare l'ascolto su questo browser.");
       emit("started", { capabilities: { mediaRecorder: true, transcription: true, speechSynthesis: true, mimeType: chooseMimeType() || "browser-default" } });
       return true;
@@ -892,7 +969,10 @@
       releaseMicrophone();
       setOrbState();
       emit("error", { error: state.lastError, stage: "microphone-permission" });
-      speak(error?.name === "NotAllowedError" ? "Il browser richiede il permesso del microfono. Tocca l’orb e consenti l’accesso quando richiesto." : "Non riesco ad avviare il microfono. Controlla che sia disponibile e riprova.");
+      // All'ingresso automatico in Future Mode non si parla: l'orb resta attivabile a mano.
+      if (!options.automatic) {
+        speak(error?.name === "NotAllowedError" ? "Il browser richiede il permesso del microfono. Tocca l’orb e consenti l’accesso quando richiesto." : "Non riesco ad avviare il microfono. Controlla che sia disponibile e riprova.");
+      }
       return false;
     }
   }
@@ -947,6 +1027,7 @@
       // Se il browser ha bloccato l'avvio automatico, il primo tocco su FUTURE
       // avvia Voice con un gesto utente. Il tap sull'orb resta il suo toggle.
       if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" &&
+          hub.classList.contains("is-voice-ready") &&
           !(orbButton && (event.target === orbButton || orbButton.contains(event.target)))) {
         startVoice();
       }
@@ -968,44 +1049,33 @@
       stopVoice("page-hidden");
       return;
     }
-    if (!document.hidden && autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" && !state.enabled) {
-      startVoice({ automatic: true });
-    }
+    if (!document.hidden && !state.enabled) scheduleAutoStart();
   });
 
   document.addEventListener("enclave:future-mode-change", event => {
     if (event.detail?.enabled) {
       // L'attivazione FUTURE avvia automaticamente la sessione microfono.
-      const homeScreen = document.getElementById("homeScreen");
-      if (autoListenAllowed() && (!homeScreen || !homeScreen.classList.contains("hidden"))) startVoice({ automatic: true });
+      // Parte solo a orb completa: se non lo è ancora, ci pensa l'osservatore dell'hub.
+      scheduleAutoStart();
     } else {
       stopVoice("future-mode-disabled");
     }
   });
 
   // Se l'app viene aperta con FUTURE già selezionata, avvia Voice all'ingresso.
-  if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" && hub.classList.contains("is-active")) {
-    startVoice({ automatic: true });
-  }
+  scheduleAutoStart();
 
   // Copre anche il caso in cui la schermata Home diventi visibile dopo il login
   // e FUTURE completi la propria animazione qualche istante più tardi.
   const futureHubObserver = new MutationObserver(() => {
-    if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" &&
-        hub.classList.contains("is-active") && !state.enabled) {
-      startVoice({ automatic: true });
-    }
+    if (!state.enabled && hub.classList.contains("is-voice-ready")) scheduleAutoStart();
   });
   futureHubObserver.observe(hub, { attributes: true, attributeFilter: ["class"] });
 
   // Il consenso viene letto dal profilo dopo il login o confermato nella schermata
   // informativa: se Future Mode è già aperto, tenta ora l'avvio automatico.
   document.addEventListener("enclave:voice-consent-change", event => {
-    if (event.detail?.granted === true && autoListenAllowed() &&
-        localStorage.getItem("enclaveFutureMode") === "true" &&
-        hub.classList.contains("is-active") && !state.enabled && !document.hidden) {
-      startVoice({ automatic: true });
-    }
+    if (event.detail?.granted === true) scheduleAutoStart();
   });
 
   window.EnclaveVoice = Object.freeze({
