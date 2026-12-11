@@ -7028,9 +7028,14 @@ document.addEventListener(
 // RICERCA UTENTI
 // =========================
 
+// Ogni lettera avvia una ricerca asincrona: solo l'ULTIMA può scrivere il risultato,
+// altrimenti i messaggi «Nessun utente trovato» si accumulano uno sopra l'altro.
+let userSearchRequestId = 0;
+
 chatSearch.addEventListener(
     "input",
     async () => {
+        const requestId = ++userSearchRequestId;
 
         console.log(
             "RICERCA ATTIVATA"
@@ -7076,6 +7081,8 @@ chatSearch.addEventListener(
             );
 
 
+            if (requestId !== userSearchRequestId) return;
+
             if (!idDocument.exists()) {
 
                 const noResult =
@@ -7115,6 +7122,8 @@ chatSearch.addEventListener(
                     )
                 );
 
+
+            if (requestId !== userSearchRequestId) return;
 
             if (!userDocument.exists()) {
                 return;
@@ -9652,6 +9661,10 @@ window.EnclaveAI = Object.freeze({
         const idToken = await user.getIdToken();
         const form = new FormData();
         form.append("audio", audioBlob, filename);
+        // Indicazioni per Whisper: lingua e lessico dell'app (il Worker Voice deve
+        // inoltrarle a Groq; se le ignora, non cambia nulla).
+        form.append("language", "it");
+        form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, Ehi Enclave, apri chat, apri impostazioni, apri ricerca utenti, apri EnclaveAI, cosa puoi fare, Future Mode, Enclave ID.");
         const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
             method: "POST",
             headers: { "Authorization": `Bearer ${idToken}` },

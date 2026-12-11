@@ -127,6 +127,10 @@
     }
   }
 
+  // Come viene PRONUNCIATO «Enclave» dalla sintesi vocale. Se la voce lo legge male,
+  // prova "Enclave" (semplice), "Enclàve" o "En-clave".
+  const SPOKEN_ENCLAVE = "Enclàve";
+
   function cleanForSpeech(value) {
     return String(value || "")
       .replace(/```[\s\S]*?```/g, " ")
@@ -142,8 +146,8 @@
       .replace(/~~(.*?)~~/g, "$1")
       .replace(/[\*_#~]/g, "")
       .replace(/\s+/g, " ").trim()
-      .replace(/\b(?:Enclave|Enclàve)\s?AI\b/g, "Enclàve A I")
-      .replace(/\bEnclave\b/gi, "Enclàve")
+      .replace(/\b(?:Enclave|Enclàve)\s?AI\b/g, SPOKEN_ENCLAVE + " A I")
+      .replace(/\bEnclave\b/gi, SPOKEN_ENCLAVE)
       .replace(/\bID\b/g, "i di")
       .replace(/\s*\+\s*/g, " più ")
       .replace(/\s+/g, " ").trim();
@@ -332,7 +336,9 @@
     // il resto viene richiesto in parallelo e riprodotto di seguito.
     const chunks = splitSpeechChunks(message);
     const ttsStart = performance.now();
-    const decoded = chunks.map(async chunk => {
+    // Una richiesta alla volta (la seconda parte solo quando la prima è tornata):
+    // niente richieste parallele al Worker, che potrebbero essere rifiutate.
+    const synthesize = async chunk => {
       const audioBytes = await speakFromVoice(chunk);
       if (!(audioBytes instanceof ArrayBuffer) || audioBytes.byteLength < 128) {
         throw new Error("Il servizio vocale ha restituito un audio non valido.");
@@ -340,6 +346,12 @@
       const buffer = await context.decodeAudioData(audioBytes.slice(0));
       if (!buffer || !buffer.duration) throw new Error("Audio TTS vuoto.");
       return buffer;
+    };
+    let previousChunk = Promise.resolve();
+    const decoded = chunks.map((chunk, index) => {
+      const promise = index === 0 ? synthesize(chunk) : previousChunk.then(() => synthesize(chunk), () => synthesize(chunk));
+      previousChunk = promise.catch(() => {});
+      return promise;
     });
     decoded.forEach(promise => promise.catch(() => {}));
 
@@ -582,7 +594,9 @@
     const value = normalize(raw)
       .replace(/\b(per favore|per piacere|grazie)\b/g, " ")
       .replace(/\s+/g, " ").trim();
-    const wantsNavigation = hasNavigationIntent(value);
+    // Anche la sola destinazione («chat», «impostazioni», «ricerca utenti», «enclave ai»).
+    const wantsNavigation = hasNavigationIntent(value) ||
+      /^(?:le |la |il |l |lo )?(?:mie )?(?:chat|conversazioni|impostazioni|ricerca(?: utenti)?|enclave ?ai)$/.test(value);
 
     // Modalità classica / uscita da FUTURE: gestisce anche «apri modalità normale».
     const asksForClassicMode = /\b(?:modalita\s+(?:normale|classica|tradizionale)|mode\s+(?:normale|classica)|classic\s+mode|normal\s+mode)\b/.test(value) &&

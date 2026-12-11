@@ -1498,3 +1498,35 @@ body.enclave-future-mode #activeChat .chat-input-area #messageInput::placeholder
 @media (prefers-reduced-motion: reduce) {
   .enclave-ai-voice-button.is-listening { animation: none; }
 }
+
+/* Ricerca utenti: striscia «Nessun utente trovato» e risultati in tema scuro. */
+html[data-enclave-mode="future"] .search-no-result,
+body.enclave-future-mode .search-no-result,
+html[data-enclave-mode="future"] .search-result,
+body.enclave-future-mode .search-result {
+  background: rgba(10, 22, 36, .92) !important;
+  border: 1px solid rgba(84, 205, 233, .22);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .35) !important;
+  color: #e7f2fc !important;
+}
+
+html[data-enclave-mode="future"] .search-no-result,
+body.enclave-future-mode .search-no-result {
+  color: #9db5c9 !important;
+}
+
+html[data-enclave-mode="future"] .search-result:hover,
+body.enclave-future-mode .search-result:hover {
+  background: rgba(57, 217, 245, .1) !important;
+  border-color: rgba(84, 205, 233, .36);
+}
+
+html[data-enclave-mode="future"] .search-result-nickname,
+body.enclave-future-mode .search-result-nickname {
+  color: #e7f2fc !important;
+}
+
+html[data-enclave-mode="future"] .search-result-id,
+body.enclave-future-mode .search-result-id {
+  color: #8fb3c9 !important;
+}
