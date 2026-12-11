@@ -141,7 +141,20 @@
       .replace(/(?<!_)_(?!_)([^_]+)_(?!_)/g, "$1")
       .replace(/~~(.*?)~~/g, "$1")
       .replace(/[\*_#~]/g, "")
+      .replace(/\s+/g, " ").trim()
+      .replace(/\b(?:Enclave|Enclàve)\s?AI\b/g, "Enclàve A I")
+      .replace(/\bEnclave\b/gi, "Enclàve")
+      .replace(/\bID\b/g, "i di")
+      .replace(/\s*\+\s*/g, " più ")
       .replace(/\s+/g, " ").trim();
+  }
+
+  // Whisper a volte scrive «Enclave» come lo sentirebbe un inglese («encleiv», «in clave»…):
+  // si riporta al nome corretto prima di riconoscere comandi e di inviare la domanda all'IA.
+  function repairTranscript(value) {
+    return String(value || "")
+      .replace(/\b(?:in|en|un)\s+clave\b/gi, "Enclave")
+      .replace(/\b(?:encleiv|enclaiv|enclaive|encleve|enclaiw|enklave|inclave|incleiv|anclave|encleib)\b/gi, "Enclave");
   }
 
   function stopCaptureLoop() {
@@ -443,7 +456,7 @@
     const greetings = new Set(["ehi", "ei", "hey", "hei", "e"]);
     const nameIndex = greetings.has(words[0]) ? 1 : 0;
     const candidate = words[nameIndex] || "";
-    const aliases = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves"]);
+    const aliases = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave"]);
     const matched = aliases.has(candidate);
     return { matched, remainder: words.slice(nameIndex + 1).join(" ") };
   }
@@ -629,8 +642,8 @@
       document.getElementById("futureReturnButton")?.click();
       return true;
     }
-    if (/^(aiuto|cosa puoi fare|comandi vocali)$/.test(value)) {
-      speak("Puoi parlarmi direttamente, chiedermi informazioni oppure chiedermi di aprire chat, impostazioni, ricerca utenti o EnclaveAI. Puoi anche chiedermi di tornare alla modalità normale.");
+    if (/^(?:aiuto|comandi vocali|(?:che )?cosa (?:puoi|sai|riesci a) fare(?: per me)?|cosa fai|a cosa servi|come (?:ti )?(?:posso )?usar(?:ti|e)|come funzioni)(?: enclave)?$/.test(value)) {
+      speak("Posso rispondere alle tue domande e spiegarti come usare Enclave, per esempio come creare un gruppo con il pulsante più o come cercare un utente. Posso anche aprire per te le chat, le impostazioni, la ricerca utenti ed EnclaveAI, e riportarti alla modalità normale. Dimmi pure.");
       return true;
     }
     if (/^(ripeti|ripeti risposta|leggi ultima risposta)$/.test(value) && state.lastAIAnswer) {
@@ -648,7 +661,7 @@
   }
 
   async function processTranscript(raw) {
-    const transcript = String(raw || "").trim();
+    const transcript = repairTranscript(String(raw || "").trim());
     if (!transcript || !state.enabled || state.busy) return;
     const normalized = normalize(transcript);
     if (!normalized) return;
