@@ -141,7 +141,7 @@
   function recordBargePhrase() {
     try {
       const mimeType = chooseMimeType();
-      const options = mimeType ? { mimeType, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+      const options = mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
       const recorder = new MediaRecorder(state.stream, options);
       const chunks = [];
       bargeRecorder = recorder;
@@ -553,8 +553,11 @@
     const nameIndex = greetings.has(words[0]) ? 1 : 0;
     const candidate = words[nameIndex] || "";
     const aliases = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave"]);
-    const matched = aliases.has(candidate);
-    return { matched, remainder: words.slice(nameIndex + 1).join(" ") };
+    const remainder = words.slice(nameIndex + 1).join(" ");
+    // «Enclave AI» da solo è il nome del pannello, non «Ehi Enclave» + «ai».
+    const isProductName = /^(?:ai|ia|a i|ei ai)$/.test(remainder);
+    const matched = aliases.has(candidate) && !isProductName;
+    return { matched, remainder };
   }
 
   function armWakePrompt() {
@@ -697,17 +700,78 @@
     return performExit();
   }
 
+  // ---- Riconoscimento tollerante dei comandi ----------------------------------------
+  // Whisper non trascrive mai due volte allo stesso modo («impostazione», «apro», «enclave a i»…):
+  // le parole chiave vengono ricondotte a una forma canonica prima di applicare le regole.
+  function editDistance(a, b) {
+    const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      let prev = row[0];
+      row[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const keep = row[j];
+        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = keep;
+      }
+    }
+    return row[b.length];
+  }
+
+  const COMMAND_LEXICON = [
+    ["apri", ["apri", "apre", "apro", "aprire", "aprimi", "aprirmi", "aprici", "aprirci", "apriamo", "aprite"], 1],
+    ["chiudi", ["chiudi", "chiudo", "chiudere", "chiudimi", "chiudile", "chiudila", "chiudilo", "chiudici", "chiuderle", "chiuderla", "chiuderlo", "chiudiamo"], 1],
+    ["torna", ["torna", "ritorna", "tornare", "ritornare", "tornaci", "torniamo", "riporta", "riportami", "portami"], 1],
+    ["impostazioni", ["impostazioni", "impostazione", "settings", "setting", "settaggi", "opzioni", "configurazione", "configurazioni"], 2],
+    ["ricerca", ["ricerca", "ricerche"], 1],
+    ["utenti", ["utenti", "utente"], 1],
+    ["conversazioni", ["conversazioni", "conversazione"], 2],
+    ["chat", ["chat", "chats", "ciat", "chad", "ciad", "chatt", "sciat"], 0]
+  ];
+
+  function canonicalizeCommand(value) {
+    const text = String(value || "")
+      .replace(/\benclave\s*(?:a\s*i|ei\s*ai|ia|ai)\b/g, "enclaveai")
+      .replace(/\b(?:il |lo |la |l )?(?:pannello|scheda|pagina|finestra|sezione)\b/g, " ")
+      .replace(/\b(?:mod|modo|modalita)\b/g, "modalita")
+      .replace(/\b(?:orb|orbe|orbi|orbs|orbita)\b/g, "orb");
+    return text.split(" ").filter(Boolean).map(word => {
+      for (const [canonical, forms, tolerance] of COMMAND_LEXICON) {
+        for (const form of forms) {
+          if (word === form) return canonical;
+          if (tolerance && word.length >= 5 && Math.abs(word.length - form.length) <= tolerance && editDistance(word, form) <= tolerance) return canonical;
+        }
+      }
+      return word;
+    }).join(" ").replace(/\s+/g, " ").trim();
+  }
+
+  function anyViewOpen() {
+    const activeChatElement = document.getElementById("activeChat");
+    return isElementOpen(document.getElementById("enclaveAIOverlay")) ||
+      isElementOpen(document.getElementById("enclaveSettingsOverlay")) ||
+      !!(activeChatElement && !activeChatElement.classList.contains("hidden"));
+  }
+
+  // Frase breve che inizia come un comando ma non è stata capita: meglio chiedere di
+  // ripetere che girarla all'IA (che risponderebbe a caso).
+  function looksLikeFailedCommand(value) {
+    const words = canonicalizeCommand(normalize(value)).split(" ").filter(Boolean);
+    return words.length > 0 && words.length <= 4 && /^(?:apri|chiudi|torna|vai|mostra|passa)$/.test(words[0]);
+  }
+
   function runLocalCommand(raw) {
-    const value = normalize(raw)
+    const plainValue = normalize(raw)
       .replace(/\b(per favore|per piacere|grazie)\b/g, " ")
       .replace(/\s+/g, " ").trim();
+    const value = canonicalizeCommand(plainValue);
     // Anche la sola destinazione («chat», «impostazioni», «ricerca utenti», «enclave ai»).
     const wantsNavigation = hasNavigationIntent(value) ||
       /^(?:le |la |il |l |lo )?(?:mie )?(?:chat|conversazioni|impostazioni|ricerca(?: utenti)?|enclave ?(?:a ?i|ai))$/.test(value);
 
     // Modalità classica / uscita da FUTURE: gestisce anche «apri modalità normale».
-    const asksForClassicMode = /\b(?:modalita\s+(?:normale|classica|tradizionale)|mode\s+(?:normale|classica)|classic\s+mode|normal\s+mode)\b/.test(value) &&
-      /\b(?:apri|aprimi|aprire|vai|passa|torna|ritorna|attiva|mostra|entra)\b/.test(value);
+    const asksForClassicMode = (/\b(?:modalita\s+(?:normale|classica|tradizionale|standard|base)|mode\s+(?:normale|classica)|classic\s+mode|normal\s+mode)\b/.test(value) &&
+      /\b(?:apri|aprimi|aprire|vai|passa|torna|ritorna|attiva|mostra|entra)\b/.test(value)) ||
+      /\b(?:torna|ritorna|passa|vai|esci)\b.*\b(?:normale|classica|classic|normal)\b/.test(value);
     const asksToCloseFutureMode = /\b(?:future(?:\s+mode)?|mode\s+future)\b/.test(value) &&
       /\b(?:esci|uscire|disattiva|disattivare|chiudi|chiudere|torna|ritorna|passa)\b/.test(value);
     if ((asksForClassicMode || asksToCloseFutureMode) && localStorage.getItem("enclaveFutureMode") === "true") {
@@ -751,7 +815,7 @@
       return true;
     }
 
-    const search = value.match(/\b(cerca|trova)\s+(.+)$/);
+    const search = plainValue.match(/\b(cerca|trova)\s+(.+)$/);
     if (search) {
       if (!route("search")) {
         const searchInput = document.getElementById("chatSearch");
@@ -799,6 +863,13 @@
     emit("transcript", { transcript, normalized, source: "groq-whisper" });
 
     const stopWake = parseWakePrefix(normalized);
+    // Con una vista aperta, «chiudi», «chiudile», «esci», «indietro» la chiudono e tornano
+    // all'orb (non spengono Voice).
+    const bareCommand = canonicalizeCommand(stopWake.matched ? stopWake.remainder : normalized);
+    if (anyViewOpen() && /^(?:chiudi(?: tutto| qui| questo| questa)?|esci|torna indietro|indietro|torna)$/.test(bareCommand)) {
+      goToOrb();
+      return;
+    }
     if (STOP.test(normalized) || (stopWake.matched && STOP.test(stopWake.remainder))) { stopVoice("spoken-stop"); return; }
 
     // Tapping the orb is the explicit activation: the first utterance can be
@@ -854,6 +925,10 @@
     }
 
     if (runLocalCommand(command)) return;
+    if (looksLikeFailedCommand(command)) {
+      speak("Non ho capito il comando. Puoi dire: apri chat, apri impostazioni, apri pannello Enclave AI, apri ricerca utenti, chiudi, oppure torna all'orb.");
+      return;
+    }
     await sendToAI(command);
   }
 
@@ -942,7 +1017,7 @@
     try {
       const mimeType = chooseMimeType();
       // 24 kbps bastano per il parlato e riducono il caricamento verso la trascrizione.
-      const recorderOptions = mimeType ? { mimeType, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+      const recorderOptions = mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
       let recorder;
       try { recorder = new MediaRecorder(state.stream, recorderOptions); }
       catch (_) { recorder = mimeType ? new MediaRecorder(state.stream, { mimeType }) : new MediaRecorder(state.stream); }
