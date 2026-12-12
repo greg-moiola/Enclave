@@ -9633,11 +9633,24 @@ function addEnclaveAIImageMessage(src, altText = "Immagine generata da EnclaveAI
 }
 
 // Voice has its own Worker: it never calls the notification/call Worker.
+// Solo nella richiesta (non nella cronologia): risposte parlate brevi, quindi più rapide da
+// generare e da sintetizzare, e senza simboli che la voce leggerebbe male.
+function withVoiceAnswerHint(messages) {
+    const payload = messages.map(message => ({ ...message }));
+    for (let i = payload.length - 1; i >= 0; i--) {
+        if (payload[i].role === "user" && typeof payload[i].content === "string") {
+            payload[i].content += "\n\n[Risposta vocale: italiano parlato e naturale, al massimo 3 frasi brevi, senza elenchi, markdown, emoji o simboli. Scrivi «Enclave AI» e «più», mai «+».]";
+            break;
+        }
+    }
+    return payload;
+}
+
 async function requestEnclaveVoiceAnswer(idToken, messages) {
     const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({ action: "voice-chat", messages: messagesForEnclaveAI(messages) })
+        body: JSON.stringify({ action: "voice-chat", messages: withVoiceAnswerHint(messagesForEnclaveAI(messages)) })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Enclave Voice non disponibile (${response.status}).`);
