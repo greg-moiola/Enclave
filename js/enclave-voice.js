@@ -54,6 +54,9 @@
   const POST_SPEECH_PAUSE_MS = 180;
   const MAX_UTTERANCE_MS = 30000;
   const MIN_UTTERANCE_MS = 350;
+  // Quanto audio PRIMA del rilevamento della voce viene conservato: la soglia di volume scatta
+  // dopo l'inizio della frase, e senza pre-roll Whisper riceveva «pri chat» invece di «apri chat».
+  const PREROLL_MS = 650;
   const STOP = /^(?:stop|ferma|basta|termina|chiudi)(?:\s+(?:enclave voice|la voce|ascolto|conversazione))?$/i;
 
   // L'avvio AUTOMATICO dell'ascolto richiede il consenso esplicito salvato nel profilo
@@ -138,7 +141,27 @@
     }, 70);
   }
 
+  function recordBargePhrasePcm() {
+    const pcm = state.pcm;
+    if (!pcm || pcm.barge) return;
+    pcm.barge = pcm.ring.slice();
+    bargeRecorder = { state: "recording", stop() {} };
+    setTimeout(async () => {
+      const chunks = pcm.barge;
+      pcm.barge = null;
+      bargeRecorder = null;
+      if (!chunks || !state.enabled || !state.speaking) return;
+      try {
+        const { blob } = encodeWav(chunks, pcm.rate, 0);
+        const text = repairTranscript(await transcribe(blob, "audio/wav"));
+        const words = normalize(text).split(" ").filter(Boolean);
+        if (state.speaking && words.length <= 5 && STOP_SPEECH.test(normalize(text))) interruptSpeech();
+      } catch (_) { /* la risposta continua */ }
+    }, 1400);
+  }
+
   function recordBargePhrase() {
+    if (state.pcm) { recordBargePhrasePcm(); return; }
     try {
       const mimeType = chooseMimeType();
       const options = mimeType ? { mimeType, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
@@ -253,6 +276,7 @@
 
   function releaseMicrophone() {
     stopCaptureLoop();
+    teardownPcmTap();
     if (state.recorder && state.recorder.state !== "inactive") {
       try { state.recorder.stop(); } catch (_) {}
     }
@@ -1011,9 +1035,115 @@
     return candidates.find(type => MediaRecorder.isTypeSupported?.(type)) || "";
   }
 
+  // ---- Acquisizione PCM con pre-roll ---------------------------------------------------
+  function setupPcmTap(context) {
+    teardownPcmTap();
+    if (!context.createScriptProcessor || !state.source) return;
+    try {
+      const node = context.createScriptProcessor(2048, 1, 1);
+      const mute = context.createGain();
+      mute.gain.value = 0;
+      const pcm = { node, mute, rate: context.sampleRate, ring: [], ringSamples: 0, active: null, barge: null };
+      node.onaudioprocess = event => {
+        const copy = new Float32Array(event.inputBuffer.getChannelData(0));
+        if (pcm.active) pcm.active.push(copy);
+        if (pcm.barge) pcm.barge.push(copy);
+        pcm.ring.push(copy);
+        pcm.ringSamples += copy.length;
+        const maxSamples = pcm.rate * PREROLL_MS / 1000;
+        while (pcm.ring.length > 1 && pcm.ringSamples - pcm.ring[0].length >= maxSamples) pcm.ringSamples -= pcm.ring.shift().length;
+      };
+      state.source.connect(node);
+      node.connect(mute);
+      mute.connect(context.destination);
+      state.pcm = pcm;
+    } catch (error) {
+      state.pcm = null;
+      diagnostic("Acquisizione PCM non disponibile", error?.message || "Uso il registratore del browser.");
+    }
+  }
+
+  function teardownPcmTap() {
+    const pcm = state.pcm;
+    state.pcm = null;
+    if (!pcm) return;
+    try { pcm.node.onaudioprocess = null; pcm.node.disconnect(); pcm.mute.disconnect(); } catch (_) {}
+  }
+
+  // PCM → WAV mono 16 kHz 16 bit, normalizzato: formato più affidabile per Whisper.
+  function encodeWav(chunks, inputRate, trimTailMs) {
+    let total = 0;
+    for (const chunk of chunks) total += chunk.length;
+    total = Math.max(0, total - Math.round(inputRate * trimTailMs / 1000));
+    const merged = new Float32Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      if (offset >= total) break;
+      const n = Math.min(chunk.length, total - offset);
+      merged.set(chunk.subarray(0, n), offset);
+      offset += n;
+    }
+    const targetRate = 16000, ratio = inputRate / targetRate, outLength = Math.floor(total / ratio);
+    const mono = new Float32Array(outLength);
+    let peak = 0;
+    for (let i = 0; i < outLength; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(total, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += merged[j];
+      const value = sum / (end - start);
+      mono[i] = value;
+      if (Math.abs(value) > peak) peak = Math.abs(value);
+    }
+    const gain = peak > 0.05 ? Math.min(4, 0.9 / peak) : 1;
+    const buffer = new ArrayBuffer(44 + outLength * 2);
+    const view = new DataView(buffer);
+    const writeText = (at, text) => { for (let i = 0; i < text.length; i++) view.setUint8(at + i, text.charCodeAt(i)); };
+    writeText(0, "RIFF"); view.setUint32(4, 36 + outLength * 2, true); writeText(8, "WAVE");
+    writeText(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, targetRate, true); view.setUint32(28, targetRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    writeText(36, "data"); view.setUint32(40, outLength * 2, true);
+    for (let i = 0; i < outLength; i++) {
+      const v = Math.max(-1, Math.min(1, mono[i] * gain));
+      view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+    }
+    return { blob: new Blob([buffer], { type: "audio/wav" }), durationMs: outLength / targetRate * 1000 };
+  }
+
+  function beginPcmRecording(now) {
+    const pcm = state.pcm;
+    pcm.active = pcm.ring.slice();
+    const recorder = { state: "recording", pcm: true, stop() { finishPcmRecording(recorder); } };
+    state.recorder = recorder;
+    state.mimeType = "audio/wav";
+    state.chunks = [];
+    state.recordingStartedAt = now;
+    state.speechStartedAt = now;
+    state.silenceStartedAt = 0;
+    if (state.inConversation) refreshConversationIdleTimer();
+    diagnostic("Registrazione in corso", "PCM con pre-roll: l'attacco della frase non viene perso.");
+    setOrbState();
+  }
+
+  function finishPcmRecording(recorder) {
+    if (recorder.state === "inactive") return;
+    recorder.state = "inactive";
+    const pcm = state.pcm;
+    const chunks = pcm && pcm.active ? pcm.active : [];
+    if (pcm) pcm.active = null;
+    // Il silenzio finale serve solo a capire che hai finito: se ne conservano 300 ms.
+    const silenceMs = state.silenceStartedAt ? performance.now() - state.silenceStartedAt : 0;
+    const { blob, durationMs } = encodeWav(chunks, pcm ? pcm.rate : 48000, Math.max(0, silenceMs - 300));
+    state.recorder = null;
+    state.chunks = [];
+    diagnostic("Registrazione conclusa", `${blob.size} byte · ${Math.round(durationMs)} ms · WAV 16 kHz`);
+    if (state.enabled) handleRecordedAudio(blob, "audio/wav", durationMs);
+  }
+
   function beginRecording(now) {
     if (!state.stream || state.recorder || state.busy || state.speaking) return;
     if (state.pendingWakeTimer) clearPendingWake();
+    if (state.pcm) { beginPcmRecording(now); return; }
     try {
       const mimeType = chooseMimeType();
       // 24 kbps bastano per il parlato e riducono il caricamento verso la trascrizione.
@@ -1121,6 +1251,7 @@
     }
     state.listening = true;
     state.speechStartedAt = 0;
+    if (state.pcm) { state.pcm.ring = []; state.pcm.ringSamples = 0; }
     setOrbState();
     diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 0,7 secondi di silenzio.");
     emit("listening", { active: true });
@@ -1163,6 +1294,7 @@
       state.analyser.fftSize = 2048;
       state.analyser.smoothingTimeConstant = 0.15;
       state.source.connect(state.analyser);
+      setupPcmTap(context);
 
       // L'ascolto inizia appena il contesto audio è attivo, comunque ciò accada
       // (subito, dopo resume() o al primo tocco): nessun attendere bloccante.
