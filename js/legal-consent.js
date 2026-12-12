@@ -31,8 +31,8 @@ import { auth, db } from "./firebase.js";
 // =========================
 // Cambiare questa stringa quando Condizioni o Informativa vengono aggiornate in modo
 // rilevante: tutti gli utenti vedranno di nuovo la schermata una volta sola.
-export const LEGAL_DOCUMENTS_VERSION = "2026-12-08";
-const LEGAL_DOCUMENTS_DATE_LABEL = "8 dicembre 2026";
+export const LEGAL_DOCUMENTS_VERSION = "2026-12-12";
+const LEGAL_DOCUMENTS_DATE_LABEL = "12 dicembre 2026";
 
 // Dati forniti dal gestore. Non aggiungere qui dati societari o contatti privacy
 // che non siano stati forniti.
@@ -134,12 +134,13 @@ const PRIVACY_HTML = `
 <h4>4. Enclave Voice: come vengono trattati audio e testo</h4>
 <p><strong>L’elaborazione della voce non avviene interamente sul tuo dispositivo.</strong></p>
 <ul>
-<li>Quando Enclave Voice è attivo, il microfono resta aperto. Il dispositivo rileva quando stai parlando e registra la frase.</li>
+<li>Se acconsenti, Enclave Voice resta attivo per tutto il tempo in cui Enclave è aperto e visibile, sia in modalità normale sia in Future Mode: il microfono resta aperto. Il dispositivo rileva quando stai parlando e registra la frase.</li>
+<li>In modalità normale Enclave resta in attesa di «Ehi Enclave»: solo dopo compare una piccola bolla in basso, che sparisce dopo 10 secondi di inattività o toccando lo schermo. In Future Mode puoi parlare anche senza pronunciare la parola di attivazione.</li>
 <li>L’audio registrato viene inviato, con il tuo account autenticato, al Worker Enclave, che lo trascrive tramite Groq Whisper.</li>
-<li>La parola «Enclave» viene riconosciuta nel testo trascritto, non sul dispositivo: mentre l’ascolto è attivo anche le frasi pronunciate senza dirla possono essere inviate per la trascrizione.</li>
+<li>La parola «Enclave» viene riconosciuta nel testo trascritto, non sul dispositivo: <strong>mentre l’ascolto è attivo ogni frase rilevata dal microfono viene inviata per la trascrizione, anche se non pronunci «Ehi Enclave»</strong>, comprese le voci di altre persone vicine a te. In modalità normale le frasi senza la parola di attivazione vengono scartate dopo la trascrizione e non ricevono risposta.</li>
 <li>Il testo trascritto viene inviato a EnclaveAI tramite il Worker Enclave per ottenere la risposta.</li>
 <li>Le risposte vocali sono generate tramite ElevenLabs: il testo della risposta viene inviato al servizio e l’audio ottenuto è riprodotto sul tuo dispositivo.</li>
-<li>L’ascolto si ferma quando lo disattivi toccando l’orb, quando dici «stop» o quando Enclave passa in background. Se il sistema operativo sospende l’app o il browser, Enclave non può continuare ad ascoltare.</li>
+<li>L’ascolto si ferma quando Enclave passa in background, durante una chiamata vocale o quando esci dall’account; in Future Mode puoi anche disattivarlo con «stop». Se il sistema operativo sospende l’app o il browser, Enclave non può continuare ad ascoltare. Il consenso si può modificare o revocare in qualsiasi momento (vedi i tuoi diritti).</li>
 <li>Il consenso salvato nel profilo non sostituisce il permesso del microfono: è il browser a chiederti l’autorizzazione, e puoi revocarla in qualsiasi momento dalle impostazioni del browser o del dispositivo.</li>
 </ul>
 
@@ -233,16 +234,16 @@ function buildOverlay(previousVersion) {
                 <h3 id="legalVoiceHeading">Enclave Voice</h3>
                 <span class="legal-tag legal-tag-optional">Facoltativo</span>
             </div>
-            <p class="legal-summary">Se acconsenti, quando apri Future Mode Enclave prova ad attivare da solo l’ascolto vocale. Se non acconsenti, Enclave Voice resta disponibile e si attiva toccando l’orb.</p>
+            <p class="legal-summary">Se acconsenti, Enclave Voice resta attivo e in ascolto per tutto il tempo in cui usi Enclave: in modalità normale compare una piccola bolla quando dici «Ehi Enclave», in Future Mode l’ascolto parte da solo. Se non acconsenti, Enclave Voice resta disponibile in Future Mode toccando l’orb.</p>
             <ul class="legal-notes">
                 <li>Non sostituisce il permesso del microfono: il browser ti chiederà comunque l’autorizzazione e può impedire l’avvio automatico.</li>
-                <li>L’ascolto funziona solo mentre Enclave è aperto: se il sistema sospende l’app o il browser, il microfono si ferma.</li>
-                <li>Mentre l’ascolto è attivo, le frasi che pronunci vengono inviate per la trascrizione (dettagli nell’Informativa privacy).</li>
+                <li>L’ascolto funziona solo mentre Enclave è aperto e visibile: se il sistema sospende l’app o il browser, il microfono si ferma. Il microfono resta aperto per tutta la permanenza in Enclave.</li>
+                <li>Mentre l’ascolto è attivo, ogni frase rilevata viene inviata per la trascrizione, anche senza dire «Ehi Enclave» (dettagli nell’Informativa privacy).</li>
             </ul>
             <label class="legal-check">
                 <input type="checkbox" id="legalVoiceCheck" autocomplete="off">
                 <span class="legal-check-box" aria-hidden="true">${ICON_CHECK}</span>
-                <span class="legal-check-text">Consento l’attivazione automatica dell’ascolto vocale quando apro Future Mode.</span>
+                <span class="legal-check-text">Consento a Enclave Voice di restare attivo e in ascolto durante tutta la mia permanenza in Enclave (modalità normale e Future Mode).</span>
             </label>
         </section>
     </div>
