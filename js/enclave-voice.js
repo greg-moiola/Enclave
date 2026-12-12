@@ -643,19 +643,33 @@
     const aiOverlay = document.getElementById("enclaveAIOverlay");
     const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
     const activeChat = document.getElementById("activeChat");
+    const searching = hub.classList.contains("is-searching");
     let delay = 0;
-    if (isElementOpen(aiOverlay)) {
+    // L'overlay EnclaveAI viene rimosso dal DOM alla chiusura: se esiste, è aperto.
+    if (aiOverlay) {
+      diagnostic("Chiusura", "Pannello EnclaveAI");
       document.getElementById("enclaveAIClose")?.click();
-      delay = 220;
+      // Se il pannello è ancora lì, riprova una volta.
+      setTimeout(() => {
+        const stillOpen = document.getElementById("enclaveAIOverlay");
+        if (stillOpen) stillOpen.querySelector(".enclave-ai-close")?.click();
+      }, 500);
+      delay = 240;
     } else if (isElementOpen(settingsOverlay)) {
+      diagnostic("Chiusura", "Impostazioni");
       settingsOverlay.querySelector(".group-info-close")?.click();
       delay = 260;
     } else if (activeChat && !activeChat.classList.contains("hidden")) {
+      diagnostic("Chiusura", "Chat");
       document.getElementById("chatBackButton")?.click();
       delay = 140;
+    } else if (searching) {
+      diagnostic("Chiusura", "Ricerca utenti");
     }
     window.setTimeout(() => {
-      if (localStorage.getItem("enclaveFutureMode") === "true" && !hub.classList.contains("is-active")) {
+      // La ricerca resta dentro l'hub (is-searching): il pulsante di ritorno la chiude.
+      if (localStorage.getItem("enclaveFutureMode") === "true" &&
+          (!hub.classList.contains("is-active") || hub.classList.contains("is-searching"))) {
         document.getElementById("futureReturnButton")?.click();
       }
     }, delay);
@@ -771,7 +785,8 @@
 
   function anyViewOpen() {
     const activeChatElement = document.getElementById("activeChat");
-    return isElementOpen(document.getElementById("enclaveAIOverlay")) ||
+    return !!document.getElementById("enclaveAIOverlay") ||
+      hub.classList.contains("is-searching") ||
       isElementOpen(document.getElementById("enclaveSettingsOverlay")) ||
       !!(activeChatElement && !activeChatElement.classList.contains("hidden"));
   }
