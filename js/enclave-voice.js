@@ -184,6 +184,95 @@
     } catch (_) { bargeRecorder = null; }
   }
 
+  // ---- Ascolto in modalità normale (standby) + bolla piccola -------------------------
+  // Con il consenso vocale, in modalità normale il microfono resta in ascolto mentre
+  // Enclave è aperto e visibile. Le frasi senza «Ehi Enclave» vengono scartate dopo la
+  // trascrizione; con la parola di attivazione compare la bolla e la conversazione
+  // prosegue come in Future Mode. La bolla sparisce dopo 10 secondi di inattività o al tocco.
+  const MINI_IDLE_MS = 10000;
+  let miniActive = false, miniTimer = null, standbyDenied = false, standbyRetryAt = 0;
+
+  function miniState() { return state.speaking ? "speaking" : (state.busy ? "thinking" : "listening"); }
+  function miniSync() {
+    document.dispatchEvent(new CustomEvent("enclave:mini-orb-state", { detail: { state: miniState() } }));
+  }
+  function miniTouch() {
+    if (!miniActive) return;
+    clearTimeout(miniTimer);
+    miniTimer = setTimeout(() => {
+      if (!miniActive) return;
+      if (state.busy || state.speaking || state.recorder) { miniTouch(); return; }
+      hideMini();
+    }, MINI_IDLE_MS);
+  }
+  function showMini() {
+    if (miniActive) { miniTouch(); return; }
+    miniActive = true;
+    document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: true } }));
+    miniSync();
+    miniTouch();
+  }
+  function hideMini() {
+    clearTimeout(miniTimer);
+    miniTimer = null;
+    if (!miniActive) return;
+    miniActive = false;
+    state.inConversation = false;
+    clearPendingWake();
+    clearConversationIdleTimer();
+    document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
+  }
+
+  function standbyWanted() {
+    if (!autoListenAllowed() || standbyDenied || document.hidden) return false;
+    if (localStorage.getItem("enclaveFutureMode") === "true") return false;
+    const home = document.getElementById("homeScreen");
+    if (!home || home.classList.contains("hidden")) return false;
+    const call = document.getElementById("voiceCallOverlay");
+    if (call && !call.classList.contains("hidden")) return false; // il microfono serve alla chiamata
+    return true;
+  }
+
+  async function startStandby() {
+    if (state.enabled || Date.now() < standbyRetryAt) return;
+    state.standby = true;
+    const ok = await startVoice({ automatic: true, standby: true });
+    if (!ok) {
+      state.standby = false;
+      if (["NotAllowedError", "SecurityError"].includes(state.lastError)) standbyDenied = true;
+      else standbyRetryAt = Date.now() + 15000;
+    }
+  }
+
+  function stopStandby() {
+    if (!state.standby) return;
+    hideMini();
+    stopVoice("standby-off");
+  }
+
+  // Un solo controllore decide se l'ascolto in modalità normale deve essere attivo:
+  // gestisce login/logout, cambio modalità, chiamate, app in background e consenso.
+  function superviseStandby() {
+    if (standbyWanted()) {
+      if (!state.enabled) startStandby();
+    } else if (state.standby && state.enabled) {
+      stopStandby();
+    }
+  }
+  setInterval(superviseStandby, 1500);
+  setTimeout(superviseStandby, 1200);
+
+  // Il tocco chiude la bolla (e interrompe la voce se sta parlando) senza bloccare l'azione
+  // del tocco; sul primo tocco sblocca anche audio e sintesi vocale (iOS/Android).
+  document.addEventListener("pointerdown", () => {
+    if (state.standby && state.audioContext?.state === "suspended") state.audioContext.resume().catch(() => {});
+    if (state.standby) { try { primeSpeechSynthesisFromGesture(); } catch (_) {} }
+    if (!miniActive) return;
+    const wasSpeaking = state.speaking;
+    hideMini();
+    if (wasSpeaking) interruptSpeech();
+  }, true);
+
   // Cronometro dell'ultimo turno vocale: ogni fase viene misurata e riportata nei log.
   const turn = { t0: 0, stt: 0, ai: 0, tts: 0 };
   function reportTurn(stage) {
@@ -203,6 +292,9 @@
 
   function emit(name, detail = {}) {
     document.dispatchEvent(new CustomEvent(`enclave:voice-${name}`, { detail }));
+    // Bolla piccola (modalità normale): ogni evento vocale è attività, quindi rimanda il timer
+    // dei 10 secondi e ne aggiorna l'aspetto.
+    if (miniActive) { miniTouch(); miniSync(); }
     // Mentre Enclave parla resta attivo il solo ascolto della parola «stop».
     if (name === "speaking") {
       if (detail.active) startBargeMonitor();
@@ -510,6 +602,8 @@
   }
 
   function speak(text, options = {}) {
+    // Bolla chiusa (tocco o inattività) mentre la risposta era in preparazione: non parlare.
+    if (state.standby && !miniActive) return false;
     const message = cleanForSpeech(text);
     if (!message) {
       diagnostic("Voce non disponibile", "Testo da pronunciare vuoto.");
@@ -629,7 +723,8 @@
     }
 
     window.setTimeout(() => {
-      if (!hub.classList.contains("is-active")) {
+      // Il pulsante di ritorno esiste solo per Future Mode: in modalità normale non va toccato.
+      if (localStorage.getItem("enclaveFutureMode") === "true" && !hub.classList.contains("is-active")) {
         document.getElementById("futureReturnButton")?.click();
       }
       window.setTimeout(() => {
@@ -901,6 +996,18 @@
     state.lastTranscript = transcript;
     emit("transcript", { transcript, normalized, source: "groq-whisper" });
 
+    // Modalità normale: senza bolla attiva serve «Ehi Enclave»; il resto viene scartato.
+    if (state.standby && !miniActive) {
+      if (!parseWakePrefix(normalized).matched) {
+        diagnostic("Ascolto in attesa", "Nessuna parola di attivazione: frase scartata.");
+        return;
+      }
+      showMini();
+      state.inConversation = true;
+      state.awaitingWakeWord = false;
+      refreshConversationIdleTimer();
+    }
+
     const stopWake = parseWakePrefix(normalized);
     // Con una vista aperta, «chiudi», «chiudile», «esci», «indietro» la chiudono e tornano
     // all'orb (non spengono Voice).
@@ -909,7 +1016,12 @@
       goToOrb();
       return;
     }
-    if (STOP.test(normalized) || (stopWake.matched && STOP.test(stopWake.remainder))) { stopVoice("spoken-stop"); return; }
+    if (STOP.test(normalized) || (stopWake.matched && STOP.test(stopWake.remainder))) {
+      // In modalità normale «stop» chiude la bolla e ferma la voce, ma l'ascolto resta attivo.
+      if (state.standby) { hideMini(); interruptSpeech(); return; }
+      stopVoice("spoken-stop");
+      return;
+    }
 
     // Tapping the orb is the explicit activation: the first utterance can be
     // a normal request. The wake phrase remains optional, not mandatory.
@@ -1015,6 +1127,7 @@
       state.lastError = `Registrazione audio non valida (dimensione: ${blob?.size || 0} byte; durata: ${Math.round(duration || 0)} ms).`;
       diagnostic("Registrazione non valida", state.lastError);
       emit("error", { error: state.lastError, stage: "recording-validation" });
+      if (state.standby && !miniActive) { scheduleCaptureResume(); return; }
       if (state.enabled) speak("Non ho ricevuto una registrazione audio valida. Riprova parlando un po' più a lungo.");
       return;
     }
@@ -1036,7 +1149,7 @@
       state.lastError = error?.message || "transcription-failed";
       diagnostic("ERRORE TRASCRIZIONE", state.lastError);
       emit("error", { error: state.lastError, stage: "transcription" });
-      if (state.enabled) speak(error?.message || "Non sono riuscito a trascrivere l'audio. Riprova.");
+      if (state.enabled && !(state.standby && !miniActive)) speak(error?.message || "Non sono riuscito a trascrivere l'audio. Riprova.");
     } finally {
       state.busy = false;
       emit("thinking", { active: false });
@@ -1240,10 +1353,12 @@
 
     if (!state.recorder) {
       state.noiseFloor = state.noiseFloor * 0.96 + Math.min(rms, 0.04) * 0.04;
-      const threshold = Math.max(0.014, state.noiseFloor * 2.8);
+      // In attesa di «Ehi Enclave» si carica solo parlato chiaro (meno rumore inviato).
+      const waiting = state.standby && !miniActive;
+      const threshold = Math.max(waiting ? 0.024 : 0.014, state.noiseFloor * (waiting ? 3.2 : 2.8));
       if (rms > threshold) {
         if (!state.speechStartedAt) state.speechStartedAt = now;
-        if (now - state.speechStartedAt >= 120) {
+        if (now - state.speechStartedAt >= (waiting ? 220 : 120)) {
           try { beginRecording(now); } catch (_) { stopVoice("recording-error"); }
         }
       } else state.speechStartedAt = 0;
@@ -1344,6 +1459,8 @@
   }
 
   function stopVoice(reason = "manual") {
+    hideMini();
+    state.standby = false;
     state.enabled = false;
     state.inConversation = false;
     state.awaitingWakeWord = false;
@@ -1422,6 +1539,8 @@
     if (event.detail?.enabled) {
       // L'attivazione FUTURE avvia automaticamente la sessione microfono.
       // Parte solo a orb completa: se non lo è ancora, ci pensa l'osservatore dell'hub.
+      // Entrando in Future Mode l'ascolto in modalità normale lascia il posto alla sessione piena.
+      if (state.standby) stopStandby();
       scheduleAutoStart();
     } else {
       stopVoice("future-mode-disabled");
