@@ -47,6 +47,12 @@
   let homeWasHidden = home.classList.contains("hidden");
   // Keep the richer particle density of the settings dissolve. The count is
   // calculated once before an animation and remains fixed until the handoff.
+  // Su telefono le particelle ai lati della sfera si sovrappongono (luce additiva) e
+  // formano una macchia luminosa: si abbassa la luminosità, più forte sul bordo.
+  // Il numero di particelle non cambia.
+  const compactOrb = window.matchMedia("(pointer: coarse)").matches;
+  const orbDim = z => compactOrb ? .8 * (.58 + .42 * Math.min(1, Math.abs(z) * 1.6)) : 1;
+
   const particleCount = () =>
     window.matchMedia("(pointer: coarse)").matches ? 1250 : 2200;
   const rand = (min,max) => min + Math.random() * (max-min);
@@ -246,7 +252,7 @@
     for(const p of projected) {
       if(p.alpha<.012) continue;
       const flicker=.82+.18*Math.sin(now*.0017+p.x*.014+p.y*.011);
-      const a=p.alpha*flicker*(speaking ? .9 + voiceEnergy*.24 : 1);
+      const a=p.alpha*flicker*(speaking ? .9 + voiceEnergy*.24 : 1)*orbDim(p.z);
       const half=SPRITE_HALF*(p.size/SPRITE_REF)*speakScale;
       ctx.globalAlpha=a>1?1:a;
       ctx.drawImage(orbSet[Math.min(FRONT_STEPS-1,Math.max(0,(p.front*FRONT_STEPS)|0))],p.x-half,p.y-half,half*2,half*2);
@@ -531,7 +537,7 @@
         const size = p.sphere.size * (.72 + .28 * local);
         const front = (p.frontIdx + .5) / FRONT_STEPS;
         const sourceAlpha = .96 * (.78 + .22 * Math.sin(now * .008 + p.phase));
-        const targetAlpha = (.22 + front * .78) * p.sphere.alpha
+        const targetAlpha = (.22 + front * .78) * p.sphere.alpha * orbDim(front * 2 - 1)
           * (.82 + .18 * Math.sin(now * .0017 + x * .014 + y * .011));
         const particleAlpha = sourceAlpha + (targetAlpha - sourceAlpha) * colorMix;
 
