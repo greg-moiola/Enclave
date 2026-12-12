@@ -83,6 +83,84 @@
     }, 400);
   }
 
+  // ---- Interruzione a voce mentre Enclave parla («Enclave stop») ------------------
+  // Durante la risposta il microfono resta in ascolto solo per la parola di stop: se
+  // rileva una voce chiaramente più forte dell'eco della risposta, registra una breve
+  // frase, la fa trascrivere e interrompe la voce solo se contiene stop/basta/ferma.
+  const STOP_SPEECH = /\b(?:stop|ferma|fermati|basta|zitto|zitta|silenzio|taci|smettila|interrompi)\b/;
+  let bargeTimer = null, bargeRecorder = null, bargeLoudSince = 0, bargeBaseline = 0, bargeAttempts = 0, bargeLastAt = 0;
+
+  function stopBargeMonitor() {
+    if (bargeTimer) clearInterval(bargeTimer);
+    bargeTimer = null;
+    bargeLoudSince = 0;
+    if (bargeRecorder && bargeRecorder.state !== "inactive") { try { bargeRecorder.stop(); } catch (_) {} }
+    bargeRecorder = null;
+  }
+
+  function interruptSpeech() {
+    if (!state.speaking) return;
+    state.speechToken += 1;
+    if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
+    state.speechStartTimer = null;
+    if (state.audioSource) { try { state.audioSource.stop(); } catch (_) {} state.audioSource = null; }
+    if (speechAvailable) { try { window.speechSynthesis.cancel(); } catch (_) {} }
+    state.speaking = false;
+    stopBargeMonitor();
+    setOrbState();
+    emit("speaking", { active: false });
+    diagnostic("Risposta interrotta", "Hai detto stop: puoi parlare di nuovo.");
+    if (state.enabled) scheduleCaptureResume();
+  }
+
+  function startBargeMonitor() {
+    stopBargeMonitor();
+    if (!state.enabled || !state.analyser || !state.stream || !window.MediaRecorder) return;
+    bargeAttempts = 0; bargeLastAt = 0; bargeBaseline = 0;
+    const startedAt = performance.now();
+    const data = new Uint8Array(state.analyser.fftSize);
+    bargeTimer = setInterval(() => {
+      if (!state.enabled) { stopBargeMonitor(); return; }
+      if (!state.speaking || !state.analyser || bargeRecorder) return;
+      state.analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / data.length);
+      const now = performance.now();
+      // Primi 0,6 s: misura quanto la voce di Enclave rientra nel microfono.
+      if (now - startedAt < 600) { bargeBaseline = Math.max(bargeBaseline, rms); return; }
+      const threshold = Math.max(0.045, bargeBaseline * 2.4);
+      if (rms <= threshold) { bargeLoudSince = 0; bargeBaseline = bargeBaseline * 0.98 + rms * 0.02; return; }
+      if (!bargeLoudSince) bargeLoudSince = now;
+      if (now - bargeLoudSince < 220 || bargeAttempts >= 4 || now - bargeLastAt < 2500) return;
+      bargeAttempts += 1; bargeLastAt = now; bargeLoudSince = 0;
+      recordBargePhrase();
+    }, 70);
+  }
+
+  function recordBargePhrase() {
+    try {
+      const mimeType = chooseMimeType();
+      const options = mimeType ? { mimeType, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+      const recorder = new MediaRecorder(state.stream, options);
+      const chunks = [];
+      bargeRecorder = recorder;
+      recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
+      recorder.onstop = async () => {
+        if (bargeRecorder === recorder) bargeRecorder = null;
+        const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || "audio/webm" });
+        if (!state.enabled || !state.speaking || blob.size < 512) return;
+        try {
+          const text = repairTranscript(await transcribe(blob, blob.type || mimeType || "audio/webm"));
+          const words = normalize(text).split(" ").filter(Boolean);
+          if (state.speaking && words.length <= 5 && STOP_SPEECH.test(normalize(text))) interruptSpeech();
+        } catch (_) { /* nessuna interruzione: la risposta continua */ }
+      };
+      recorder.start();
+      setTimeout(() => { if (recorder.state !== "inactive") { try { recorder.stop(); } catch (_) {} } }, 2200);
+    } catch (_) { bargeRecorder = null; }
+  }
+
   // Cronometro dell'ultimo turno vocale: ogni fase viene misurata e riportata nei log.
   const turn = { t0: 0, stt: 0, ai: 0, tts: 0 };
   function reportTurn(stage) {
@@ -102,6 +180,11 @@
 
   function emit(name, detail = {}) {
     document.dispatchEvent(new CustomEvent(`enclave:voice-${name}`, { detail }));
+    // Mentre Enclave parla resta attivo il solo ascolto della parola «stop».
+    if (name === "speaking") {
+      if (detail.active) startBargeMonitor();
+      else stopBargeMonitor();
+    }
   }
 
   // Diagnostic events remain available for debugging, but no status panel is shown.
@@ -129,7 +212,7 @@
 
   // Come viene PRONUNCIATO «Enclave» dalla sintesi vocale. Se la voce lo legge male,
   // prova "Enclave" (semplice), "Enclàve" o "En-clave".
-  const SPOKEN_ENCLAVE = "Enclàve";
+  const SPOKEN_ENCLAVE = "En clave";
 
   function cleanForSpeech(value) {
     return String(value || "")
@@ -448,10 +531,11 @@
         return;
       }
 
+      // La parola di attivazione è sempre facoltativa: l'ascolto continua e la
+      // prossima frase apre semplicemente un nuovo turno, con o senza «Ehi Enclave».
       state.inConversation = false;
-      state.awaitingWakeWord = true;
-      diagnostic("Conversazione terminata", "Per iniziarne una nuova, pronuncia «Ehi Enclave».");
-      speak("Conversazione terminata. Quando vuoi iniziarne una nuova, dì Ehi Enclave.");
+      state.awaitingWakeWord = false;
+      diagnostic("Conversazione in pausa", "Puoi continuare a parlare anche senza dire «Ehi Enclave».");
     }, CONVERSATION_IDLE_MS);
   }
 
@@ -528,6 +612,29 @@
     return true;
   }
 
+  function goToOrb() {
+    const aiOverlay = document.getElementById("enclaveAIOverlay");
+    const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
+    const activeChat = document.getElementById("activeChat");
+    let delay = 0;
+    if (isElementOpen(aiOverlay)) {
+      document.getElementById("enclaveAIClose")?.click();
+      delay = 220;
+    } else if (isElementOpen(settingsOverlay)) {
+      settingsOverlay.querySelector(".group-info-close")?.click();
+      delay = 260;
+    } else if (activeChat && !activeChat.classList.contains("hidden")) {
+      document.getElementById("chatBackButton")?.click();
+      delay = 140;
+    }
+    window.setTimeout(() => {
+      if (localStorage.getItem("enclaveFutureMode") === "true" && !hub.classList.contains("is-active")) {
+        document.getElementById("futureReturnButton")?.click();
+      }
+    }, delay);
+    return true;
+  }
+
   function openConversationList() {
     const aiOverlay = document.getElementById("enclaveAIOverlay");
     const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
@@ -596,7 +703,7 @@
       .replace(/\s+/g, " ").trim();
     // Anche la sola destinazione («chat», «impostazioni», «ricerca utenti», «enclave ai»).
     const wantsNavigation = hasNavigationIntent(value) ||
-      /^(?:le |la |il |l |lo )?(?:mie )?(?:chat|conversazioni|impostazioni|ricerca(?: utenti)?|enclave ?ai)$/.test(value);
+      /^(?:le |la |il |l |lo )?(?:mie )?(?:chat|conversazioni|impostazioni|ricerca(?: utenti)?|enclave ?(?:a ?i|ai))$/.test(value);
 
     // Modalità classica / uscita da FUTURE: gestisce anche «apri modalità normale».
     const asksForClassicMode = /\b(?:modalita\s+(?:normale|classica|tradizionale)|mode\s+(?:normale|classica)|classic\s+mode|normal\s+mode)\b/.test(value) &&
@@ -606,6 +713,15 @@
     if ((asksForClassicMode || asksToCloseFutureMode) && localStorage.getItem("enclaveFutureMode") === "true") {
       return exitFutureMode();
     }
+
+    // «Chiudi impostazioni», «chiudi EnclaveAI», «torna all'orb»…: chiude la vista aperta
+    // e riporta all'orb principale.
+    const closesView = /\b(?:chiudi|chiudere|chiudimi|esci|uscire)\b/.test(value) &&
+      /\b(?:impostazioni|settings|enclave ?(?:a ?i|ai)|assistente|chat|conversazione|conversazioni|ricerca|utenti|messaggi)\b/.test(value) &&
+      !/\bfuture\b/.test(value);
+    const goesToOrb = /\b(?:torna|ritorna|riporta|riportami|portami|vai)\b/.test(value) &&
+      /\b(?:orb\w*|bolla|sfera|menu principale|schermata principale|home|principale)\b/.test(value);
+    if (closesView || goesToOrb || /^(?:torna indietro|indietro)$/.test(value)) return goToOrb();
 
     // Chat/conversazioni: riconosce anche «puoi aprirmi la chat?» e «vai alle chat».
     if (wantsNavigation && /\b(chat|chats|conversazioni?|messaggi)\b/.test(value)) {
@@ -619,7 +735,7 @@
       return returnToHubThen("settings", () => document.getElementById("settingsButton")?.click());
     }
 
-    if (wantsNavigation && /enclave\s*ai|enclaveai|assistente\s*(?:ia|intelligente)?/.test(value)) {
+    if (wantsNavigation && /enclave\s*(?:a\s*i|ai|ei\s*ai|ia)\b|enclaveai|assistente\s*(?:ia|intelligente)?/.test(value)) {
       if (isElementOpen(document.getElementById("enclaveAIOverlay"))) return true;
       if (route("ai")) return true;
       return returnToHubThen("ai", () => {
@@ -682,7 +798,8 @@
     state.lastTranscript = transcript;
     emit("transcript", { transcript, normalized, source: "groq-whisper" });
 
-    if (STOP.test(normalized)) { stopVoice("spoken-stop"); return; }
+    const stopWake = parseWakePrefix(normalized);
+    if (STOP.test(normalized) || (stopWake.matched && STOP.test(stopWake.remainder))) { stopVoice("spoken-stop"); return; }
 
     // Tapping the orb is the explicit activation: the first utterance can be
     // a normal request. The wake phrase remains optional, not mandatory.
