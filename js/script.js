@@ -6745,6 +6745,14 @@ async function loadMessages(chatId) {
                         }
 
 
+                        if (message.viaAI === true) {
+                            const viaAIElement = document.createElement("span");
+                            viaAIElement.className = "message-via-ai";
+                            viaAIElement.textContent = "messaggio inviato con AI";
+                            bubble.appendChild(viaAIElement);
+                        }
+
+
                         bubble.appendChild(
                             timeElement
                         );
@@ -8294,15 +8302,17 @@ async function listVoiceContacts() {
     }
 
     const list = (await Promise.all([...contactUids].map(async uid => {
-        let name = customNames.get(uid) || "";
-        if (!name) {
-            try {
-                const profile = await getDoc(doc(db, "users", uid));
-                const original = profile.exists() ? profile.data().nickname : "";
-                if (typeof original === "string") name = original.trim();
-            } catch (_) { /* contatto non leggibile: viene ignorato */ }
-        }
-        return name ? { uid, name, custom: customNames.has(uid) } : null;
+        let original = "";
+        try {
+            const profile = await getDoc(doc(db, "users", uid));
+            const value = profile.exists() ? profile.data().nickname : "";
+            if (typeof value === "string") original = value.trim();
+        } catch (_) { /* profilo non leggibile: resta il solo soprannome */ }
+        // Nome mostrato = soprannome scelto da te, altrimenti quello originale.
+        // L'originale resta riconoscibile come alias se l'hai rinominato.
+        const name = customNames.get(uid) || original;
+        const aliases = customNames.has(uid) && original && original !== name ? [original] : [];
+        return name ? { uid, name, aliases, custom: customNames.has(uid) } : null;
     }))).filter(Boolean);
 
     voiceContactsCache = { uid: currentUser.uid, at: Date.now(), list };
@@ -8348,13 +8358,25 @@ async function sendPrivateMessageByUid(contactUid, text) {
         });
     }
 
-    const messageReference = await addDoc(collection(db, "chats", chatId, "messages"), {
+    const baseMessage = {
         text: message,
         senderId: currentUser.uid,
         createdAt: serverTimestamp(),
         edited: false,
         readBy: [currentUser.uid]
-    });
+    };
+    let messageReference;
+    try {
+        // viaAI: mostra «inviato con AI» sotto il messaggio.
+        messageReference = await addDoc(collection(db, "chats", chatId, "messages"), { ...baseMessage, viaAI: true });
+    } catch (error) {
+        // Regole Firestore che non conoscono ancora il campo: il messaggio parte comunque.
+        if (error && error.code === "permission-denied") {
+            messageReference = await addDoc(collection(db, "chats", chatId, "messages"), baseMessage);
+        } else {
+            throw error;
+        }
+    }
 
     void postToNotificationWorker({ chatId, messageId: messageReference.id }).then(outcome => {
         if (outcome && !outcome.ok) console.error("Notifica non inviata:", outcome.result);
@@ -9759,7 +9781,7 @@ function withVoiceAnswerHint(messages) {
     const payload = messages.map(message => ({ ...message }));
     for (let i = payload.length - 1; i >= 0; i--) {
         if (payload[i].role === "user" && typeof payload[i].content === "string") {
-            payload[i].content += "\n\n[Risposta vocale: italiano parlato e naturale, al massimo 3 frasi brevi, senza elenchi, markdown, emoji o simboli. Scrivi «Enclave AI» e «più», mai «+».]";
+            payload[i].content += "\n\n[Risposta vocale: italiano parlato e naturale, al massimo 3 frasi brevi, senza elenchi, markdown, emoji o simboli. Scrivi «Enclave AI» e «più», mai «+». Non puoi inviare messaggi né eseguire azioni nell'app: per scrivere a qualcuno l'utente deve dire «invia messaggio a» seguito dal nome del contatto, quindi non dire mai di aver inviato un messaggio.]";
             break;
         }
     }
