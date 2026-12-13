@@ -76,7 +76,8 @@
       localStorage.getItem("enclaveFutureMode") === "true" &&
       hub.classList.contains("is-active") &&
       hub.classList.contains("is-voice-ready") &&
-      !hub.classList.contains("is-opening");
+      !hub.classList.contains("is-opening") &&
+      !callActive();
   }
   function scheduleAutoStart() {
     if (autoStartTimer || state.enabled) return;
@@ -203,6 +204,7 @@
       if (!miniActive) return;
       if (state.busy || state.speaking || state.recorder) { miniTouch(); return; }
       if (pendingMessage && Date.now() < pendingMessage.expiresAt) { miniTouch(); return; }
+      if (pendingAction && Date.now() < pendingAction.expiresAt) { miniTouch(); return; }
       hideMini();
     }, MINI_IDLE_MS);
   }
@@ -217,6 +219,7 @@
     clearTimeout(miniTimer);
     miniTimer = null;
     pendingMessage = null;
+    pendingAction = null;
     if (!miniActive) return;
     miniActive = false;
     state.inConversation = false;
@@ -254,7 +257,20 @@
 
   // Un solo controllore decide se l'ascolto in modalità normale deve essere attivo:
   // gestisce login/logout, cambio modalità, chiamate, app in background e consenso.
+  let pausedByCall = false;
+  function callActive() {
+    const overlay = document.getElementById("voiceCallOverlay");
+    return !!overlay && !overlay.classList.contains("hidden");
+  }
+
   function superviseStandby() {
+    // Durante una chiamata il microfono serve alla chiamata: Voice si ferma e poi riprende.
+    if (callActive()) {
+      if (state.enabled && !state.standby) { pausedByCall = true; stopVoice("voice-call"); }
+      else if (state.standby && state.enabled) stopStandby();
+      return;
+    }
+    if (pausedByCall && !state.enabled) { pausedByCall = false; scheduleAutoStart(); }
     if (standbyWanted()) {
       if (!state.enabled) startStandby();
     } else if (state.standby && state.enabled) {
@@ -676,7 +692,7 @@
     const remainder = words.slice(nameIndex + 1).join(" ");
     // «Enclave AI» da solo è il nome del pannello, non «Ehi Enclave» + «ai».
     const isProductName = /^(?:ai|ia|a i|ei ai)$/.test(remainder);
-    const matched = aliases.has(candidate) && !isProductName;
+    const matched = isWakeToken(candidate, aliases) && !isProductName;
     return { matched, remainder };
   }
 
@@ -852,6 +868,31 @@
     return row[b.length];
   }
 
+  // «Enclave» riconosciuto anche se trascritto male (distanza ≤ 2 dalla parola vera).
+  function isWakeToken(token, aliases) {
+    if (aliases.has(token)) return true;
+    return token.length >= 5 && token.length <= 9 && editDistance(token, "enclave") <= 2;
+  }
+
+  // Cerca «[ehi] Enclave» in qualunque punto della frase (basta che sia all'inizio o dopo un
+  // richiamo come ehi/ok/ciao) e restituisce il testo da quel punto in avanti.
+  const WAKE_GREETINGS = new Set(["ehi", "ei", "hey", "hei", "ehy", "ok", "okay", "ciao", "oh", "e"]);
+  const WAKE_ALIASES = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave"]);
+  function locateWake(normalized) {
+    const words = normalized.split(" ").filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      if (!isWakeToken(words[i], WAKE_ALIASES)) continue;
+      const afterWake = words.slice(i + 1).join(" ");
+      if (/^(?:ai|ia|a i|ei ai)$/.test(afterWake)) return null; // «Enclave AI» = nome del pannello
+      const greeted = i > 0 && WAKE_GREETINGS.has(words[i - 1]);
+      if (i === 0 || greeted) {
+        // Frase riscritta dal richiamo in poi, sempre con «ehi» davanti (forma nota al resto del codice).
+        return { text: "ehi " + words.slice(i).join(" ") };
+      }
+    }
+    return null;
+  }
+
   const COMMAND_LEXICON = [
     ["apri", ["apri", "apre", "apro", "aprire", "aprimi", "aprirmi", "aprici", "aprirci", "apriamo", "aprite"], 1],
     ["chiudi", ["chiudi", "chiudo", "chiudere", "chiudimi", "chiudile", "chiudila", "chiudilo", "chiudici", "chiuderle", "chiuderla", "chiuderlo", "chiudiamo"], 1],
@@ -1003,11 +1044,139 @@
     return true;
   }
 
+  // ---- Azioni a voce: chiamate, colore delle bolle, nickname ------------------------------
+  let pendingAction = null;   // { type: "nickname", value, expiresAt }
+  const CALL_COMMAND = /^(?:(?:puoi|potresti|vorrei|voglio|devo)\s+)?(?:(?:chiama|chiamare|telefona|telefonare)\s+(?:a\s+|ad\s+)?|(?:fai|avvia|effettua|inizia)\s+(?:una\s+)?chiamata\s+(?:a|ad|con)\s+)(.+)$/;
+  const NICKNAME_COMMAND = /^(?:(?:puoi|potresti|vorrei|voglio)\s+)?(?:cambia|cambiare|modifica|modificare|imposta|impostare|metti)\s+(?:il\s+)?(?:mio\s+)?(?:nickname|nick name|nick|nome utente|nome)\s+(?:da\s+(.+?)\s+)?(?:a|in|con)\s+(.+)$/i;
+  const COLOR_WORDS = [
+    ["Rosso", /\b(?:ross[oiae])\b/], ["Arancione", /\b(?:aranci\w*)\b/],
+    ["Giallo oro", /\b(?:giall\w*|oro|dorat\w*)\b/], ["Verde", /\b(?:verd[ei])\b/],
+    ["Blu", /\b(?:blu|azzurr\w*)\b/], ["Tiffany", /\b(?:tiffany|turchese)\b/],
+    ["Viola", /\b(?:viol[ae]|lill?a)\b/], ["Rosa", /\b(?:ros[ae])\b/],
+    ["Marrone", /\b(?:marron\w*|castan\w*)\b/], ["Nero", /\b(?:ner[oaie])\b/]
+  ];
+
+  // Il colore nominato per ultimo (o dopo «a/in/con») è quello da applicare.
+  function pickColorName(text) {
+    const cut = text.lastIndexOf(" a ") > -1 || text.lastIndexOf(" in ") > -1 || text.lastIndexOf(" con ") > -1
+      ? Math.max(text.lastIndexOf(" a "), text.lastIndexOf(" in "), text.lastIndexOf(" con "))
+      : 0;
+    const scope = text.slice(cut);
+    let best = null;
+    for (const [name, pattern] of COLOR_WORDS) {
+      const match = scope.match(pattern);
+      if (match && (!best || match.index > best.index)) best = { name, index: match.index };
+    }
+    return best ? best.name : null;
+  }
+
+  async function startCall(spokenName) {
+    try {
+      const contacts = await window.EnclaveMessaging.listContacts();
+      const matches = matchContacts(spokenName, contacts);
+      if (!matches.length) {
+        speak(contacts.length
+          ? `Non trovo nessun contatto chiamato ${spokenName}. Ho trovato: ${contacts.slice(0, 5).map(c => c.name).join(", ")}.`
+          : "Non trovo contatti da chiamare. Apri prima una chat con la persona.");
+        return;
+      }
+      if (matches.length > 1) {
+        speak(`Ho trovato più contatti: ${matches.map(m => m.name).join(", ")}. Ripeti chiama con il nome completo.`);
+        return;
+      }
+      const target = matches[0];
+      speak(`Chiamo ${target.name}.`, {
+        onend: () => {
+          window.EnclaveAssistant.callContact(target.uid, target.name).catch(error => {
+            console.error("Chiamata vocale:", error);
+            speak(error?.message === "Hai già una chiamata in corso." ? error.message : "Non sono riuscito ad avviare la chiamata.");
+          });
+        }
+      });
+    } catch (error) {
+      console.error("Chiamata vocale:", error);
+      speak("Non riesco a leggere i tuoi contatti in questo momento.");
+    }
+  }
+
+  async function changeBubbleColor(colorName) {
+    try {
+      const name = await window.EnclaveAssistant.setBubbleColor(colorName);
+      speak(`Fatto, ora le bolle sono ${name.toLowerCase()}.`);
+    } catch (error) {
+      console.error("Colore bolle:", error);
+      speak("Non sono riuscito a cambiare il colore delle bolle.");
+    }
+  }
+
+  function askNicknameChange(newNickname, claimedOld) {
+    const assistant = window.EnclaveAssistant;
+    const current = assistant.getMyNickname();
+    const clean = newNickname.replace(/[.!?,;:]+$/, "").trim();
+    if (!clean) { speak("Dimmi il nuovo nickname."); return; }
+    if (clean.length > 40) { speak("Il nickname può avere al massimo quaranta caratteri."); return; }
+    pendingAction = { type: "nickname", value: clean, expiresAt: Date.now() + 20000 };
+    const from = current || claimedOld || "";
+    speak(`Vuoi cambiare il tuo nickname${from ? ` da ${from}` : ""} in ${clean}? Dì sì per confermare.`);
+  }
+
+  async function handlePendingAction(transcript) {
+    const pending = pendingAction;
+    if (!pending) return false;
+    if (Date.now() > pending.expiresAt) { pendingAction = null; return false; }
+    const spoken = normalize(transcript);
+    if (/^(?:si|certo|confermo|conferma|ok|va bene|esatto|procedi|fallo|si grazie|si confermo)(?: pure)?$/.test(spoken)) {
+      pendingAction = null;
+      try {
+        const nickname = await window.EnclaveAssistant.setMyNickname(pending.value);
+        speak(`Fatto, ora il tuo nickname è ${nickname}.`);
+      } catch (error) {
+        console.error("Nickname vocale:", error);
+        speak("Non sono riuscito a cambiare il nickname.");
+      }
+      return true;
+    }
+    pendingAction = null;
+    if (/^(?:no|annulla|lascia stare|lascia perdere|non voglio|stop|basta)\b/.test(spoken)) {
+      speak("Va bene, non cambio nulla.");
+      return true;
+    }
+    return false;
+  }
+
   function runLocalCommand(raw) {
     const plainValue = normalize(raw)
       .replace(/\b(per favore|per piacere|grazie)\b/g, " ")
       .replace(/\s+/g, " ").trim();
     const value = canonicalizeCommand(plainValue);
+
+    // «chiama Marco»
+    const callMatch = plainValue.match(CALL_COMMAND);
+    if (callMatch && window.EnclaveAssistant) { void startCall(callMatch[1]); return true; }
+
+    // «cambia il colore delle bolle da rosso a verde»
+    if (window.EnclaveAssistant &&
+        /\b(?:cambia|cambiare|modifica|modificare|metti|imposta|vorrei|voglio|usa)\b/.test(plainValue) &&
+        /\b(?:bolle|bolla|colore dei messaggi|colore della chat)\b/.test(plainValue)) {
+      const colorName = pickColorName(plainValue);
+      if (!colorName) {
+        speak("Quale colore vuoi? Posso usare rosso, arancione, giallo oro, verde, blu, tiffany, viola, rosa, marrone o nero.");
+      } else {
+        void changeBubbleColor(colorName);
+      }
+      return true;
+    }
+
+    // «modifica il mio nickname da X a Y» (il nome nuovo viene letto dalla trascrizione originale,
+    // per non perdere maiuscole e accenti)
+    const nicknamePlain = plainValue.match(NICKNAME_COMMAND);
+    if (nicknamePlain && window.EnclaveAssistant) {
+      // La frase originale può iniziare con «Ehi Enclave…»: il comando si cerca ovunque al suo interno.
+      const anywhere = new RegExp(NICKNAME_COMMAND.source.replace(/^\^/, ""), "i");
+      const original = String(state.lastTranscript || "").replace(/[.!?]+$/, "").trim().match(anywhere);
+      askNicknameChange(original ? original[2] : nicknamePlain[2], original ? original[1] : nicknamePlain[1]);
+      return true;
+    }
 
     // «invia messaggio a Marco» / «scrivi a Marco dicendo ciao»
     const sendMatch = plainValue.match(SEND_COMMAND);
@@ -1114,23 +1283,27 @@
     return false;
   }
 
-  async function processTranscript(raw) {
+  async function processTranscript(raw, rewritten = false) {
     const transcript = repairTranscript(String(raw || "").trim());
     if (!transcript || !state.enabled || state.busy) return;
     const normalized = normalize(transcript);
     if (!normalized) return;
-    state.lastTranscript = transcript;
+    if (!rewritten) state.lastTranscript = transcript; // la frase originale conserva maiuscole e accenti
     emit("transcript", { transcript, normalized, source: "groq-whisper" });
 
     // Bozza di messaggio in corso: la frase è il testo (o l'annullamento).
+    if (pendingAction && await handlePendingAction(transcript)) return;
     if (pendingMessage && await handlePendingMessage(transcript)) return;
 
     // Modalità normale: senza bolla attiva serve «Ehi Enclave»; il resto viene scartato.
     if (state.standby && !miniActive) {
-      if (!parseWakePrefix(normalized).matched) {
-        diagnostic("Ascolto in attesa", "Nessuna parola di attivazione: frase scartata.");
+      const located = locateWake(normalized);
+      if (!located) {
+        diagnostic("Ascolto in attesa", `Nessuna parola di attivazione in «${normalized.slice(0, 80)}»`);
         return;
       }
+      // «…ehi Enclave invia messaggio…»: si riparte dal richiamo, scartando ciò che lo precede.
+      if (located.text !== normalized) return processTranscript(located.text, true);
       showMini();
       state.inConversation = true;
       state.awaitingWakeWord = false;
@@ -1484,10 +1657,10 @@
       state.noiseFloor = state.noiseFloor * 0.96 + Math.min(rms, 0.04) * 0.04;
       // In attesa di «Ehi Enclave» si carica solo parlato chiaro (meno rumore inviato).
       const waiting = state.standby && !miniActive;
-      const threshold = Math.max(waiting ? 0.024 : 0.014, state.noiseFloor * (waiting ? 3.2 : 2.8));
+      const threshold = Math.max(waiting ? 0.018 : 0.014, state.noiseFloor * (waiting ? 2.9 : 2.8));
       if (rms > threshold) {
         if (!state.speechStartedAt) state.speechStartedAt = now;
-        if (now - state.speechStartedAt >= (waiting ? 220 : 120)) {
+        if (now - state.speechStartedAt >= (waiting ? 150 : 120)) {
           try { beginRecording(now); } catch (_) { stopVoice("recording-error"); }
         }
       } else state.speechStartedAt = 0;
