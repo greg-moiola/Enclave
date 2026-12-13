@@ -90,7 +90,7 @@ export function applyStoredLegalConsent(userData) {
 // =========================
 const TERMS_HTML = `
 <h4>1. Il servizio</h4>
-<p>Enclave è un’app di messaggistica con chat, gruppi, chiamate vocali, invio di foto e messaggi vocali, più le funzioni EnclaveAI ed Enclave Voice. Il servizio è gestito da ${LEGAL_OPERATOR_NAME}. Per assistenza scrivi a ${LEGAL_SUPPORT_EMAIL}.</p>
+<p>Enclave è un’app di messaggistica con chat, gruppi, chiamate vocali, invio di foto e messaggi vocali, più le funzioni EnclaveAI ed Enclave Voice.</p>
 
 <h4>2. Il tuo account</h4>
 <p>Per usare Enclave serve un account con email verificata. Sei responsabile della riservatezza delle tue credenziali e di ciò che viene fatto con il tuo account. Le informazioni che fornisci devono essere corrette.</p>
