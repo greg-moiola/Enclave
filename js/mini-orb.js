@@ -33,7 +33,7 @@
     document.head.appendChild(style);
   }
 
-    function buildSprites() {
+      function buildSprites() {
     const scale = dpr, px = Math.ceil(SPRITE_HALF * 2 * scale);
     sprites = [];
     for (let i = 0; i < FRONT_STEPS; i++) {
@@ -43,20 +43,21 @@
       const g = c.getContext("2d");
       g.translate(px / 2, px / 2);
       g.beginPath();
-      g.fillStyle = `rgba(${Math.round(20 + 20 * f)},${Math.round(100 + 70 * f)},240,.21)`;
+      g.fillStyle = `rgba(${Math.round(20 + 20 * f)},${Math.round(100 + 70 * f)},240,.23)`;
       g.shadowBlur = SPRITE_REF * 6 * scale;
-      g.shadowColor = "rgba(26,130,255,.55)";
+      g.shadowColor = "rgba(26,130,255,.60)";
       g.arc(0, 0, SPRITE_REF * 6 * .2 * scale, 0, Math.PI * 2);
       g.fill();
       g.beginPath();
       g.fillStyle = `rgb(${Math.round(28 + 42 * f)},${Math.round(118 + 84 * f)},255)`;
-      g.shadowBlur = (3.5 + f * 5.5) * scale;
+      g.shadowBlur = (4 + f * 6) * scale;
       g.shadowColor = "rgba(20,120,255,1)";
       g.arc(0, 0, SPRITE_REF * scale, 0, Math.PI * 2);
       g.fill();
       sprites.push(c);
     }
   }
+
 
 
   function buildParticles() {
