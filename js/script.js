@@ -8273,7 +8273,6 @@ async function listVoiceContacts() {
     }
 
     const contactUids = new Set();
-    const customNames = new Map();
 
     const chatsSnapshot = await getDocs(query(
         collection(db, "chats"),
@@ -8288,31 +8287,33 @@ async function listVoiceContacts() {
         if (other) contactUids.add(other);
     });
 
-    try {
-        const nicknamesSnapshot = await getDocs(collection(db, "users", currentUser.uid, "contactNicknames"));
-        nicknamesSnapshot.forEach(item => {
-            const nickname = item.data().nickname;
-            if (typeof nickname === "string" && nickname.trim()) {
-                customNames.set(item.id, nickname.trim());
-                contactUids.add(item.id);
-            }
-        });
-    } catch (error) {
-        console.error("Soprannomi non leggibili per la voce:", error);
-    }
-
+    // Le regole Firestore permettono di LEGGERE un soprannome per volta (get), non di elencare
+    // la raccolta contactNicknames: si legge quindi quello di ogni persona con cui hai una chat.
+    // Il nome originale sta nel profilo pubblico (users/{uid} è leggibile solo dal proprietario).
     const list = (await Promise.all([...contactUids].map(async uid => {
+        let custom = "";
+        try {
+            const nicknameDocument = await getDoc(doc(db, "users", currentUser.uid, "contactNicknames", uid));
+            const value = nicknameDocument.exists() ? nicknameDocument.data().nickname : "";
+            if (typeof value === "string") custom = value.trim();
+        } catch (error) {
+            console.error("Soprannome non leggibile per la voce:", error);
+        }
+
         let original = "";
         try {
-            const profile = await getDoc(doc(db, "users", uid));
+            const profile = await getDoc(doc(db, "publicUsers", uid));
             const value = profile.exists() ? profile.data().nickname : "";
             if (typeof value === "string") original = value.trim();
-        } catch (_) { /* profilo non leggibile: resta il solo soprannome */ }
+        } catch (error) {
+            console.error("Profilo pubblico non leggibile per la voce:", error);
+        }
+
         // Nome mostrato = soprannome scelto da te, altrimenti quello originale.
         // L'originale resta riconoscibile come alias se l'hai rinominato.
-        const name = customNames.get(uid) || original;
-        const aliases = customNames.has(uid) && original && original !== name ? [original] : [];
-        return name ? { uid, name, aliases, custom: customNames.has(uid) } : null;
+        const name = custom || original;
+        const aliases = custom && original && original !== custom ? [original] : [];
+        return name ? { uid, name, aliases, custom: !!custom } : null;
     }))).filter(Boolean);
 
     voiceContactsCache = { uid: currentUser.uid, at: Date.now(), list };
