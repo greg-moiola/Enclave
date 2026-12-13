@@ -901,20 +901,29 @@
   let pendingMessage = null;   // { stage: "text" | "choose", uid, name, options, expiresAt }
   const DRAFT_WAIT_MS = 25000;
   const CANCEL_DRAFT = /^(?:annulla|annulla tutto|lascia stare|lascia perdere|no|niente|non importa|non inviare|cancella|stop|basta|ferma)(?: il messaggio| l invio)?$/;
-  const SEND_COMMAND = /^(?:(?:puoi|potresti|vorrei|voglio|devo|dovrei)\s+)?(?:inviare|invia|inviami|manda|mandare|mandami|scrivi|scrivere|spedisci|spedire)\s+(?:(?:un|il|dei|uno)\s+)?(?:(?:nuovo\s+)?(?:messaggio|messaggi|sms|whatsapp)\s+)?(?:a|ad|al|alla|per)\s+(.+)$/;
+  const SEND_VERBS = "(?:inviare|invia|inviami|invio|in via|manda|mandare|mandami|mando|scrivi|scrivere|scrivimi|spedisci|spedire)";
+  const SEND_OBJECT = "(?:(?:un|il|dei|uno)\\s+)?(?:(?:nuovo\\s+)?(?:mes+ag+i\\w*|sms|whatsapp)\\s+)?";
+  const SEND_COMMAND = new RegExp("^(?:(?:puoi|potresti|vorrei|voglio|devo|dovrei)\\s+)?" + SEND_VERBS + "\\s+" + SEND_OBJECT + "(?:a|ad|al|alla|per)\\s+(.+)$");
+  const SEND_WITHOUT_RECIPIENT = new RegExp("^(?:(?:puoi|potresti|vorrei|voglio|devo|dovrei)\\s+)?" + SEND_VERBS + "\\s+(?:(?:un|il|dei|uno)\\s+)?(?:nuovo\\s+)?(?:mes+ag+i\\w*|sms|whatsapp)$");
 
   function matchContacts(spoken, contacts) {
     const target = normalize(spoken).replace(/^(?:il |lo |la |l |a |ad |al |alla )/, "").trim();
     if (!target) return [];
     const scored = contacts.map(contact => {
-      const name = normalize(contact.name);
       let score = 0;
-      if (name === target) score = 1;
-      else if (name.startsWith(target) || target.startsWith(name)) score = 0.85;
-      else if (name.split(" ").includes(target) || target.split(" ").includes(name)) score = 0.8;
-      else {
-        const ratio = 1 - editDistance(name, target) / Math.max(name.length, target.length, 1);
-        if (ratio >= 0.72) score = ratio * 0.8;
+      // Il nome mostrato a te e, se l'hai rinominato, anche quello originale.
+      for (const candidate of [contact.name, ...(contact.aliases || [])]) {
+        const name = normalize(candidate);
+        if (!name) continue;
+        let current = 0;
+        if (name === target) current = 1;
+        else if (name.startsWith(target) || target.startsWith(name)) current = 0.85;
+        else if (name.split(" ").includes(target) || target.split(" ").includes(name)) current = 0.8;
+        else {
+          const ratio = 1 - editDistance(name, target) / Math.max(name.length, target.length, 1);
+          if (ratio >= 0.72) current = ratio * 0.8;
+        }
+        score = Math.max(score, current);
       }
       return { ...contact, score };
     }).filter(contact => contact.score > 0).sort((a, b) => b.score - a.score);
@@ -929,8 +938,13 @@
       if (!api) { speak("Non riesco ad accedere ai tuoi contatti."); return; }
       const contacts = await api.listContacts();
       const matches = matchContacts(spokenName, contacts);
+      diagnostic("Contatti per i messaggi vocali", `${contacts.length} contatti · cercato «${spokenName}»: ${contacts.map(c => c.name).join(", ").slice(0, 160)}`);
       if (!matches.length) {
-        speak(`Non trovo nessun contatto chiamato ${spokenName}. Usa il nome con cui l'hai salvato.`);
+        if (!contacts.length) {
+          speak("Non trovo contatti a cui scrivere. Apri prima una chat con la persona.");
+        } else {
+          speak(`Non trovo nessun contatto chiamato ${spokenName}. Ho trovato: ${contacts.slice(0, 5).map(c => c.name).join(", ")}.`);
+        }
         return;
       }
       if (matches.length > 1) {
@@ -1000,6 +1014,14 @@
     if (sendMatch) {
       const inline = sendMatch[1].match(/^(.+?)\s+(?:dicendo(?:gli|le)?|che dice|scrivendo(?:gli|le)?|con scritto)\s+(.+)$/);
       void startMessageDraft(inline ? inline[1] : sendMatch[1], inline ? inline[2] : "");
+      return true;
+    }
+    // «invia un messaggio» senza dire a chi, oppure una richiesta di invio non capita:
+    // meglio chiedere il nome che lasciar rispondere l'IA come se avesse inviato qualcosa.
+    const asksHow = /^(?:come|cosa|che|dove|quando|perche|posso|si puo|e possibile)\b/.test(plainValue);
+    if (!asksHow && (SEND_WITHOUT_RECIPIENT.test(plainValue) ||
+        /\b(?:invia|inviare|manda|mandare|spedisci|scrivi)\b.*\bmes+ag+i\w*\b/.test(plainValue))) {
+      speak("A chi vuoi scrivere? Dì per esempio: invia messaggio a Marco.");
       return true;
     }
     // Anche la sola destinazione («chat», «impostazioni», «ricerca utenti», «enclave ai»).
