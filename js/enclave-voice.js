@@ -202,6 +202,7 @@
     miniTimer = setTimeout(() => {
       if (!miniActive) return;
       if (state.busy || state.speaking || state.recorder) { miniTouch(); return; }
+      if (pendingMessage && Date.now() < pendingMessage.expiresAt) { miniTouch(); return; }
       hideMini();
     }, MINI_IDLE_MS);
   }
@@ -215,6 +216,7 @@
   function hideMini() {
     clearTimeout(miniTimer);
     miniTimer = null;
+    pendingMessage = null;
     if (!miniActive) return;
     miniActive = false;
     state.inConversation = false;
@@ -893,11 +895,113 @@
     return words.length > 0 && words.length <= 4 && /^(?:apri|chiudi|torna|vai|mostra|passa)$/.test(words[0]);
   }
 
+  // ---- Messaggi a voce: «Ehi Enclave, invia messaggio a Marco» ------------------------
+  // Il nome è quello che hai dato tu al contatto (soprannome) o, se non l'hai cambiato,
+  // quello originale. Flusso: comando → «cosa vuoi scrivere a …?» → testo dettato → invio.
+  let pendingMessage = null;   // { stage: "text" | "choose", uid, name, options, expiresAt }
+  const DRAFT_WAIT_MS = 25000;
+  const CANCEL_DRAFT = /^(?:annulla|annulla tutto|lascia stare|lascia perdere|no|niente|non importa|non inviare|cancella|stop|basta|ferma)(?: il messaggio| l invio)?$/;
+  const SEND_COMMAND = /^(?:(?:puoi|potresti|vorrei|voglio|devo|dovrei)\s+)?(?:inviare|invia|inviami|manda|mandare|mandami|scrivi|scrivere|spedisci|spedire)\s+(?:(?:un|il|dei|uno)\s+)?(?:(?:nuovo\s+)?(?:messaggio|messaggi|sms|whatsapp)\s+)?(?:a|ad|al|alla|per)\s+(.+)$/;
+
+  function matchContacts(spoken, contacts) {
+    const target = normalize(spoken).replace(/^(?:il |lo |la |l |a |ad |al |alla )/, "").trim();
+    if (!target) return [];
+    const scored = contacts.map(contact => {
+      const name = normalize(contact.name);
+      let score = 0;
+      if (name === target) score = 1;
+      else if (name.startsWith(target) || target.startsWith(name)) score = 0.85;
+      else if (name.split(" ").includes(target) || target.split(" ").includes(name)) score = 0.8;
+      else {
+        const ratio = 1 - editDistance(name, target) / Math.max(name.length, target.length, 1);
+        if (ratio >= 0.72) score = ratio * 0.8;
+      }
+      return { ...contact, score };
+    }).filter(contact => contact.score > 0).sort((a, b) => b.score - a.score);
+    if (!scored.length) return [];
+    const best = scored[0].score;
+    return scored.filter(contact => contact.score >= best - 0.05).slice(0, 3);
+  }
+
+  async function startMessageDraft(spokenName, inlineText) {
+    try {
+      const api = window.EnclaveMessaging;
+      if (!api) { speak("Non riesco ad accedere ai tuoi contatti."); return; }
+      const contacts = await api.listContacts();
+      const matches = matchContacts(spokenName, contacts);
+      if (!matches.length) {
+        speak(`Non trovo nessun contatto chiamato ${spokenName}. Usa il nome con cui l'hai salvato.`);
+        return;
+      }
+      if (matches.length > 1) {
+        pendingMessage = { stage: "choose", options: matches, expiresAt: Date.now() + DRAFT_WAIT_MS };
+        speak(`Ho trovato più contatti: ${matches.map(m => m.name).join(", ")}. A quale vuoi scrivere?`);
+        return;
+      }
+      const target = matches[0];
+      if (inlineText) { await sendDraft(target, inlineText); return; }
+      pendingMessage = { stage: "text", uid: target.uid, name: target.name, expiresAt: Date.now() + DRAFT_WAIT_MS };
+      speak(`Va bene, cosa vuoi scrivere a ${target.name}?`);
+    } catch (error) {
+      console.error("Messaggio vocale:", error);
+      pendingMessage = null;
+      speak("Non riesco a leggere i tuoi contatti in questo momento.");
+    }
+  }
+
+  async function sendDraft(target, text) {
+    pendingMessage = null;
+    try {
+      await window.EnclaveMessaging.sendPrivateMessage(target.uid, text);
+      diagnostic("Messaggio inviato", target.name);
+      speak(`Messaggio inviato a ${target.name}.`);
+    } catch (error) {
+      console.error("Invio messaggio vocale:", error);
+      speak("Non sono riuscito a inviare il messaggio. Riprova tra poco.");
+    }
+  }
+
+  // Restituisce true se la frase è stata assorbita dalla bozza in corso.
+  async function handlePendingMessage(transcript) {
+    const pending = pendingMessage;
+    if (!pending) return false;
+    if (Date.now() > pending.expiresAt) { pendingMessage = null; return false; }
+    const spoken = normalize(transcript);
+    if (CANCEL_DRAFT.test(spoken)) {
+      pendingMessage = null;
+      speak("Va bene, ho annullato il messaggio.");
+      return true;
+    }
+    if (pending.stage === "choose") {
+      const matches = matchContacts(spoken, pending.options);
+      if (matches.length === 1) {
+        pendingMessage = { stage: "text", uid: matches[0].uid, name: matches[0].name, expiresAt: Date.now() + DRAFT_WAIT_MS };
+        speak(`Va bene, cosa vuoi scrivere a ${matches[0].name}?`);
+      } else {
+        pending.expiresAt = Date.now() + DRAFT_WAIT_MS;
+        speak("Non ho capito il nome. Ripetilo oppure dì annulla.");
+      }
+      return true;
+    }
+    const text = transcript.replace(/^\s*(?:(?:ehi|ei|hey)[\s,]+)?enclave[\s,:.\-]*/i, "").trim();
+    if (!text) return true;
+    await sendDraft(pending, text);
+    return true;
+  }
+
   function runLocalCommand(raw) {
     const plainValue = normalize(raw)
       .replace(/\b(per favore|per piacere|grazie)\b/g, " ")
       .replace(/\s+/g, " ").trim();
     const value = canonicalizeCommand(plainValue);
+
+    // «invia messaggio a Marco» / «scrivi a Marco dicendo ciao»
+    const sendMatch = plainValue.match(SEND_COMMAND);
+    if (sendMatch) {
+      const inline = sendMatch[1].match(/^(.+?)\s+(?:dicendo(?:gli|le)?|che dice|scrivendo(?:gli|le)?|con scritto)\s+(.+)$/);
+      void startMessageDraft(inline ? inline[1] : sendMatch[1], inline ? inline[2] : "");
+      return true;
+    }
     // Anche la sola destinazione («chat», «impostazioni», «ricerca utenti», «enclave ai»).
     const wantsNavigation = hasNavigationIntent(value) ||
       /^(?:le |la |il |l |lo )?(?:mie )?(?:chat|conversazioni|impostazioni|ricerca(?: utenti)?|enclave ?(?:a ?i|ai))$/.test(value);
@@ -995,6 +1099,9 @@
     if (!normalized) return;
     state.lastTranscript = transcript;
     emit("transcript", { transcript, normalized, source: "groq-whisper" });
+
+    // Bozza di messaggio in corso: la frase è il testo (o l'annullamento).
+    if (pendingMessage && await handlePendingMessage(transcript)) return;
 
     // Modalità normale: senza bolla attiva serve «Ehi Enclave»; il resto viene scartato.
     if (state.standby && !miniActive) {
