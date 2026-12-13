@@ -10,8 +10,8 @@
  * nessun shadowBlur/arc nel ciclo di disegno, DPR limitato a 1,5).
  */
 (() => {
-  const SIZE = 108;
-  const COUNT = 260;
+  const SIZE = 120;
+  const COUNT = 300;
   const FRONT_STEPS = 6;
   const SPRITE_HALF = 10;
   const SPRITE_REF = 1.1;
@@ -26,7 +26,7 @@
     const style = document.createElement("style");
     style.id = "enclaveMiniOrbStyle";
     style.textContent = `
-#enclaveMiniOrb{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:${SIZE}px;height:${SIZE}px;margin-left:${-SIZE / 2}px;z-index:11500;pointer-events:none;opacity:0;transform:translateY(22px) scale(.55);transition:opacity .35s ease,transform .5s cubic-bezier(.2,.8,.25,1);will-change:opacity,transform;border-radius:50%;background:radial-gradient(circle,rgba(5,12,22,.94) 0 46%,rgba(5,12,22,.55) 62%,rgba(5,12,22,0) 74%)}
+#enclaveMiniOrb{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);width:${SIZE}px;height:${SIZE}px;margin-left:${-SIZE / 2}px;z-index:11500;pointer-events:none;opacity:0;transform:translateY(22px) scale(.55);transition:opacity .35s ease,transform .5s cubic-bezier(.2,.8,.25,1);will-change:opacity,transform}
 #enclaveMiniOrb.is-visible{opacity:1;transform:translateY(0) scale(1)}
 #enclaveMiniOrb canvas{display:block;width:100%;height:100%}
 @media (prefers-reduced-motion:reduce){#enclaveMiniOrb{transition:opacity .2s ease}}`;
@@ -43,15 +43,15 @@
       const g = c.getContext("2d");
       g.translate(px / 2, px / 2);
       g.beginPath();
-      g.fillStyle = `rgba(${Math.round(24 + 35 * f)},${Math.round(130 + 90 * f)},255,.1)`;
+      g.fillStyle = `rgba(${Math.round(20 + 20 * f)},${Math.round(100 + 70 * f)},240,.16)`;
       g.shadowBlur = SPRITE_REF * 6 * scale;
-      g.shadowColor = "rgba(34,174,255,.35)";
+      g.shadowColor = "rgba(26,130,255,.42)";
       g.arc(0, 0, SPRITE_REF * 6 * .2 * scale, 0, Math.PI * 2);
       g.fill();
       g.beginPath();
-      g.fillStyle = `rgb(${Math.round(55 + 35 * f)},${Math.round(166 + 82 * f)},255)`;
+      g.fillStyle = `rgb(${Math.round(28 + 42 * f)},${Math.round(118 + 84 * f)},255)`;
       g.shadowBlur = (3 + f * 5) * scale;
-      g.shadowColor = "rgba(28,164,255,.85)";
+      g.shadowColor = "rgba(20,120,255,.9)";
       g.arc(0, 0, SPRITE_REF * scale, 0, Math.PI * 2);
       g.fill();
       sprites.push(c);
@@ -97,13 +97,13 @@
     if (!visible && !host.classList.contains("is-visible")) return;
     const speed = mode === "thinking" ? .0011 : mode === "speaking" ? .0006 : .00035;
     const rotY = now * speed, rotX = Math.sin(now * .0004) * .2;
-    const base = SIZE * .3;
+    const base = SIZE * .335;
     const breathe = mode === "speaking" ? 1 + .09 * Math.sin(now * .011) : 1 + .03 * Math.sin(now * .002);
     const cx = SIZE / 2, cy = SIZE / 2;
     const cosY = Math.cos(rotY), sinY = Math.sin(rotY), cosX = Math.cos(rotX), sinX = Math.sin(rotX);
 
     ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.globalCompositeOperation = "lighter";
+    ctx.globalCompositeOperation = "source-over";
     for (const p of particles) {
       const x0 = p.x * cosY - p.z * sinY;
       const z0 = p.x * sinY + p.z * cosY;
@@ -117,7 +117,7 @@
       // Più tenue al bordo laterale (z≈0), come sulla sfera grande su telefono.
       const dim = .6 + .4 * Math.min(1, Math.abs(z1) * 1.6);
       ctx.globalAlpha = Math.min(1, (.22 + front * .78) * p.alpha * dim * (mode === "thinking" ? .9 + .1 * Math.sin(now * .01 + p.seed) : 1));
-      const half = SPRITE_HALF * (p.size / SPRITE_REF) * .9;
+      const half = SPRITE_HALF * (p.size / SPRITE_REF) * .95;
       ctx.drawImage(sprites[Math.min(FRONT_STEPS - 1, (front * FRONT_STEPS) | 0)], px - half, py - half, half * 2, half * 2);
     }
     ctx.globalAlpha = 1;
