@@ -8249,6 +8249,126 @@ async function saveContactNickname(contactUid, nickname) {
 
 
 // =========================
+// MESSAGGI A VOCE (Enclave Voice)
+// =========================
+// Elenco dei contatti con cui si può scrivere a voce: le persone con una chat privata e
+// quelle a cui hai dato un soprannome. Il nome è quello MOSTRATO a te: il soprannome che hai
+// impostato, oppure il nickname originale se non l'hai modificato.
+let voiceContactsCache = { uid: null, at: 0, list: [] };
+
+async function listVoiceContacts() {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return [];
+
+    if (voiceContactsCache.uid === currentUser.uid && Date.now() - voiceContactsCache.at < 45000) {
+        return voiceContactsCache.list;
+    }
+
+    const contactUids = new Set();
+    const customNames = new Map();
+
+    const chatsSnapshot = await getDocs(query(
+        collection(db, "chats"),
+        where("participants", "array-contains", currentUser.uid)
+    ));
+
+    chatsSnapshot.forEach(chatDocument => {
+        const data = chatDocument.data();
+        // Solo chat private: i gruppi hanno il campo "type".
+        if ("type" in data || !Array.isArray(data.participants) || data.participants.length !== 2) return;
+        const other = data.participants.find(id => id !== currentUser.uid);
+        if (other) contactUids.add(other);
+    });
+
+    try {
+        const nicknamesSnapshot = await getDocs(collection(db, "users", currentUser.uid, "contactNicknames"));
+        nicknamesSnapshot.forEach(item => {
+            const nickname = item.data().nickname;
+            if (typeof nickname === "string" && nickname.trim()) {
+                customNames.set(item.id, nickname.trim());
+                contactUids.add(item.id);
+            }
+        });
+    } catch (error) {
+        console.error("Soprannomi non leggibili per la voce:", error);
+    }
+
+    const list = (await Promise.all([...contactUids].map(async uid => {
+        let name = customNames.get(uid) || "";
+        if (!name) {
+            try {
+                const profile = await getDoc(doc(db, "users", uid));
+                const original = profile.exists() ? profile.data().nickname : "";
+                if (typeof original === "string") name = original.trim();
+            } catch (_) { /* contatto non leggibile: viene ignorato */ }
+        }
+        return name ? { uid, name, custom: customNames.has(uid) } : null;
+    }))).filter(Boolean);
+
+    voiceContactsCache = { uid: currentUser.uid, at: Date.now(), list };
+    return list;
+}
+
+// Invia un messaggio in una chat privata già esistente (stesse operazioni di sendMessage,
+// ma senza dipendere dalla chat aperta o dalla casella di testo).
+async function sendPrivateMessageByUid(contactUid, text) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
+
+    const message = String(text || "").trim();
+    if (!message) throw new Error("Messaggio vuoto.");
+    if (message.length > 4000) throw new Error("Messaggio troppo lungo.");
+    if (!contactUid || contactUid === currentUser.uid) throw new Error("Destinatario non valido.");
+
+    const chatId = createChatId(currentUser.uid, contactUid);
+    const chatReference = doc(db, "chats", chatId);
+    const existingChat = await getDoc(chatReference);
+
+    if (existingChat.exists()) {
+        const chatData = existingChat.data();
+        if (
+            "type" in chatData ||
+            !Array.isArray(chatData.participants) ||
+            !chatData.participants.includes(currentUser.uid) ||
+            !chatData.participants.includes(contactUid)
+        ) {
+            throw new Error("La chat privata non ha una struttura valida.");
+        }
+        await updateDoc(chatReference, {
+            lastMessage: message,
+            lastMessageAt: serverTimestamp(),
+            lastSenderId: currentUser.uid
+        });
+    } else {
+        await setDoc(chatReference, {
+            participants: [currentUser.uid, contactUid],
+            lastMessage: message,
+            lastMessageAt: serverTimestamp(),
+            lastSenderId: currentUser.uid
+        });
+    }
+
+    const messageReference = await addDoc(collection(db, "chats", chatId, "messages"), {
+        text: message,
+        senderId: currentUser.uid,
+        createdAt: serverTimestamp(),
+        edited: false,
+        readBy: [currentUser.uid]
+    });
+
+    void postToNotificationWorker({ chatId, messageId: messageReference.id }).then(outcome => {
+        if (outcome && !outcome.ok) console.error("Notifica non inviata:", outcome.result);
+    }).catch(error => console.error("Errore collegamento notifiche:", error));
+
+    return { chatId, messageId: messageReference.id };
+}
+
+window.EnclaveMessaging = Object.freeze({
+    listContacts: listVoiceContacts,
+    sendPrivateMessage: sendPrivateMessageByUid
+});
+
+// =========================
 // CARICAMENTO CONVERSAZIONI
 // =========================
 
