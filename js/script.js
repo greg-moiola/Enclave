@@ -6745,7 +6745,6 @@ async function loadMessages(chatId) {
                         }
 
 
-
                         bubble.appendChild(
                             timeElement
                         );
@@ -6759,10 +6758,12 @@ async function loadMessages(chatId) {
                             bubble
                         );
 
+                        // «messaggio inviato con AI»: sotto la bolla, non dentro (su mobile
+                        // nella bolla non c'è spazio e il testo diventerebbe illeggibile).
                         if (message.viaAI === true) {
-                            const viaAIElement = document.createElement("span");
+                            const viaAIElement = document.createElement("div");
                             viaAIElement.className = "message-via-ai";
-                            viaAIElement.textContent = "Inviato con AI";
+                            viaAIElement.textContent = "messaggio inviato con AI";
                             messageElement.appendChild(viaAIElement);
                         }
 
@@ -8389,6 +8390,93 @@ async function sendPrivateMessageByUid(contactUid, text) {
 window.EnclaveMessaging = Object.freeze({
     listContacts: listVoiceContacts,
     sendPrivateMessage: sendPrivateMessageByUid
+});
+
+// =========================
+// AZIONI A VOCE: chiamate, colore delle bolle, nickname
+// =========================
+
+// Chiama un contatto con la stessa procedura del pulsante della cornetta. Lo stato della
+// chat aperta viene ripristinato appena la chiamata è avviata, così non si scrive per
+// errore nella chat sbagliata.
+async function callContactByUid(contactUid, displayName) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
+    if (!contactUid || contactUid === currentUser.uid) throw new Error("Contatto non valido.");
+    if (activeVoiceCall) throw new Error("Hai già una chiamata in corso.");
+
+    const saved = {
+        chatId: currentChatId,
+        uid: currentChatUserUid,
+        label: chatUserNickname.textContent
+    };
+    currentChatUserUid = contactUid;
+    currentChatId = createChatId(currentUser.uid, contactUid);
+    chatUserNickname.textContent = displayName;
+    try {
+        await startVoiceCall();
+    } finally {
+        currentChatId = saved.chatId;
+        currentChatUserUid = saved.uid;
+        chatUserNickname.textContent = saved.label;
+    }
+}
+
+// Colori delle bolle: stessa tavolozza e stesso salvataggio delle Impostazioni.
+async function setBubbleColorByName(themeName) {
+    const user = auth.currentUser;
+    if (!user) throw new Error("Devi aver effettuato l'accesso.");
+    const theme = ENCLAVE_CHAT_THEMES.find(item => item.name.toLowerCase() === String(themeName).toLowerCase());
+    if (!theme) throw new Error("Colore non disponibile.");
+
+    currentUserChatTheme = theme.color;
+    applyConversationTheme();
+    themeSaveQueue = themeSaveQueue.then(() => updateDoc(doc(db, "users", user.uid), {
+        chatBubbleTheme: theme.color,
+        updatedAt: serverTimestamp()
+    }));
+    await themeSaveQueue;
+    return theme.name;
+}
+
+function getBubbleColorName() {
+    const theme = ENCLAVE_CHAT_THEMES.find(item => item.color.toLowerCase() === String(currentUserChatTheme).toLowerCase());
+    return theme ? theme.name : "";
+}
+
+function getMyNickname() {
+    const value = profileNickname.textContent.trim();
+    return value === "—" ? "" : value;
+}
+
+// Stesse regole e stesse scritture della finestra «Nickname» nelle Impostazioni.
+async function setMyNickname(newNickname) {
+    const user = auth.currentUser;
+    if (!user) throw new Error("Devi aver effettuato l'accesso.");
+    const nickname = String(newNickname || "").trim();
+    if (!nickname) throw new Error("Il nickname non può essere vuoto.");
+    if (nickname.length > 40) throw new Error("Il nickname può contenere al massimo 40 caratteri.");
+
+    await Promise.all([
+        updateDoc(doc(db, "users", user.uid), { nickname, updatedAt: serverTimestamp() }),
+        updateDoc(doc(db, "publicUsers", user.uid), { nickname, updatedAt: serverTimestamp() })
+    ]);
+
+    invalidatePublicUserSnapshot(user.uid);
+    userNickname.textContent = nickname;
+    profileNickname.textContent = nickname;
+    profileInitial.textContent = nickname.charAt(0).toUpperCase();
+    const headerNickname = document.querySelector(".user-nickname");
+    if (headerNickname) headerNickname.textContent = nickname;
+    return nickname;
+}
+
+window.EnclaveAssistant = Object.freeze({
+    callContact: callContactByUid,
+    setBubbleColor: setBubbleColorByName,
+    getBubbleColorName,
+    getMyNickname,
+    setMyNickname
 });
 
 // =========================
