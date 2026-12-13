@@ -5448,3 +5448,15 @@ select:focus {
 .message-media-audio {
     display: none !important;
 }
+
+
+/* Messaggi inviati tramite Enclave Voice */
+.message-via-ai {
+    display: block;
+    margin-top: 3px;
+    font-size: 9px;
+    font-style: italic;
+    letter-spacing: .02em;
+    color: #FFFDD0;
+    opacity: .85;
+}
