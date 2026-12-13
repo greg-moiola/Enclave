@@ -6745,13 +6745,6 @@ async function loadMessages(chatId) {
                         }
 
 
-                        if (message.viaAI === true) {
-                            const viaAIElement = document.createElement("span");
-                            viaAIElement.className = "message-via-ai";
-                            viaAIElement.textContent = "messaggio inviato con AI";
-                            bubble.appendChild(viaAIElement);
-                        }
-
 
                         bubble.appendChild(
                             timeElement
@@ -6765,6 +6758,13 @@ async function loadMessages(chatId) {
                         messageElement.appendChild(
                             bubble
                         );
+
+                        if (message.viaAI === true) {
+                            const viaAIElement = document.createElement("span");
+                            viaAIElement.className = "message-via-ai";
+                            viaAIElement.textContent = "Inviato con AI";
+                            messageElement.appendChild(viaAIElement);
+                        }
 
 
                         // =========================
