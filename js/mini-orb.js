@@ -97,7 +97,7 @@
     if (!visible && !host.classList.contains("is-visible")) return;
     const speed = mode === "thinking" ? .0011 : mode === "speaking" ? .0006 : .00035;
     const rotY = now * speed, rotX = Math.sin(now * .0004) * .2;
-    const base = SIZE * .335;
+    const base = SIZE * .45;
     const breathe = mode === "speaking" ? 1 + .09 * Math.sin(now * .011) : 1 + .03 * Math.sin(now * .002);
     const cx = SIZE / 2, cy = SIZE / 2;
     const cosY = Math.cos(rotY), sinY = Math.sin(rotY), cosX = Math.cos(rotX), sinX = Math.sin(rotX);
