@@ -240,10 +240,21 @@
     return true;
   }
 
-  async function startStandby() {
-    if (state.enabled || Date.now() < standbyRetryAt) return;
+  async function startStandby({ fromUserGesture = false } = {}) {
+    if (state.enabled || (!fromUserGesture && Date.now() < standbyRetryAt)) return;
+    if (fromUserGesture) {
+      // Un tentativo automatico può essere rifiutato dal browser perché manca
+      // un gesto utente. Al primo tocco nella Home riproviamo dentro il gesto,
+      // così il browser può mostrare la richiesta di autorizzazione al microfono.
+      standbyDenied = false;
+      standbyRetryAt = 0;
+    }
     state.standby = true;
-    const ok = await startVoice({ automatic: true, standby: true });
+    const ok = await startVoice({
+      automatic: !fromUserGesture,
+      standby: true,
+      silentFailure: fromUserGesture
+    });
     if (!ok) {
       state.standby = false;
       if (["NotAllowedError", "SecurityError"].includes(state.lastError)) standbyDenied = true;
@@ -281,6 +292,17 @@
   }
   setInterval(superviseStandby, 1500);
   setTimeout(superviseStandby, 1200);
+
+  // Recupero dell'ascolto Home dopo un blocco del browser. Se il primo avvio
+  // automatico non può chiedere il permesso, il primo gesto reale dell'utente
+  // nella Home riprova getUserMedia direttamente durante quel gesto.
+  document.addEventListener("pointerdown", event => {
+    if (!autoListenAllowed() || document.hidden || state.enabled) return;
+    if (localStorage.getItem("enclaveFutureMode") === "true" || callActive()) return;
+    const home = document.getElementById("homeScreen");
+    if (!home || home.classList.contains("hidden") || !home.contains(event.target)) return;
+    startStandby({ fromUserGesture: true });
+  }, { capture: true, passive: true });
 
   // Il tocco chiude la bolla (e interrompe la voce se sta parlando) senza bloccare l'azione
   // del tocco; sul primo tocco sblocca anche audio e sintesi vocale (iOS/Android).
@@ -2228,7 +2250,7 @@
       setOrbState();
       emit("error", { error: state.lastError, stage: "microphone-permission" });
       // All'ingresso automatico in Future Mode non si parla: l'orb resta attivabile a mano.
-      if (!options.automatic) {
+      if (!options.automatic && !options.silentFailure) {
         speak(error?.name === "NotAllowedError" ? "Il browser richiede il permesso del microfono. Tocca l’orb e consenti l’accesso quando richiesto." : "Non riesco ad avviare il microfono. Controlla che sia disponibile e riprova.");
       }
       return false;
