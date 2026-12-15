@@ -8471,6 +8471,159 @@ async function setMyNickname(newNickname) {
     return nickname;
 }
 
+// =========================
+// MESSAGGI A VOCE AVANZATI: lettura, non letti, ricerca, riassunti, programmazione
+// =========================
+const voiceMessagesCache = new Map(); // chatId → { at, items }
+
+function normalizeSearchText(value) {
+    return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+// Ultimi messaggi di una chat privata (più recente per primo). Cache di 2 minuti per le ricerche.
+async function loadRecentMessagesForVoice(contactUid, max, useCache = false) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
+    const chatId = createChatId(currentUser.uid, contactUid);
+
+    const cached = voiceMessagesCache.get(chatId);
+    if (useCache && cached && cached.max >= max && Date.now() - cached.at < 120000) return cached.items;
+
+    const snapshot = await getDocs(query(
+        collection(db, "chats", chatId, "messages"),
+        orderBy("createdAt", "desc"),
+        limit(max)
+    ));
+    const items = [];
+    snapshot.forEach(item => {
+        const data = item.data();
+        const at = data.createdAt && typeof data.createdAt.toMillis === "function" ? data.createdAt.toMillis() : 0;
+        const text = typeof data.text === "string" ? data.text.trim() : "";
+        items.push({
+            id: item.id,
+            mine: data.senderId === currentUser.uid,
+            text: text || "(allegato)",
+            hasText: !!text,
+            at,
+            unread: data.senderId !== currentUser.uid && !(Array.isArray(data.readBy) && data.readBy.includes(currentUser.uid))
+        });
+    });
+    voiceMessagesCache.set(chatId, { at: Date.now(), max, items });
+    return items;
+}
+
+// Messaggi non letti di ogni contatto (le prime 12 chat), dal più vecchio al più recente.
+async function listUnreadForVoice() {
+    const contacts = (await listVoiceContacts()).slice(0, 12);
+    const groups = await Promise.all(contacts.map(async contact => {
+        try {
+            const items = await loadRecentMessagesForVoice(contact.uid, 15);
+            const unread = items.filter(item => item.unread).reverse();
+            return unread.length ? { uid: contact.uid, name: contact.name, messages: unread } : null;
+        } catch (error) {
+            console.error("Messaggi non leggibili per la voce:", error);
+            return null;
+        }
+    }));
+    return groups.filter(Boolean);
+}
+
+// Ricerca per parole chiave: se c'è un contatto, nelle sue ultime 400 messaggi; altrimenti
+// nelle ultime 150 delle prime 8 chat. Tutte le parole devono comparire nel messaggio.
+async function searchMessagesForVoice(contactUid, keywords) {
+    const needles = keywords.map(normalizeSearchText).filter(Boolean);
+    if (!needles.length) return [];
+    const contacts = await listVoiceContacts();
+    const scope = contactUid ? contacts.filter(c => c.uid === contactUid) : contacts.slice(0, 8);
+    const perChat = contactUid ? 400 : 150;
+
+    const results = [];
+    await Promise.all(scope.map(async contact => {
+        try {
+            const items = await loadRecentMessagesForVoice(contact.uid, perChat, true);
+            for (const item of items) {
+                if (!item.hasText) continue;
+                const haystack = normalizeSearchText(item.text);
+                if (needles.every(word => haystack.includes(word))) {
+                    results.push({ uid: contact.uid, name: contact.name, mine: item.mine, text: item.text, at: item.at });
+                }
+            }
+        } catch (error) {
+            console.error("Ricerca messaggi non riuscita per un contatto:", error);
+        }
+    }));
+    return results.sort((a, b) => b.at - a.at).slice(0, 5);
+}
+
+// Riassunto tramite il Worker Voice (azione voice-summarize). I messaggi sono solo dati.
+async function summarizeMessagesForVoice(lines) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Devi aver effettuato l'accesso.");
+    const idToken = await user.getIdToken();
+    const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+        body: JSON.stringify({ action: "voice-summarize", lines: lines.slice(-80) })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Riassunto non disponibile (${response.status}).`);
+    return typeof result.summary === "string" ? result.summary.trim() : "";
+}
+
+// Messaggi programmati e promemoria: li invia il Worker enclave-scheduler.
+async function createScheduledItem({ kind, contactUid, recipientName, text, whenMs }) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
+    const message = String(text || "").trim();
+    if (!message || message.length > 4000) throw new Error("Testo non valido.");
+    if (!Number.isFinite(whenMs) || whenMs < Date.now() + 15000) throw new Error("Orario non valido.");
+
+    const data = {
+        ownerUid: currentUser.uid,
+        kind,
+        text: message,
+        sendAt: new Date(whenMs),
+        createdAt: serverTimestamp(),
+        attempts: 0
+    };
+    if (kind === "message") {
+        if (!contactUid || contactUid === currentUser.uid) throw new Error("Destinatario non valido.");
+        data.recipientUid = contactUid;
+        data.recipientName = recipientName || "";
+        data.chatId = createChatId(currentUser.uid, contactUid);
+    }
+    const reference = await addDoc(collection(db, "scheduledItems"), data);
+    return reference.id;
+}
+
+async function listScheduledItems() {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return [];
+    const snapshot = await getDocs(query(collection(db, "scheduledItems"), where("ownerUid", "==", currentUser.uid)));
+    const items = [];
+    snapshot.forEach(item => {
+        const data = item.data();
+        const whenMs = data.sendAt && typeof data.sendAt.toMillis === "function" ? data.sendAt.toMillis() : 0;
+        items.push({ id: item.id, kind: data.kind, text: data.text || "", recipientName: data.recipientName || "", whenMs });
+    });
+    return items.sort((a, b) => a.whenMs - b.whenMs);
+}
+
+async function cancelScheduledItem(itemId) {
+    await deleteDoc(doc(db, "scheduledItems", itemId));
+}
+
+window.EnclaveInbox = Object.freeze({
+    recentMessages: loadRecentMessagesForVoice,
+    unread: listUnreadForVoice,
+    search: searchMessagesForVoice,
+    summarize: summarizeMessagesForVoice,
+    schedule: createScheduledItem,
+    listScheduled: listScheduledItems,
+    cancelScheduled: cancelScheduledItem
+});
+
 window.EnclaveAssistant = Object.freeze({
     callContact: callContactByUid,
     setBubbleColor: setBubbleColorByName,
