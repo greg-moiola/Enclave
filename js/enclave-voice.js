@@ -205,6 +205,7 @@
       if (state.busy || state.speaking || state.recorder) { miniTouch(); return; }
       if (pendingMessage && Date.now() < pendingMessage.expiresAt) { miniTouch(); return; }
       if (pendingAction && Date.now() < pendingAction.expiresAt) { miniTouch(); return; }
+      if (pendingSchedule && Date.now() < pendingSchedule.expiresAt) { miniTouch(); return; }
       hideMini();
     }, MINI_IDLE_MS);
   }
@@ -220,6 +221,7 @@
     miniTimer = null;
     pendingMessage = null;
     pendingAction = null;
+    pendingSchedule = null;
     if (!miniActive) return;
     miniActive = false;
     state.inConversation = false;
@@ -1127,6 +1129,7 @@
     const spoken = normalize(transcript);
     if (/^(?:si|certo|confermo|conferma|ok|va bene|esatto|procedi|fallo|si grazie|si confermo)(?: pure)?$/.test(spoken)) {
       pendingAction = null;
+      if (pending.type === "summarizeUnread") { await speakSummary(pending.lines); return true; }
       try {
         const nickname = await window.EnclaveAssistant.setMyNickname(pending.value);
         speak(`Fatto, ora il tuo nickname è ${nickname}.`);
@@ -1144,11 +1147,472 @@
     return false;
   }
 
+  // ---- Assistente messaggi: leggere, riassumere, rispondere, cercare, programmare ---------------
+  // «@» marca i confini del blocco per i test: BEGIN-ASSISTANT-PURE
+  const NUM_VALUE = { zero: 0, un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, undici: 11, dodici: 12, tredici: 13, quattordici: 14, quindici: 15, sedici: 16, diciassette: 17, diciotto: 18, diciannove: 19, venti: 20, ventuno: 21, ventidue: 22, ventitre: 23, trenta: 30, quaranta: 40, quarantacinque: 45, cinquanta: 50, cinquantacinque: 55 };
+  const NUM = "(?:\\d{1,2}|" + Object.keys(NUM_VALUE).sort((a, b) => b.length - a.length).join("|") + ")";
+  const WEEKDAYS = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];
+  const REL_RE = new RegExp("\\b(?:tra|fra)\\s+(" + NUM + "|mezz[ao])\\s+(minut\\w+|or\\w+|giorn\\w+|settiman\\w+)(?:\\s+e\\s+(mezza|mezzo))?\\b");
+  const DAY_RE = /\b(oggi|domani|dopodomani|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|stasera|stanotte|stamattina|domattina|questa sera|questa notte|questa mattina|questo pomeriggio|nel pomeriggio)\b/;
+  const TIME_RE = new RegExp("\\b(?:alle|all|ore|per le)\\s+(" + NUM + ")(?:\\s+e\\s+(mezza|mezzo|un quarto|" + NUM + ")|\\s+meno\\s+(un quarto|" + NUM + ")|\\s+(\\d{2}))?(?:\\s+(?:del|di|della|nel|nella)\\s+(mattina|mattino|pomeriggio|sera|notte))?\\b");
+  const NOON_RE = /\ba (mezzogiorno|mezzanotte)\b/;
+
+  function numberValue(token) {
+    if (/^\d+$/.test(token)) return parseInt(token, 10);
+    return Object.prototype.hasOwnProperty.call(NUM_VALUE, token) ? NUM_VALUE[token] : NaN;
+  }
+
+  // Cerca nel testo (già normalizzato) un'espressione di tempo: «tra venti minuti», «domani alle otto»,
+  // «lunedì alle 9 e mezza», «stasera», «alle 18». Restituisce il momento e le parti di testo attorno.
+  function extractWhen(text, now = new Date()) {
+    const rel = text.match(REL_RE), dayM = text.match(DAY_RE), timeM = text.match(TIME_RE), noonM = text.match(NOON_RE);
+    if (!rel && !dayM && !timeM && !noonM) return null;
+    const spans = [];
+    const mark = match => spans.push([match.index, match.index + match[0].length]);
+    let target;
+
+    if (rel) {
+      mark(rel);
+      const amount = rel[1].startsWith("mezz") ? 0.5 : numberValue(rel[1]);
+      if (!Number.isFinite(amount)) return null;
+      const unit = rel[2];
+      let minutes = /^minut/.test(unit) ? amount : /^or/.test(unit) ? amount * 60 : /^giorn/.test(unit) ? amount * 1440 : amount * 10080;
+      if (rel[3] && /^or/.test(unit)) minutes += 30;
+      target = new Date(now.getTime() + minutes * 60000);
+    } else {
+      let dayOffset = null, hour = null, minute = 0, period = null, defaultHour = 9;
+      if (dayM) {
+        mark(dayM);
+        const word = dayM[1];
+        if (/^(?:oggi|stasera|stanotte|stamattina|questa sera|questa notte|questa mattina|questo pomeriggio|nel pomeriggio)$/.test(word)) dayOffset = 0;
+        else if (word === "domani" || word === "domattina") dayOffset = 1;
+        else if (word === "dopodomani") dayOffset = 2;
+        else dayOffset = ((WEEKDAYS.indexOf(word) - now.getDay() + 7) % 7) || 7;
+        if (/sera/.test(word)) { period = "sera"; defaultHour = 21; }
+        if (/notte/.test(word)) { period = "notte"; defaultHour = 23; }
+        if (/pomeriggio/.test(word)) { period = "pomeriggio"; defaultHour = 16; }
+      }
+      if (noonM) {
+        mark(noonM);
+        hour = noonM[1] === "mezzogiorno" ? 12 : 0;
+        if (hour === 0 && dayOffset === null) dayOffset = 1;
+      } else if (timeM) {
+        mark(timeM);
+        hour = numberValue(timeM[1]);
+        if (timeM[2]) {
+          const t = timeM[2];
+          minute = /^mezz/.test(t) ? 30 : t === "un quarto" ? 15 : numberValue(t);
+        } else if (timeM[3]) {
+          const sub = timeM[3] === "un quarto" ? 15 : numberValue(timeM[3]);
+          hour -= 1;
+          minute = 60 - sub;
+        } else if (timeM[4]) {
+          minute = parseInt(timeM[4], 10);
+        }
+        if (timeM[5]) period = /^mattin/.test(timeM[5]) ? "mattina" : timeM[5];
+      }
+      if (hour === null) hour = defaultHour;
+      if (!(hour >= 0 && hour < 24) || !(minute >= 0 && minute < 60)) return null;
+      if ((period === "pomeriggio" || period === "sera") && hour < 12) hour += 12;
+      if (period === "notte" && hour >= 6 && hour < 12) hour += 12;
+      target = new Date(now.getTime());
+      if (dayOffset !== null) target.setDate(target.getDate() + dayOffset);
+      target.setHours(hour, minute, 0, 0);
+      if (dayOffset === null && target.getTime() <= now.getTime() + 20000) target.setDate(target.getDate() + 1);
+    }
+    if (!(target.getTime() > now.getTime() + 20000)) return null;
+
+    spans.sort((a, b) => a[0] - b[0]);
+    const first = spans[0][0];
+    const last = Math.max(...spans.map(span => span[1]));
+    let rest = text;
+    for (const [a, b] of spans.slice().reverse()) rest = rest.slice(0, a) + " " + rest.slice(b);
+    return {
+      ms: target.getTime(),
+      before: text.slice(0, first).trim(),
+      after: text.slice(last).trim(),
+      rest: rest.replace(/\s+/g, " ").trim()
+    };
+  }
+
+  const SEARCH_STOPWORDS = new Set(("quando mi ha hanno detto scritto mandato dato parlato nei nelle negli nella tra i il lo la le gli l un una uno di da a ad con che e messaggi messaggio chat conversazioni conversazione cerca cercami trova per su sul sulla miei mie mio mia parola frase dove chi cosa ho hai abbiamo era sono stato aveva riguardo riguarda sull dell della dello dei delle in del al alla allo ai alle nel se mai ancora").split(" "));
+  function extractKeywords(text) {
+    return normalize(text).split(" ").filter(word => word.length >= 3 && !SEARCH_STOPWORDS.has(word));
+  }
+
+  // Cerca nel testo il nome di un contatto (nome mostrato o alias). Restituisce contatto e resto.
+  function findContactInText(text, contacts) {
+    const padded = " " + normalize(text) + " ";
+    let best = null;
+    for (const contact of contacts) {
+      for (const candidate of [contact.name, ...(contact.aliases || [])]) {
+        const name = normalize(candidate);
+        if (!name) continue;
+        if (padded.includes(" " + name + " ")) {
+          if (!best || name.length > best.length) best = { contact, length: name.length, name };
+        } else {
+          for (const token of name.split(" ")) {
+            if (token.length >= 3 && padded.includes(" " + token + " ") && (!best || token.length > best.length)) {
+              best = { contact, length: token.length, name: token };
+            }
+          }
+        }
+      }
+    }
+    if (!best) return null;
+    return { contact: best.contact, rest: padded.replace(" " + best.name + " ", " ").replace(/\s+/g, " ").trim() };
+  }
+
+  function speakTime(date) {
+    const h = date.getHours(), m = date.getMinutes();
+    return `alle ${h}${m ? " e " + m : ""}`;
+  }
+  function dayLabel(ms, now = new Date()) {
+    const day = new Date(ms); day.setHours(0, 0, 0, 0);
+    const today = new Date(now.getTime()); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((day.getTime() - today.getTime()) / 86400000);
+    if (diff === 0) return "oggi";
+    if (diff === 1) return "domani";
+    if (diff === 2) return "dopodomani";
+    if (diff === -1) return "ieri";
+    return new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" }).format(new Date(ms));
+  }
+  function formatWhen(ms, now = new Date()) { return `${dayLabel(ms, now)} ${speakTime(new Date(ms))}`; }
+  // END-ASSISTANT-PURE
+
+  let pendingSchedule = null;   // { stage: "text" | "when" | "confirm", kind, contact, text, whenMs, expiresAt }
+  let lastContext = null;       // ultimo contatto di cui si è letto o a cui si è scritto
+  const YES_WORDS = /^(?:si|certo|confermo|conferma|ok|va bene|esatto|procedi|fallo|si grazie|si confermo)(?: pure)?$/;
+  const CONTEXT_MS = 5 * 60 * 1000;
+
+  function clip(text, length = 280) {
+    const value = String(text || "").replace(/\s+/g, " ").trim();
+    return value.length > length ? value.slice(0, length - 1) + "…" : value;
+  }
+  function setContext(contact) { lastContext = { uid: contact.uid, name: contact.name, at: Date.now() }; }
+  function rawTail(pattern) {
+    const match = String(state.lastTranscript || "").replace(/[.!?]+$/, "").trim().match(pattern);
+    return match ? (match[match.length - 1] || "").trim() : "";
+  }
+
+  async function resolveOneContact(spokenName, purpose) {
+    const contacts = await window.EnclaveMessaging.listContacts();
+    const matches = matchContacts(spokenName, contacts);
+    if (!matches.length) {
+      speak(contacts.length
+        ? `Non trovo nessun contatto chiamato ${spokenName}. Ho trovato: ${contacts.slice(0, 5).map(c => c.name).join(", ")}.`
+        : "Non trovo contatti. Apri prima una chat con la persona.");
+      return null;
+    }
+    if (matches.length > 1) {
+      speak(`Ho trovato più contatti: ${matches.map(m => m.name).join(", ")}. Ripeti ${purpose} con il nome completo.`);
+      return null;
+    }
+    return matches[0];
+  }
+
+  // «cosa mi ha scritto Anna»: legge gli ultimi messaggi non letti, altrimenti gli ultimi tre.
+  async function readFrom(spokenName) {
+    try {
+      const contact = await resolveOneContact(spokenName, "la richiesta");
+      if (!contact) return;
+      const items = await window.EnclaveInbox.recentMessages(contact.uid, 20);
+      setContext(contact);
+      const theirs = items.filter(item => !item.mine);
+      if (!theirs.length) { speak(`Non ci sono messaggi di ${contact.name}.`); return; }
+      const unread = theirs.filter(item => item.unread).reverse();
+      const chosen = (unread.length ? unread : theirs.slice(0, 3).reverse());
+      if (chosen.length > 4) {
+        const lines = chosen.map(item => ({ from: contact.name, text: item.text, at: dayLabel(item.at) + " " + speakTime(new Date(item.at)) }));
+        speak(`${contact.name} ti ha scritto ${chosen.length} messaggi. Te li riassumo.`);
+        await speakSummary(lines);
+        return;
+      }
+      const parts = chosen.map(item => `«${clip(item.text)}»`);
+      const stamp = chosen[chosen.length - 1].at ? `, ${dayLabel(chosen[chosen.length - 1].at)} ${speakTime(new Date(chosen[chosen.length - 1].at))}` : "";
+      speak(`${contact.name} ti ha scritto${stamp}: ${parts.join(". Poi: ")}. Vuoi rispondere? Dì rispondi e il testo.`);
+    } catch (error) {
+      console.error("Lettura messaggi:", error);
+      speak("Non riesco a leggere i messaggi in questo momento.");
+    }
+  }
+
+  async function speakSummary(lines) {
+    try {
+      const summary = await window.EnclaveInbox.summarize(lines);
+      speak(summary || "Non c'è molto da riassumere.");
+    } catch (error) {
+      console.error("Riassunto messaggi:", error);
+      speak("Non riesco a riassumere i messaggi in questo momento.");
+    }
+  }
+
+  async function summarizeChat(spokenName) {
+    try {
+      const contact = await resolveOneContact(spokenName, "la richiesta");
+      if (!contact) return;
+      const items = (await window.EnclaveInbox.recentMessages(contact.uid, 30)).reverse();
+      setContext(contact);
+      if (!items.length) { speak(`Non ci sono messaggi con ${contact.name}.`); return; }
+      speak(`Riassumo la chat con ${contact.name}.`);
+      await speakSummary(items.map(item => ({ from: item.mine ? "Io" : contact.name, text: item.text, at: dayLabel(item.at) + " " + speakTime(new Date(item.at)) })));
+    } catch (error) {
+      console.error("Riassunto chat:", error);
+      speak("Non riesco a leggere la chat in questo momento.");
+    }
+  }
+
+  // «cosa mi sono perso»: conta i non letti per contatto e li legge (o li riassume se sono tanti).
+  async function readUnread() {
+    try {
+      const groups = await window.EnclaveInbox.unread();
+      if (!groups.length) { speak("Non hai messaggi non letti."); return; }
+      const total = groups.reduce((sum, group) => sum + group.messages.length, 0);
+      const counts = groups.map(group => `${group.messages.length} da ${group.name}`).join(", ");
+      if (groups.length === 1) setContext({ uid: groups[0].uid, name: groups[0].name });
+      if (total <= 4) {
+        const spoken = groups.map(group => `${group.name}: ${group.messages.map(m => `«${clip(m.text, 200)}»`).join(". ")}`).join(". ");
+        speak(`Hai ${total} messaggi non letti: ${counts}. ${spoken}.`);
+        return;
+      }
+      const lines = groups.flatMap(group => group.messages.map(m => ({ from: group.name, text: m.text, at: dayLabel(m.at) + " " + speakTime(new Date(m.at)) })));
+      pendingAction = { type: "summarizeUnread", lines, expiresAt: Date.now() + 20000 };
+      speak(`Hai ${total} messaggi non letti: ${counts}. Vuoi che te li riassuma? Dì sì.`);
+    } catch (error) {
+      console.error("Messaggi non letti:", error);
+      speak("Non riesco a controllare i messaggi in questo momento.");
+    }
+  }
+
+  // «rispondi arrivo tra dieci minuti» (al contatto appena letto) / «rispondi a Anna …»
+  async function replyTo(spokenName, text) {
+    try {
+      let target = null;
+      if (spokenName) {
+        target = await resolveOneContact(spokenName, "la risposta");
+        if (!target) return;
+      } else if (lastContext && Date.now() - lastContext.at < CONTEXT_MS) {
+        target = { uid: lastContext.uid, name: lastContext.name };
+      } else {
+        speak("A chi devo rispondere? Dì per esempio: rispondi a Marco.");
+        return;
+      }
+      setContext(target);
+      if (text) { await sendDraft(target, text); return; }
+      pendingMessage = { stage: "text", uid: target.uid, name: target.name, expiresAt: Date.now() + DRAFT_WAIT_MS };
+      speak(`Cosa vuoi rispondere a ${target.name}?`);
+    } catch (error) {
+      console.error("Risposta vocale:", error);
+      speak("Non riesco a rispondere in questo momento.");
+    }
+  }
+
+  async function searchMessages(query) {
+    try {
+      const contacts = await window.EnclaveMessaging.listContacts();
+      const found = findContactInText(query, contacts);
+      const keywords = extractKeywords(found ? found.rest : query);
+      if (!keywords.length) { speak("Cosa devo cercare? Dì per esempio: cerca nei messaggi la parola indirizzo."); return; }
+      const results = await window.EnclaveInbox.search(found ? found.contact.uid : null, keywords);
+      diagnostic("Ricerca messaggi", `${keywords.join(" ")} → ${results.length} risultati`);
+      if (!results.length) {
+        speak(`Non ho trovato messaggi con ${keywords.join(" e ")}${found ? ` nella chat con ${found.contact.name}` : ""}.`);
+        return;
+      }
+      const spoken = results.slice(0, 2).map(r => `${dayLabel(r.at)} ${speakTime(new Date(r.at))}, ${r.mine ? "hai scritto a" : "ti ha scritto"} ${r.name}: «${clip(r.text, 220)}»`);
+      speak(`Ho trovato ${results.length === 5 ? "almeno 5" : results.length} ${results.length === 1 ? "messaggio" : "messaggi"}. ${spoken.join(". Poi ")}.`);
+      if (!found) setContext({ uid: results[0].uid, name: results[0].name });
+    } catch (error) {
+      console.error("Ricerca messaggi:", error);
+      speak("Non riesco a cercare nei messaggi in questo momento.");
+    }
+  }
+
+  // ---- Messaggi programmati e promemoria
+  function advanceSchedule(item) {
+    item.expiresAt = Date.now() + DRAFT_WAIT_MS;
+    pendingSchedule = item;
+    if (!item.text) {
+      item.stage = "text";
+      speak(item.kind === "reminder" ? "Cosa devo ricordarti?" : `Cosa vuoi scrivere a ${item.contact.name}?`);
+    } else if (!item.whenMs) {
+      item.stage = "when";
+      speak(item.kind === "reminder" ? "Quando vuoi che te lo ricordi? Dì per esempio domani alle otto." : "Quando lo invio? Dì per esempio domani alle otto.");
+    } else if (item.kind === "message") {
+      item.stage = "confirm";
+      speak(`Programmo per ${item.contact.name} ${formatWhen(item.whenMs)}: «${clip(item.text, 200)}». Confermi?`);
+    } else {
+      void commitSchedule(item);
+    }
+  }
+
+  async function commitSchedule(item) {
+    pendingSchedule = null;
+    try {
+      await window.EnclaveInbox.schedule({
+        kind: item.kind,
+        contactUid: item.contact?.uid,
+        recipientName: item.contact?.name,
+        text: item.text,
+        whenMs: item.whenMs
+      });
+      speak(item.kind === "reminder"
+        ? `Va bene, te lo ricordo ${formatWhen(item.whenMs)}.`
+        : `Fatto, il messaggio per ${item.contact.name} partirà ${formatWhen(item.whenMs)}.`);
+    } catch (error) {
+      console.error("Programmazione:", error);
+      speak("Non sono riuscito a programmarlo. Riprova tra poco.");
+    }
+  }
+
+  async function startScheduledMessage(spokenName, when, inlineText) {
+    try {
+      const contact = await resolveOneContact(spokenName, "la richiesta");
+      if (!contact) return;
+      setContext(contact);
+      const text = inlineText ? inlineText.charAt(0).toUpperCase() + inlineText.slice(1) : "";
+      advanceSchedule({ kind: "message", contact, text, whenMs: when ? when.ms : 0 });
+    } catch (error) {
+      console.error("Messaggio programmato:", error);
+      speak("Non riesco a leggere i tuoi contatti in questo momento.");
+    }
+  }
+
+  function startReminder(rest) {
+    const when = extractWhen(rest);
+    const base = (when ? when.rest : rest).replace(/^(?:di|che|per|da)\s+/, "").trim();
+    const text = base ? base.charAt(0).toUpperCase() + base.slice(1) : "";
+    advanceSchedule({ kind: "reminder", text, whenMs: when ? when.ms : 0 });
+  }
+
+  async function handlePendingSchedule(transcript) {
+    const item = pendingSchedule;
+    if (!item) return false;
+    if (Date.now() > item.expiresAt) { pendingSchedule = null; return false; }
+    const spoken = normalize(transcript);
+    if (CANCEL_DRAFT.test(spoken)) {
+      pendingSchedule = null;
+      speak("Va bene, ho annullato.");
+      return true;
+    }
+    if (item.stage === "text") {
+      item.text = transcript.replace(/^\s*(?:(?:ehi|ei|hey)[\s,]+)?enclave[\s,:.\-]*/i, "").trim();
+      if (!item.text) return true;
+      // Se nella frase c'è già l'orario («tra un'ora, compra il pane») lo si usa.
+      if (!item.whenMs) {
+        const embedded = extractWhen(normalize(item.text));
+        if (embedded) { item.whenMs = embedded.ms; if (item.kind === "reminder" && embedded.rest) item.text = embedded.rest.charAt(0).toUpperCase() + embedded.rest.slice(1); }
+      }
+      advanceSchedule(item);
+      return true;
+    }
+    if (item.stage === "when") {
+      const when = extractWhen(spoken);
+      if (!when) {
+        item.expiresAt = Date.now() + DRAFT_WAIT_MS;
+        speak("Non ho capito quando. Dì per esempio domani alle otto, oppure tra venti minuti.");
+        return true;
+      }
+      item.whenMs = when.ms;
+      advanceSchedule(item);
+      return true;
+    }
+    if (item.stage === "confirm") {
+      if (YES_WORDS.test(spoken)) { await commitSchedule(item); return true; }
+      if (/^(?:no|non|stop|basta)\b/.test(spoken)) { pendingSchedule = null; speak("Va bene, non lo programmo."); return true; }
+      item.expiresAt = Date.now() + DRAFT_WAIT_MS;
+      speak("Dì sì per confermare oppure annulla.");
+      return true;
+    }
+    return false;
+  }
+
+  async function listSchedule() {
+    try {
+      const items = await window.EnclaveInbox.listScheduled();
+      if (!items.length) { speak("Non hai promemoria né messaggi programmati."); return; }
+      const parts = items.slice(0, 4).map(item => item.kind === "reminder"
+        ? `un promemoria ${formatWhen(item.whenMs)}: ${clip(item.text, 120)}`
+        : `un messaggio a ${item.recipientName} ${formatWhen(item.whenMs)}`);
+      speak(`Hai ${items.length} ${items.length === 1 ? "elemento in programma" : "elementi in programma"}: ${parts.join(". Poi ")}.`);
+    } catch (error) {
+      console.error("Elenco programmati:", error);
+      speak("Non riesco a leggere i tuoi promemoria in questo momento.");
+    }
+  }
+
+  async function cancelNextScheduled(kind) {
+    try {
+      const items = (await window.EnclaveInbox.listScheduled()).filter(item => !kind || item.kind === kind);
+      if (!items.length) { speak(kind === "reminder" ? "Non hai promemoria da annullare." : kind === "message" ? "Non hai messaggi programmati da annullare." : "Non c'è nulla da annullare."); return; }
+      const next = items[0];
+      await window.EnclaveInbox.cancelScheduled(next.id);
+      speak(next.kind === "reminder"
+        ? `Ho annullato il promemoria ${formatWhen(next.whenMs)}.`
+        : `Ho annullato il messaggio per ${next.recipientName} previsto ${formatWhen(next.whenMs)}.`);
+    } catch (error) {
+      console.error("Annullamento programmato:", error);
+      speak("Non sono riuscito ad annullarlo.");
+    }
+  }
+
   function runLocalCommand(raw) {
     const plainValue = normalize(raw)
       .replace(/\b(per favore|per piacere|grazie)\b/g, " ")
       .replace(/\s+/g, " ").trim();
     const value = canonicalizeCommand(plainValue);
+
+    // ---- Assistente messaggi ----
+    if (window.EnclaveInbox && window.EnclaveMessaging) {
+      // «cosa mi sono perso» / «ho messaggi non letti»
+      if (/^(?:cosa|che cosa) mi sono perso$|^(?:ho|ci sono|c e)\s+(?:dei\s+|nuovi\s+)?messaggi(?:\s+(?:nuovi|non letti))?$|^(?:leggi|dimmi)\s+(?:i\s+)?(?:nuovi\s+)?messaggi(?:\s+non letti)?$|^messaggi non letti$/.test(plainValue)) {
+        void readUnread();
+        return true;
+      }
+      // «cosa mi ha scritto Anna» / «leggi i messaggi di Anna»
+      const readMatch = plainValue.match(/^(?:(?:cosa|che cosa)\s+(?:mi\s+)?(?:ha|hanno)\s+(?:scritto|mandato|detto)\s+|(?:leggi|leggimi|dimmi)\s+(?:gli\s+)?(?:ultimi\s+)?(?:i\s+)?messaggi\s+(?:di|da)\s+|ultimi messaggi\s+(?:di|da)\s+)(.+)$/);
+      if (readMatch) { void readFrom(readMatch[1]); return true; }
+      // «riassumi la chat con Anna»
+      const summaryMatch = plainValue.match(/^(?:riassumi|riassumimi|fammi un riassunto di)\s+(?:la chat|la conversazione|i messaggi|le chat)\s+(?:con|di|da)\s+(.+)$/);
+      if (summaryMatch) { void summarizeChat(summaryMatch[1]); return true; }
+      // «rispondi …» / «rispondi a Anna …»
+      if (/^(?:rispondi|rispondigli|rispondile)\b/.test(plainValue)) {
+        const tail = plainValue.replace(/^(?:rispondi|rispondigli|rispondile)\s*/, "");
+        const toNamed = tail.match(/^(?:a|ad)\s+(.+?)(?:\s+(?:dicendo(?:gli|le)?|che dice|con scritto|scrivendo)\s+(.+))?$/);
+        if (toNamed) {
+          const rawText = toNamed[2] ? rawTail(/(?:dicendo(?:gli|le)?|che dice|con scritto|scrivendo)[\s,:.\-]+(.+)$/i) : "";
+          void replyTo(toNamed[1], rawText || toNamed[2] || "");
+        } else {
+          const rawText = rawTail(/(?:rispondi|rispondigli|rispondile)[\s,:.\-]*(.+)$/i);
+          void replyTo("", rawText || tail);
+        }
+        return true;
+      }
+      // «cerca nei messaggi …» / «quando Marco mi ha dato l'indirizzo»
+      const searchMatch = plainValue.match(/^(?:cerca|cercami|trova)\s+(?:nei|tra i|nelle|nella|tra le)\s+(?:miei\s+)?(?:messaggi|chat|conversazioni)\s*(.*)$/) ||
+        plainValue.match(/^quando\s+(.+?\s+(?:mi\s+)?(?:ha|hanno)\s+(?:scritto|detto|mandato|dato|parlato).*)$/);
+      if (searchMatch) { void searchMessages(searchMatch[1]); return true; }
+      // «ricordami di …»
+      const remindMatch = plainValue.match(/^(?:ricordami|ricorda mi|(?:imposta|crea|fammi|metti)\s+un\s+promemoria|promemoria)\s*(.*)$/);
+      if (remindMatch) { startReminder(remindMatch[1]); return true; }
+      // «programma un messaggio a Marco …»
+      const scheduleMatch = plainValue.match(/^(?:programma|pianifica|schedula)\s+(?:un\s+)?messaggio\s+(?:a|ad|per)\s+(.+)$/);
+      if (scheduleMatch) {
+        const when = extractWhen(scheduleMatch[1]);
+        const inline = (when ? when.after : scheduleMatch[1]).match(/(?:^|\s)(?:dicendo(?:gli|le)?|che dice|con scritto|scrivendo)\s+(.+)$/);
+        const namePart = (when ? when.before : scheduleMatch[1]).replace(/\s+(?:dicendo(?:gli|le)?|che dice|con scritto|scrivendo)\s+.+$/, "").replace(/\s+(?:per|entro|di|da)$/, "").trim();
+        void startScheduledMessage(namePart, when, inline ? inline[1] : (when && when.after ? when.after : ""));
+        return true;
+      }
+      // «quali promemoria ho» / «cosa ho in programma»
+      if (/^(?:quali|che)\s+(?:promemoria|messaggi programmati)\s+(?:ho|ci sono)$|^cosa ho in programma$|^(?:mostrami|elenca|dimmi)\s+(?:i\s+)?(?:promemoria|messaggi programmati)$/.test(plainValue)) {
+        void listSchedule();
+        return true;
+      }
+      // «annulla il prossimo promemoria»
+      const cancelMatch = plainValue.match(/^(?:annulla|cancella|elimina)\s+(?:il\s+)?(?:prossimo\s+)?(promemoria|messaggio programmato)$/);
+      if (cancelMatch) { void cancelNextScheduled(cancelMatch[1] === "promemoria" ? "reminder" : "message"); return true; }
+    }
 
     // «chiama Marco»
     const callMatch = plainValue.match(CALL_COMMAND);
@@ -1180,6 +1644,16 @@
 
     // «invia messaggio a Marco» / «scrivi a Marco dicendo ciao»
     const sendMatch = plainValue.match(SEND_COMMAND);
+    if (sendMatch && window.EnclaveInbox) {
+      // «scrivi a Marco domani alle otto buon compleanno» → messaggio programmato
+      const scheduled = extractWhen(sendMatch[1]);
+      if (scheduled) {
+        const namePart = scheduled.before.replace(/\s+(?:per|entro|di|da|dicendo(?:gli|le)?|che dice)$/, "").trim();
+        const inlineText = scheduled.after.replace(/^(?:dicendo(?:gli|le)?|che dice|con scritto|scrivendo)\s+/, "");
+        void startScheduledMessage(namePart, scheduled, inlineText);
+        return true;
+      }
+    }
     if (sendMatch) {
       const inline = sendMatch[1].match(/^(.+?)\s+(?:dicendo(?:gli|le)?|che dice|scrivendo(?:gli|le)?|con scritto)\s+(.+)$/);
       void startMessageDraft(inline ? inline[1] : sendMatch[1], inline ? inline[2] : "");
@@ -1293,6 +1767,7 @@
 
     // Bozza di messaggio in corso: la frase è il testo (o l'annullamento).
     if (pendingAction && await handlePendingAction(transcript)) return;
+    if (pendingSchedule && await handlePendingSchedule(transcript)) return;
     if (pendingMessage && await handlePendingMessage(transcript)) return;
 
     // Modalità normale: senza bolla attiva serve «Ehi Enclave»; il resto viene scartato.
