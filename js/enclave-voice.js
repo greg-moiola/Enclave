@@ -17,6 +17,7 @@
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   const state = {
     enabled: false,
+    starting: false,
     listening: false,
     speaking: false,
     inConversation: false,
@@ -276,6 +277,49 @@
     return !!overlay && !overlay.classList.contains("hidden");
   }
 
+  let voiceRecoveryAt = 0;
+  let voiceRecoveryTimer = null;
+
+  function recoverVoiceSession(reason) {
+    if (!state.enabled || state.busy || state.speaking || callActive()) return;
+    const now = Date.now();
+    if (now - voiceRecoveryAt < 5000 || voiceRecoveryTimer) return;
+    voiceRecoveryAt = now;
+    diagnostic("Ripristino ascolto", reason);
+    const wasStandby = state.standby;
+    voiceRecoveryTimer = setTimeout(async () => {
+      voiceRecoveryTimer = null;
+      if (!state.enabled || state.busy || state.speaking || callActive()) return;
+      state.enabled = false;
+      state.listening = false;
+      releaseMicrophone();
+      state.standby = wasStandby;
+      setOrbState();
+      await startVoice({ automatic: true, standby: wasStandby, silentFailure: true });
+    }, 350);
+  }
+
+  function superviseActiveVoice() {
+    if (!state.enabled || state.starting || state.busy || state.speaking || callActive() || document.hidden) return;
+    const tracks = state.stream?.getAudioTracks?.() || [];
+    if (!tracks.length || tracks.every(track => track.readyState === "ended") ||
+        state.audioContext?.state === "closed") {
+      recoverVoiceSession("Il flusso audio o AudioContext si è interrotto.");
+      return;
+    }
+    if (state.audioContext?.state === "suspended" || state.audioContext?.state === "interrupted") {
+      state.audioContext.resume().then(() => {
+        if (state.enabled && !state.busy && !state.speaking && state.audioContext?.state === "running") {
+          startCaptureLoop();
+        }
+      }).catch(error => diagnostic("Audio in attesa di riattivazione", error?.message || error));
+      return;
+    }
+    if (state.audioContext?.state === "running" && !state.raf && !state.recorder) {
+      startCaptureLoop();
+    }
+  }
+
   function superviseStandby() {
     // Durante una chiamata il microfono serve alla chiamata: Voice si ferma e poi riprende.
     if (callActive()) {
@@ -289,6 +333,9 @@
     } else if (state.standby && state.enabled) {
       stopStandby();
     }
+    // Il controllo non si limita ad avviare Voice: verifica anche che la sessione
+    // già attiva stia davvero acquisendo audio e la ripristina se il browser la interrompe.
+    superviseActiveVoice();
   }
   setInterval(superviseStandby, 1500);
   setTimeout(superviseStandby, 1200);
@@ -369,7 +416,7 @@
 
   // Come viene PRONUNCIATO «Enclave» dalla sintesi vocale. Se la voce lo legge male,
   // prova "Enclave" (semplice), "Enclàve" o "En-clave".
-  const SPOKEN_ENCLAVE = "En clave";
+  const SPOKEN_ENCLAVE = "ènclave";
 
   function cleanForSpeech(value) {
     return String(value || "")
@@ -1779,6 +1826,30 @@
     return false;
   }
 
+  function respondToSocialPhrase(value) {
+    const phrase = normalize(value);
+    const thanks = new Set([
+      "grazie", "grazie mille", "mille grazie", "ti ringrazio",
+      "molto gentile", "gentilissimo", "gentilissima",
+      "ok grazie", "okay grazie", "va bene grazie", "perfetto grazie",
+      "a posto grazie", "tutto chiaro grazie", "sei stato gentile"
+    ]);
+    const greetings = new Set(["ciao", "salve", "buongiorno", "buonasera", "buonanotte"]);
+    if (thanks.has(phrase)) {
+      speak("Di nulla! Sono qui quando hai bisogno.");
+      return true;
+    }
+    if (greetings.has(phrase)) {
+      const greeting = phrase === "buonanotte" ? "Buonanotte!" :
+        phrase === "buongiorno" ? "Buongiorno!" :
+        phrase === "buonasera" ? "Buonasera!" :
+        phrase === "salve" ? "Salve!" : "Ciao!";
+      speak(greeting + " Dimmi pure.");
+      return true;
+    }
+    return false;
+  }
+
   async function processTranscript(raw, rewritten = false) {
     const transcript = repairTranscript(String(raw || "").trim());
     if (!transcript || !state.enabled || state.busy) return;
@@ -1873,6 +1944,10 @@
         if (!command) return;
       }
     }
+
+    // Le formule sociali brevi non devono generare risposte prolisse o ripetere
+    // inutilmente il nome dell'assistente tramite il modello.
+    if (respondToSocialPhrase(command)) return;
 
     if (runLocalCommand(command)) return;
     if (looksLikeFailedCommand(command)) {
@@ -2205,6 +2280,7 @@
 
     // Request the browser permission immediately when activation comes from a user gesture (for example, opening FUTURE).
     state.enabled = true;
+    state.starting = true;
     state.inConversation = false;
     state.awaitingWakeWord = false;
     state.lastError = "";
@@ -2216,6 +2292,11 @@
       if (!options.automatic) state.audioContext = new AudioContextClass();
       state.stream = await streamPromise;
       if (!state.enabled) { releaseMicrophone(); return false; }
+      state.stream.getAudioTracks().forEach(track => {
+        track.addEventListener("ended", () => {
+          if (state.enabled) recoverVoiceSession("Il browser ha terminato la traccia del microfono.");
+        });
+      });
       if (!state.audioContext || state.audioContext.state === "closed") state.audioContext = new AudioContextClass();
       const context = state.audioContext;
       state.source = context.createMediaStreamSource(state.stream);
@@ -2239,12 +2320,14 @@
       diagnostic("Microfono attivo", `AudioContext: ${context.state} · MediaRecorder: disponibile`);
       if (context.state === "running") startCaptureLoop();
       else diagnostic("Microfono pronto", "Tocca una volta la schermata FUTURE per attivare l'ascolto su questo browser.");
+      state.starting = false;
       emit("started", { capabilities: { mediaRecorder: true, transcription: true, speechSynthesis: true, mimeType: chooseMimeType() || "browser-default" } });
       return true;
     } catch (error) {
       console.error("Enclave Voice microphone:", error);
       state.lastError = error?.name || "microphone-error";
       diagnostic("ERRORE MICROFONO", state.lastError);
+      state.starting = false;
       state.enabled = false;
       releaseMicrophone();
       setOrbState();
@@ -2261,6 +2344,7 @@
     hideMini();
     state.standby = false;
     state.enabled = false;
+    state.starting = false;
     state.inConversation = false;
     state.awaitingWakeWord = false;
     state.busy = false;
