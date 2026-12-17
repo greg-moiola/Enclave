@@ -53,14 +53,14 @@
   const SILENCE_MS = 700;
   // In standby la frase di attivazione è breve: concediamo più margine
   // prima di chiudere la registrazione e inviarla alla trascrizione.
-  const STANDBY_SILENCE_MS = 1050;
+  const STANDBY_SILENCE_MS = 1400;
   const CONVERSATION_IDLE_MS = 25000;
   const POST_SPEECH_PAUSE_MS = 180;
   const MAX_UTTERANCE_MS = 30000;
   const MIN_UTTERANCE_MS = 350;
   // Quanto audio PRIMA del rilevamento della voce viene conservato: la soglia di volume scatta
   // dopo l'inizio della frase, e senza pre-roll Whisper riceveva «pri chat» invece di «apri chat».
-  const PREROLL_MS = 650;
+  const PREROLL_MS = 900;
   const STOP = /^(?:stop|ferma|basta|termina|chiudi)(?:\s+(?:enclave voice|la voce|ascolto|conversazione))?$/i;
 
   // L'avvio AUTOMATICO dell'ascolto richiede il consenso esplicito salvato nel profilo
@@ -448,7 +448,7 @@
   function repairTranscript(value) {
     return String(value || "")
       .replace(/\b(?:in|en|un)\s+clave\b/gi, "Enclave")
-      .replace(/\b(?:encleiv|enclaiv|enclaive|encleve|enclaiw|enklave|inclave|incleiv|anclave|encleib)\b/gi, "Enclave");
+      .replace(/\b(?:encleiv|enclaiv|enclaive|encleve|enclaiw|enklave|inclave|incleiv|anclave|encleib|enclav|enclabe|enclava)\b/gi, "Enclave");
   }
 
   function stopCaptureLoop() {
@@ -762,7 +762,7 @@
     const greetings = new Set(["ehi", "ei", "hey", "hei", "e"]);
     const nameIndex = greetings.has(words[0]) ? 1 : 0;
     const candidate = words[nameIndex] || "";
-    const aliases = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave"]);
+    const aliases = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave", "enclava"]);
     const remainder = words.slice(nameIndex + 1).join(" ");
     // «Enclave AI» da solo è il nome del pannello, non «Ehi Enclave» + «ai».
     const isProductName = /^(?:ai|ia|a i|ei ai)$/.test(remainder);
@@ -951,7 +951,7 @@
   // Cerca «[ehi] Enclave» in qualunque punto della frase (basta che sia all'inizio o dopo un
   // richiamo come ehi/ok/ciao) e restituisce il testo da quel punto in avanti.
   const WAKE_GREETINGS = new Set(["ehi", "ei", "hey", "hei", "ehy", "ok", "okay", "ciao", "oh", "e"]);
-  const WAKE_ALIASES = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave"]);
+  const WAKE_ALIASES = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave", "enclava"]);
   function locateWake(normalized) {
     const words = normalized.split(" ").filter(Boolean);
     for (let i = 0; i < words.length; i++) {
@@ -1838,6 +1838,10 @@
       "a posto grazie", "tutto chiaro grazie", "sei stato gentile"
     ]);
     const greetings = new Set(["ciao", "salve", "buongiorno", "buonasera", "buonanotte"]);
+    const howAreYou = new Set([
+      "come stai", "come va", "come stai oggi", "come va oggi",
+      "come te la passi", "come ti senti", "tutto bene", "tutto a posto"
+    ]);
     if (thanks.has(phrase)) {
       speak("Di nulla! Sono qui quando hai bisogno.");
       return true;
@@ -1850,7 +1854,20 @@
       speak(greeting + " Dimmi pure.");
       return true;
     }
+    if (howAreYou.has(phrase)) {
+      speak("Sto bene, grazie! E tu come stai?");
+      return true;
+    }
     return false;
+  }
+
+  // Il modello a volte usa il nome dell'assistente come vocativo iniziale
+  // («Enclav, …»). In una conversazione vocale naturale lo togliamo, senza
+  // alterare eventuali riferimenti a Enclave presenti nel resto della risposta.
+  function cleanAssistantReply(value) {
+    return String(value || "").trim()
+      .replace(/^(?:ehi\s+)?(?:enclave|enclav|encleiv|enclaiv|enclabe|enclaves)\s*[,.:;!—–-]\s*/i, "")
+      .trim();
   }
 
   async function processTranscript(raw, rewritten = false) {
@@ -1970,9 +1987,10 @@
     try {
       if (!window.EnclaveAI?.askFromVoice) throw new Error("Motore EnclaveAI non disponibile.");
       const aiStart = performance.now();
-      const answer = await window.EnclaveAI.askFromVoice(message);
+      const rawAnswer = await window.EnclaveAI.askFromVoice(message);
       turn.ai = Math.round(performance.now() - aiStart);
       if (!state.enabled) return false;
+      const answer = cleanAssistantReply(rawAnswer);
       if (!answer) throw new Error("EnclaveAI non ha restituito una risposta.");
       state.lastAIAnswer = answer;
       diagnostic("Risposta IA ricevuta", answer.slice(0, 220));
@@ -2233,10 +2251,10 @@
       // In attesa di «Ehi Enclave» si carica solo parlato chiaro (meno rumore inviato).
       const waiting = state.standby && !miniActive;
       // La parola di attivazione viene spesso detta piano: abbassiamo la soglia in standby.
-      const threshold = Math.max(waiting ? 0.010 : 0.014, state.noiseFloor * (waiting ? 2.15 : 2.8));
+      const threshold = Math.max(waiting ? 0.0075 : 0.014, state.noiseFloor * (waiting ? 1.8 : 2.8));
       if (rms > threshold) {
         if (!state.speechStartedAt) state.speechStartedAt = now;
-        if (now - state.speechStartedAt >= (waiting ? 95 : 120)) {
+        if (now - state.speechStartedAt >= (waiting ? 70 : 120)) {
           try { beginRecording(now); } catch (_) { stopVoice("recording-error"); }
         }
       } else state.speechStartedAt = 0;
