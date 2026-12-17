@@ -9916,12 +9916,48 @@ async function requestEnclaveAIAnswer(idToken, messages) {
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
         body: JSON.stringify({
             action: "enclaveai",
-            messages: messagesForEnclaveAI(messages)
+            messages: messagesForEnclaveAI(messages),
+            clientContext: {
+                now: new Date().toISOString(),
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+            }
         })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Servizio temporaneamente non disponibile (${response.status}).`);
-    return typeof result.answer === "string" ? result.answer.trim() : "";
+    return {
+        answer: typeof result.answer === "string" ? result.answer.trim() : "",
+        action: result.action && typeof result.action === "object" ? result.action : null
+    };
+}
+
+async function executeEnclaveAIReminderAction(action) {
+    if (!action || action.type !== "schedule_reminder") return null;
+
+    const reminderText = typeof action.text === "string" ? action.text.trim() : "";
+    const whenMs = typeof action.sendAt === "string" ? Date.parse(action.sendAt) : NaN;
+
+    if (!reminderText || reminderText.length > 4000) {
+        throw new Error("Il testo del promemoria non è valido. Riprova specificando cosa devo ricordarti.");
+    }
+    if (!Number.isFinite(whenMs) || whenMs < Date.now() + 15000) {
+        throw new Error("Non sono riuscito a determinare un orario futuro valido. Specifica nuovamente quando vuoi il promemoria.");
+    }
+    if (!window.EnclaveInbox || typeof window.EnclaveInbox.schedule !== "function") {
+        throw new Error("La funzione di programmazione dei promemoria non è disponibile.");
+    }
+
+    await window.EnclaveInbox.schedule({
+        kind: "reminder",
+        text: reminderText,
+        whenMs
+    });
+
+    const formattedTime = new Date(whenMs).toLocaleString("it-IT", {
+        dateStyle: "short",
+        timeStyle: "short"
+    });
+    return `Perfetto! Ho programmato il promemoria: “${reminderText}” per il ${formattedTime}.`;
 }
 
 // Converte l'immagine in JPEG ridimensionato per rispettare i limiti del Worker.
@@ -10123,7 +10159,19 @@ window.EnclaveAI = Object.freeze({
 
         try {
             const idToken = await user.getIdToken();
-            const answer = await requestEnclaveVoiceAnswer(idToken, enclaveAIHistory);
+            let answer = "";
+
+            // Le richieste vocali di promemoria passano dal Worker EnclaveAI,
+            // che può restituire un'azione strutturata da eseguire nel client.
+            if (/\\b(?:ricordami|promemoria|ricorda|ricordare)\\b/i.test(message)) {
+                const aiResult = await requestEnclaveAIAnswer(idToken, enclaveAIHistory);
+                answer = aiResult.action
+                    ? await executeEnclaveAIReminderAction(aiResult.action)
+                    : aiResult.answer;
+            } else {
+                answer = await requestEnclaveVoiceAnswer(idToken, enclaveAIHistory);
+            }
+
             if (!answer) throw new Error("Non sono riuscito a generare una risposta.");
             enclaveAIHistory.push({ role: "assistant", content: answer });
             enclaveAIHistory = enclaveAIHistory.slice(-12);
@@ -10600,7 +10648,10 @@ async function sendEnclaveAIMessage(event) {
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
         const idToken = await user.getIdToken();
-        let answer = await requestEnclaveAIAnswer(idToken, enclaveAIHistory);
+        const aiResult = await requestEnclaveAIAnswer(idToken, enclaveAIHistory);
+        let answer = aiResult.action
+            ? await executeEnclaveAIReminderAction(aiResult.action)
+            : aiResult.answer;
         if (!answer) answer = "Non sono riuscito a generare una risposta.";
         typing.remove();
         addEnclaveAIMessage("assistant", answer);
