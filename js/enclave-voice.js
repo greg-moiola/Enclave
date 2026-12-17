@@ -51,6 +51,9 @@
 
   // Allow natural pauses inside long sentences; the hard cap is a safety boundary.
   const SILENCE_MS = 700;
+  // In standby la frase di attivazione è breve: concediamo più margine
+  // prima di chiudere la registrazione e inviarla alla trascrizione.
+  const STANDBY_SILENCE_MS = 1050;
   const CONVERSATION_IDLE_MS = 25000;
   const POST_SPEECH_PAUSE_MS = 180;
   const MAX_UTTERANCE_MS = 30000;
@@ -2229,10 +2232,11 @@
       state.noiseFloor = state.noiseFloor * 0.96 + Math.min(rms, 0.04) * 0.04;
       // In attesa di «Ehi Enclave» si carica solo parlato chiaro (meno rumore inviato).
       const waiting = state.standby && !miniActive;
-      const threshold = Math.max(waiting ? 0.018 : 0.014, state.noiseFloor * (waiting ? 2.9 : 2.8));
+      // La parola di attivazione viene spesso detta piano: abbassiamo la soglia in standby.
+      const threshold = Math.max(waiting ? 0.010 : 0.014, state.noiseFloor * (waiting ? 2.15 : 2.8));
       if (rms > threshold) {
         if (!state.speechStartedAt) state.speechStartedAt = now;
-        if (now - state.speechStartedAt >= (waiting ? 150 : 120)) {
+        if (now - state.speechStartedAt >= (waiting ? 95 : 120)) {
           try { beginRecording(now); } catch (_) { stopVoice("recording-error"); }
         }
       } else state.speechStartedAt = 0;
@@ -2240,7 +2244,8 @@
       const threshold = Math.max(0.012, state.noiseFloor * 2.2);
       if (rms < threshold) {
         if (!state.silenceStartedAt) state.silenceStartedAt = now;
-        if (now - state.silenceStartedAt >= SILENCE_MS) finishRecording();
+        const waitingForWake = state.standby && !miniActive;
+        if (now - state.silenceStartedAt >= (waitingForWake ? STANDBY_SILENCE_MS : SILENCE_MS)) finishRecording();
       } else state.silenceStartedAt = 0;
       if (now - state.recordingStartedAt >= MAX_UTTERANCE_MS) finishRecording();
     }
@@ -2294,8 +2299,10 @@
       if (!state.enabled) { releaseMicrophone(); return false; }
       state.stream.getAudioTracks().forEach(track => {
         track.addEventListener("ended", () => {
-          if (state.enabled) recoverVoiceSession("Il browser ha terminato la traccia del microfono.");
-        });
+          if (state.enabled && !document.hidden && !callActive()) {
+            recoverVoiceSession("Il browser ha terminato la traccia del microfono.");
+          }
+        }, { once: true });
       });
       if (!state.audioContext || state.audioContext.state === "closed") state.audioContext = new AudioContextClass();
       const context = state.audioContext;
