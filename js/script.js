@@ -8484,6 +8484,10 @@ function openVoiceRecorderPanel() {
                     sendButton.disabled = false;
                     setRecordButton("preview", "▶", "Ascolta anteprima");
                     status.textContent = "Vocale pronto per l'invio";
+                    if (sendAfterRecordingStop) {
+                        sendAfterRecordingStop = false;
+                        queueMicrotask(() => sendButton.click());
+                    }
                 } else {
                     status.textContent = "Registrazione vuota. Riprova.";
                     setRecordButton("record", "●", "Avvia registrazione");
@@ -8497,6 +8501,7 @@ function openVoiceRecorderPanel() {
             setRecordButton("stop", "Ⅱ", "Metti in pausa");
             recordButton.disabled = false;
             recorderInstance.start();
+            sendButton.disabled = false;
             voiceRecordingTimer = setInterval(() => {
                 const elapsed = Math.floor((Date.now() - voiceRecordingStartedAt) / 1000);
                 timer.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
@@ -8520,15 +8525,13 @@ function openVoiceRecorderPanel() {
         } else if (mode === "stop") {
             if (voiceRecorder?.state === "recording" && typeof voiceRecorder.pause === "function") {
                 voiceRecorder.pause();
-                setRecordButton("finish", "■", "Termina registrazione");
+                setRecordButton("resume", "▶", "Riprendi registrazione");
                 panel.classList.add("is-paused");
                 status.textContent = "Registrazione in pausa";
                 if (voiceRecordingTimer) { clearInterval(voiceRecordingTimer); voiceRecordingTimer = null; }
             } else {
                 stopRecording();
             }
-        } else if (mode === "finish" && voiceRecorder?.state === "paused") {
-            stopRecording();
         } else if (mode === "resume" && voiceRecorder?.state === "paused") {
             voiceRecorder.resume();
             setRecordButton("stop", "Ⅱ", "Metti in pausa");
@@ -8552,8 +8555,16 @@ function openVoiceRecorderPanel() {
 
     deleteButton.addEventListener("click", cleanupRecording);
 
+    let sendAfterRecordingStop = false;
     sendButton.addEventListener("click", async () => {
-        if (!voiceRecordedBlob || sendButton.disabled) return;
+        if (sendButton.disabled) return;
+        if (voiceRecorder && voiceRecorder.state !== "inactive") {
+            sendAfterRecordingStop = true;
+            sendButton.disabled = true;
+            stopRecording();
+            return;
+        }
+        if (!voiceRecordedBlob) return;
         sendButton.disabled = true;
         recordButton.disabled = true;
         status.textContent = "Invio del messaggio vocale…";
