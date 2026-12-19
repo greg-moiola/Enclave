@@ -8520,13 +8520,15 @@ function openVoiceRecorderPanel() {
         } else if (mode === "stop") {
             if (voiceRecorder?.state === "recording" && typeof voiceRecorder.pause === "function") {
                 voiceRecorder.pause();
-                setRecordButton("resume", "▶", "Riprendi registrazione");
+                setRecordButton("finish", "■", "Termina registrazione");
                 panel.classList.add("is-paused");
                 status.textContent = "Registrazione in pausa";
                 if (voiceRecordingTimer) { clearInterval(voiceRecordingTimer); voiceRecordingTimer = null; }
             } else {
                 stopRecording();
             }
+        } else if (mode === "finish" && voiceRecorder?.state === "paused") {
+            stopRecording();
         } else if (mode === "resume" && voiceRecorder?.state === "paused") {
             voiceRecorder.resume();
             setRecordButton("stop", "Ⅱ", "Metti in pausa");
