@@ -1412,6 +1412,245 @@ function createEnclaveSettingsPanel() {
     advancedSection.className = "settings-tab-panel hidden";
     advancedSection.setAttribute("role", "tabpanel");
 
+    // Funzioni aggiuntive: calendario e promemoria personali.
+    const extraFunctionsButton = document.createElement("button");
+    extraFunctionsButton.type = "button";
+    extraFunctionsButton.className = "settings-option";
+    extraFunctionsButton.dataset.extraFunctions = "true";
+    extraFunctionsButton.setAttribute("aria-expanded", "false");
+    extraFunctionsButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✦</span><span class="settings-option-text"><span class="settings-option-title">Altre funzioni</span><span class="settings-option-description">Accedi agli strumenti personali di Enclave</span></span><span class="settings-extra-chevron" aria-hidden="true">›</span>';
+
+    const extraFunctionsSection = document.createElement("div");
+    extraFunctionsSection.className = "settings-extra-functions hidden";
+
+    const featureGrid = document.createElement("div");
+    featureGrid.className = "settings-feature-grid";
+
+    const createFeatureShortcut = (icon, name, description, type) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "settings-feature-card";
+        const iconElement = document.createElement("span");
+        iconElement.className = "settings-feature-icon";
+        iconElement.textContent = icon;
+        iconElement.setAttribute("aria-hidden", "true");
+        const copy = document.createElement("span");
+        copy.className = "settings-feature-copy";
+        const titleElement = document.createElement("span");
+        titleElement.className = "settings-feature-title";
+        titleElement.textContent = name;
+        const descriptionElement = document.createElement("span");
+        descriptionElement.className = "settings-feature-description";
+        descriptionElement.textContent = description;
+        const arrow = document.createElement("span");
+        arrow.className = "settings-feature-arrow";
+        arrow.textContent = "›";
+        copy.append(titleElement, descriptionElement);
+        button.append(iconElement, copy, arrow);
+        button.addEventListener("click", () => openFeatureDetail(type));
+        return button;
+    };
+
+    featureGrid.append(
+        createFeatureShortcut("▦", "Enclave Calendar", "Consulta gli eventi salvati nel tuo calendario", "calendar"),
+        createFeatureShortcut("◷", "Enclave Reminder", "Visualizza e gestisci tutti i tuoi promemoria", "reminders")
+    );
+    extraFunctionsSection.appendChild(featureGrid);
+
+    const featureDetail = document.createElement("section");
+    featureDetail.className = "settings-feature-detail hidden";
+    featureDetail.setAttribute("aria-live", "polite");
+
+    const featureDetailToolbar = document.createElement("div");
+    featureDetailToolbar.className = "settings-feature-toolbar";
+    const featureBackButton = document.createElement("button");
+    featureBackButton.type = "button";
+    featureBackButton.className = "settings-feature-back";
+    featureBackButton.textContent = "← Altre funzioni";
+    const featureRefreshButton = document.createElement("button");
+    featureRefreshButton.type = "button";
+    featureRefreshButton.className = "settings-feature-refresh";
+    featureRefreshButton.textContent = "Aggiorna";
+    featureDetailToolbar.append(featureBackButton, featureRefreshButton);
+
+    const featureDetailTitle = document.createElement("h3");
+    featureDetailTitle.className = "settings-feature-detail-title";
+    const featureDetailDescription = document.createElement("p");
+    featureDetailDescription.className = "settings-feature-detail-description";
+    const featureDetailStatus = document.createElement("p");
+    featureDetailStatus.className = "settings-feature-detail-status";
+    featureDetailStatus.setAttribute("role", "status");
+    const featureDetailList = document.createElement("div");
+    featureDetailList.className = "settings-feature-list";
+    featureDetail.append(featureDetailToolbar, featureDetailTitle, featureDetailDescription, featureDetailStatus, featureDetailList);
+
+    let activeFeatureType = null;
+
+    const showFeatureHome = () => {
+        activeFeatureType = null;
+        featureDetail.classList.add("hidden");
+        tabs.classList.remove("hidden");
+        normalSection.classList.remove("hidden");
+        advancedSection.classList.add("hidden");
+        normalTab.classList.add("is-active");
+        advancedTab.classList.remove("is-active");
+        normalTab.setAttribute("aria-selected", "true");
+        advancedTab.setAttribute("aria-selected", "false");
+    };
+
+    const appendFeatureEmptyState = message => {
+        const empty = document.createElement("p");
+        empty.className = "settings-feature-empty";
+        empty.textContent = message;
+        featureDetailList.appendChild(empty);
+    };
+
+    const createFeatureItem = (titleText, metaText, descriptionText, actionLabel, actionHandler) => {
+        const card = document.createElement("article");
+        card.className = "settings-feature-item";
+        const heading = document.createElement("h4");
+        heading.className = "settings-feature-item-title";
+        heading.textContent = titleText;
+        const meta = document.createElement("p");
+        meta.className = "settings-feature-item-meta";
+        meta.textContent = metaText;
+        card.append(heading, meta);
+        if (descriptionText) {
+            const description = document.createElement("p");
+            description.className = "settings-feature-item-description";
+            description.textContent = descriptionText;
+            card.appendChild(description);
+        }
+        if (actionLabel && actionHandler) {
+            const action = document.createElement("button");
+            action.type = "button";
+            action.className = "settings-feature-item-action";
+            action.textContent = actionLabel;
+            action.addEventListener("click", actionHandler);
+            card.appendChild(action);
+        }
+        return card;
+    };
+
+    const loadFeatureDetail = async () => {
+        if (!activeFeatureType) return;
+        const requestedType = activeFeatureType;
+        featureDetailList.replaceChildren();
+        featureDetailStatus.textContent = "Caricamento…";
+        featureRefreshButton.disabled = true;
+
+        try {
+            const user = auth.currentUser;
+            if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+
+            if (requestedType === "calendar") {
+                const snapshot = await getDocs(query(
+                    enclaveAIUserCollection("enclaveCalendar"),
+                    orderBy("startAt", "asc"),
+                    limit(100)
+                ));
+                if (activeFeatureType !== requestedType) return;
+                const events = snapshot.docs
+                    .map(item => ({ id: item.id, ...item.data() }))
+                    .filter(item => {
+                        const date = item.startAt?.toDate ? item.startAt.toDate() : new Date(item.startAt);
+                        return Number.isFinite(date.getTime()) && date.getTime() >= Date.now() - 86400000;
+                    });
+                featureDetailStatus.textContent = events.length
+                    ? events.length + (events.length === 1 ? " evento in programma" : " eventi in programma")
+                    : "";
+                if (!events.length) {
+                    appendFeatureEmptyState("Il calendario è ancora vuoto. Puoi aggiungere un evento chiedendolo a EnclaveAI.");
+                }
+                events.forEach(event => {
+                    const date = formatEnclaveAIDate(event.startAt);
+                    const details = [event.location, event.details].filter(Boolean).join(" · ");
+                    featureDetailList.appendChild(createFeatureItem(
+                        event.title || "Evento senza titolo",
+                        date,
+                        details,
+                        "Elimina evento",
+                        async buttonEvent => {
+                            const action = buttonEvent.currentTarget;
+                            action.disabled = true;
+                            try {
+                                await deleteDoc(doc(db, "users", user.uid, "enclaveCalendar", event.id));
+                                await loadFeatureDetail();
+                            } catch (error) {
+                                console.error("Errore eliminazione evento:", error);
+                                featureDetailStatus.textContent = "Non è stato possibile eliminare l'evento. Riprova.";
+                                action.disabled = false;
+                            }
+                        }
+                    ));
+                });
+            } else {
+                const reminders = (await listScheduledItems())
+                    .filter(item => item.kind === "reminder")
+                    .sort((a, b) => a.whenMs - b.whenMs);
+                if (activeFeatureType !== requestedType) return;
+                featureDetailStatus.textContent = reminders.length
+                    ? reminders.length + (reminders.length === 1 ? " promemoria salvato" : " promemoria salvati")
+                    : "";
+                if (!reminders.length) {
+                    appendFeatureEmptyState("Non hai ancora promemoria salvati. Puoi crearne uno parlando con Enclave o chiedendolo a EnclaveAI.");
+                }
+                reminders.forEach(reminder => {
+                    const when = reminder.whenMs
+                        ? new Date(reminder.whenMs).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" })
+                        : "Data non disponibile";
+                    featureDetailList.appendChild(createFeatureItem(
+                        reminder.text || "Promemoria",
+                        when,
+                        "",
+                        "Elimina promemoria",
+                        async buttonEvent => {
+                            const action = buttonEvent.currentTarget;
+                            action.disabled = true;
+                            try {
+                                await cancelScheduledItem(reminder.id);
+                                await loadFeatureDetail();
+                            } catch (error) {
+                                console.error("Errore eliminazione promemoria:", error);
+                                featureDetailStatus.textContent = "Non è stato possibile eliminare il promemoria. Riprova.";
+                                action.disabled = false;
+                            }
+                        }
+                    ));
+                });
+            }
+        } catch (error) {
+            console.error("Errore caricamento funzione Enclave:", error);
+            featureDetailStatus.textContent = error?.message || "Non è stato possibile caricare i dati. Riprova.";
+        } finally {
+            featureRefreshButton.disabled = false;
+        }
+    };
+
+    const openFeatureDetail = async type => {
+        activeFeatureType = type;
+        tabs.classList.add("hidden");
+        normalSection.classList.add("hidden");
+        advancedSection.classList.add("hidden");
+        featureDetail.classList.remove("hidden");
+        featureDetailTitle.textContent = type === "calendar" ? "Enclave Calendar" : "Enclave Reminder";
+        featureDetailDescription.textContent = type === "calendar"
+            ? "I tuoi eventi salvati su Enclave, in ordine cronologico."
+            : "Tutti i promemoria personali che hai programmato.";
+        await loadFeatureDetail();
+    };
+
+    extraFunctionsButton.addEventListener("click", () => {
+        const willOpen = extraFunctionsSection.classList.contains("hidden");
+        extraFunctionsSection.classList.toggle("hidden", !willOpen);
+        extraFunctionsButton.setAttribute("aria-expanded", String(willOpen));
+        const chevron = extraFunctionsButton.querySelector(".settings-extra-chevron");
+        if (chevron) chevron.textContent = willOpen ? "⌄" : "›";
+    });
+
+    featureBackButton.addEventListener("click", showFeatureHome);
+    featureRefreshButton.addEventListener("click", () => void loadFeatureDetail());
+
     const notificationsOption = document.createElement("div");
     notificationsOption.className = "settings-option notifications-settings-option";
     notificationsOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🔔</span><span class="settings-option-text"><span class="settings-option-title">Notifiche</span><span class="settings-option-description">Attiva o disattiva le notifiche di Enclave</span></span>';
@@ -1447,6 +1686,7 @@ function createEnclaveSettingsPanel() {
     rememberStatus.textContent = "La preferenza vale solo per questo dispositivo. Se premi Esci, dovrai accedere di nuovo.";
 
     normalSection.append(nicknameButton, themeButton, themeSection, wallpaperButton, wallpaperSection);
+    normalSection.append(extraFunctionsButton, extraFunctionsSection);
     const microphoneOption = document.createElement("div");
     microphoneOption.className = "settings-option notifications-settings-option";
     microphoneOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🎙</span><span class="settings-option-text"><span class="settings-option-title">Microfono</span><span class="settings-option-description">Se attivo, le chiamate usano il microfono senza richiederlo ogni volta</span></span>';
@@ -1481,6 +1721,7 @@ function createEnclaveSettingsPanel() {
         rememberStatus
     );
     content.append(tabs, normalSection, advancedSection);
+    content.appendChild(featureDetail);
     panel.append(header, content);
     overlay.appendChild(panel);
     document.body.appendChild(overlay);
