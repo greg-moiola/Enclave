@@ -197,11 +197,19 @@ function localDayKey(date, timeZone) {
 }
 
 function displayDate(timestamp, timeZone) {
-  return new Intl.DateTimeFormat("it-IT", {
-    timeZone: timeZone || "UTC",
-    dateStyle: "short",
-    timeStyle: "short"
-  }).format(new Date(timestamp));
+  try {
+    return new Intl.DateTimeFormat("it-IT", {
+      timeZone: timeZone || "UTC",
+      dateStyle: "short",
+      timeStyle: "short"
+    }).format(new Date(timestamp));
+  } catch {
+    return new Intl.DateTimeFormat("it-IT", {
+      timeZone: "UTC",
+      dateStyle: "short",
+      timeStyle: "short"
+    }).format(new Date(timestamp));
+  }
 }
 
 function cleanText(value, max = 180) {
@@ -352,10 +360,9 @@ async function processUser(document, token, now) {
   const configuredLimit = settings.dailyLimit === null || settings.dailyLimit === "unlimited"
     ? null
     : Number(settings.dailyLimit);
-  const frequencyLimit = { low: 1, normal: 3, high: 6 }[settings.frequency] || 3;
   const dailyLimit = configuredLimit === null
     ? Infinity
-    : Math.max(0, Math.min(configuredLimit, frequencyLimit));
+    : Math.max(0, configuredLimit);
   if (todayLogs.length >= dailyLimit) return "daily-limit";
 
   const [calendarDocs, taskDocs] = await Promise.all([
