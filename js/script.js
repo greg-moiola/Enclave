@@ -10516,6 +10516,105 @@ async function requestEnclaveAIAnswer(idToken, messages) {
 async function executeEnclaveAIAction(action) {
     if (!action || typeof action.type !== "string") return null;
 
+    const resolveContact = async name => {
+        const requested = String(name || "").trim();
+        if (!requested) throw new Error("Indica il nome del contatto.");
+        const contacts = await window.EnclaveMessaging?.listContacts?.();
+        if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
+        const normalizeName = value => String(value || "").normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+        const target = normalizeName(requested);
+        const matches = contacts.filter(contact =>
+            [contact.name, ...(contact.aliases || [])].some(alias => normalizeName(alias) === target)
+        );
+        if (matches.length !== 1) {
+            if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio.");
+            throw new Error("Non ho trovato un contatto esistente chiamato " + requested + ".");
+        }
+        return matches[0];
+    };
+
+    if (action.type === "call_contact") {
+        const contact = await resolveContact(action.contactName);
+        if (!window.EnclaveAssistant?.callContact) throw new Error("La funzione chiamate non è disponibile.");
+        await window.EnclaveAssistant.callContact(contact.uid, contact.name);
+        return "Ho avviato la chiamata con " + contact.name + ".";
+    }
+
+    if (action.type === "set_bubble_color") {
+        const color = String(action.color || "").trim();
+        if (!color || !window.EnclaveAssistant?.setBubbleColor) throw new Error("Colore non valido o funzione non disponibile.");
+        const applied = await window.EnclaveAssistant.setBubbleColor(color);
+        return "Ho impostato il colore delle bolle su " + applied + ".";
+    }
+
+    if (action.type === "set_nickname") {
+        const nickname = String(action.nickname || "").trim();
+        if (!nickname || !window.EnclaveAssistant?.setMyNickname) throw new Error("Nickname non valido o funzione non disponibile.");
+        const accepted = window.confirm("Confermi di modificare il tuo nickname in:\n\n" + nickname + "?");
+        if (!accepted) return "Va bene, non ho modificato il nickname.";
+        const saved = await window.EnclaveAssistant.setMyNickname(nickname);
+        return "Ho aggiornato il tuo nickname in " + saved + ".";
+    }
+
+    if (action.type === "get_profile_settings") {
+        return "Nickname: " + (window.EnclaveAssistant?.getMyNickname?.() || "non disponibile") +
+            ". Colore delle bolle: " + (window.EnclaveAssistant?.getBubbleColorName?.() || "non disponibile") + ".";
+    }
+
+    if (action.type === "read_unread_messages") {
+        const groups = await window.EnclaveInbox?.unread?.();
+        if (!Array.isArray(groups)) throw new Error("La lettura dei messaggi non è disponibile.");
+        if (!groups.length) return "Non ci sono messaggi non letti.";
+        return groups.map(group => "Chat con " + group.name + ":\n" +
+            group.messages.map(item => (item.mine ? "Tu: " : group.name + ": ") + item.text).join("\n")
+        ).join("\n\n");
+    }
+
+    if (action.type === "search_messages") {
+        const keywords = String(action.keywords || "").trim().split(/\s+/).filter(Boolean);
+        if (!keywords.length) throw new Error("Indica almeno una parola da cercare nei messaggi.");
+        let contactUid = null;
+        if (action.contactName) contactUid = (await resolveContact(action.contactName)).uid;
+        const results = await window.EnclaveInbox?.search?.(contactUid, keywords);
+        if (!Array.isArray(results)) throw new Error("La ricerca nei messaggi non è disponibile.");
+        if (!results.length) return "Non ho trovato messaggi corrispondenti.";
+        return results.map(item => "Chat con " + item.name + ": " + item.text).join("\n");
+    }
+
+    if (action.type === "summarize_chat") {
+        const contact = await resolveContact(action.contactName);
+        const messages = await window.EnclaveInbox?.recentMessages?.(contact.uid, 60, true);
+        if (!Array.isArray(messages) || !messages.length) return "Non ci sono messaggi sufficienti per riassumere la chat con " + contact.name + ".";
+        const lines = messages.slice().reverse().map(item => ({
+            role: item.mine ? "user" : "assistant",
+            text: item.text,
+            at: item.at
+        }));
+        const summary = await window.EnclaveInbox.summarize(lines);
+        return summary || "Non sono riuscito a creare un riassunto della chat.";
+    }
+
+    if (action.type === "schedule_message") {
+        const contact = await resolveContact(action.recipientName);
+        const messageText = String(action.text || "").trim();
+        const whenMs = parseEnclaveAIExplicitDate(action.sendAt);
+        if (!messageText || messageText.length > 4000) throw new Error("Il testo del messaggio programmato non è valido.");
+        if (!Number.isFinite(whenMs) || whenMs < Date.now() + 15000) throw new Error("L'orario del messaggio programmato deve essere nel futuro.");
+        const whenText = new Date(whenMs).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
+        const accepted = window.confirm("Confermi di programmare questo messaggio per " + contact.name + "?\n\n" + messageText + "\n\nInvio previsto: " + whenText);
+        if (!accepted) return "Va bene, non ho programmato il messaggio.";
+        await window.EnclaveInbox.schedule({
+            kind: "message",
+            contactUid: contact.uid,
+            recipientName: contact.name,
+            text: messageText,
+            whenMs
+        });
+        return "Ho programmato il messaggio per " + contact.name + " il " + whenText + ".";
+    }
+
     if (action.type === "send_private_message") {
         const recipientName = typeof action.recipientName === "string" ? action.recipientName.trim() : "";
         const messageText = typeof action.text === "string" ? action.text.trim() : "";
