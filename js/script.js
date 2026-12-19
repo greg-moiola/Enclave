@@ -897,7 +897,7 @@ function createOwnProfileNicknamePanel() {
     if (ownProfileNicknameOverlay) return ownProfileNicknameOverlay;
 
     const overlay = document.createElement("div");
-    overlay.className = "group-info-overlay hidden";
+    overlay.className = "group-info-overlay hidden own-profile-nickname-overlay";
     overlay.id = "ownProfileNicknameOverlay";
 
     const panel = document.createElement("div");
@@ -1214,6 +1214,7 @@ function createEnclaveSettingsPanel() {
     overlay = document.createElement("div");
     overlay.id = "enclaveSettingsOverlay";
     overlay.className = "group-info-overlay hidden";
+    overlay.dataset.settingsPage = "home";
 
     const panel = document.createElement("div");
     panel.className = "group-info-panel enclave-settings-panel";
@@ -1882,6 +1883,7 @@ function createEnclaveSettingsPanel() {
     settingsSubpage.append(settingsSubpageHeader, settingsSubpageBody);
 
     const openSettingsSubpage = (section, titleText) => {
+        overlay.dataset.settingsPage = section === themeSection ? "compact" : section === wallpaperSection ? "wallpaper" : "full";
         settingsSubpageTitle.textContent = titleText;
         settingsSubpageBody.replaceChildren(section);
         section.classList.remove("hidden");
@@ -1891,6 +1893,7 @@ function createEnclaveSettingsPanel() {
         settingsSubpageBody.scrollTop = 0;
     };
     const closeSettingsSubpage = () => {
+        overlay.dataset.settingsPage = "home";
         settingsSubpage.classList.add("hidden");
         settingsHome.hidden = false;
         content.scrollTop = 0;
@@ -1935,6 +1938,7 @@ function createEnclaveSettingsPanel() {
 
     const activateSettingsTab = tabName => {
         const showAdvanced = tabName === "advanced";
+        overlay.dataset.settingsPage = showAdvanced ? "full" : "home";
         normalSection.classList.toggle("hidden", showAdvanced);
         advancedSection.classList.toggle("hidden", !showAdvanced);
         normalTab.classList.toggle("is-active", !showAdvanced);
@@ -10499,9 +10503,13 @@ async function requestEnclaveAIAnswer(idToken, messages) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Servizio temporaneamente non disponibile (${response.status}).`);
+    const actions = Array.isArray(result.actions)
+        ? result.actions.filter(action => action && typeof action === "object")
+        : result.action && typeof result.action === "object" ? [result.action] : [];
     return {
         answer: typeof result.answer === "string" ? result.answer.trim() : "",
-        action: result.action && typeof result.action === "object" ? result.action : null
+        action: actions.length === 1 ? actions[0] : null,
+        actions
     };
 }
 
@@ -10901,7 +10909,7 @@ window.EnclaveAI = Object.freeze({
                     messages: enclaveAIHistory,
                     request: messages => requestEnclaveAIAnswer(idToken, messages),
                     execute: executeEnclaveAIAction,
-                    maxActions: 3
+                    maxActions: 10
                 });
                 answer = agentResult.answer;
             } else {
