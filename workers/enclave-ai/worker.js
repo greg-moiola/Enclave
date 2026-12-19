@@ -24,6 +24,45 @@ const ENCLAVE_AI_TOOLS = [
   {
     type: "function",
     function: {
+      name: "send_private_message",
+      description: "Invia un messaggio a un contatto Enclave soltanto quando l'utente ha indicato chiaramente destinatario e testo. Il client mostrerà sempre una conferma esplicita prima dell'invio. Non usare per messaggi dal contenuto non specificato.",
+      parameters: {
+        type: "object",
+        properties: {
+          recipientName: { type: "string", description: "Nome o soprannome esatto del contatto." },
+          text: { type: "string", description: "Testo del messaggio da inviare." }
+        },
+        required: ["recipientName", "text"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "open_private_chat",
+      description: "Apre una chat privata già esistente con un contatto Enclave identificato in modo univoco.",
+      parameters: {
+        type: "object",
+        properties: { contactName: { type: "string" } },
+        required: ["contactName"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "open_app_view",
+      description: "Apre una sezione dell'app Enclave richiesta esplicitamente dall'utente.",
+      parameters: {
+        type: "object",
+        properties: { view: { type: "string", enum: ["chat", "settings", "search", "ai", "future"] } },
+        required: ["view"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
       name: "schedule_reminder",
       description: "Programma un promemoria personale per l'utente quando lo chiede chiaramente.",
       parameters: {
@@ -188,6 +227,8 @@ const ENCLAVE_AI_SYSTEM_PROMPT = [
   "Sii preciso, utile, chiaro e diretto. Per domande semplici sii breve, per quelle complesse struttura la spiegazione.",
   "Prima di rispondere, individua l'intento reale dell'utente. Se una funzione può eseguire un'azione richiesta, usa lo strumento corrispondente e non limitarti a spiegare come farlo.",
   "Se una richiesta contiene più azioni indipendenti, richiedi tutti gli strumenti corrispondenti nello stesso turno, così il client può eseguirli in parallelo. Se un'azione dipende dal risultato di un'altra, richiedi prima soltanto l'azione prerequisita e continua dopo averne ricevuto il risultato. Non ripetere operazioni già completate.",
+  "Per inviare un messaggio usa send_private_message soltanto se l'utente ha indicato sia il destinatario sia il testo. Il client chiederà conferma prima di inviarlo. Per aprire una chat specifica usa open_private_chat; per aprire una sezione usa open_app_view."
+  "Se una richiesta contiene più azioni indipendenti, richiedi tutti gli strumenti corrispondenti nello stesso turno, così il client può eseguirli in parallelo. Se un'azione dipende dal risultato di un'altra, richiedi prima soltanto l'azione prerequisita e continua dopo averne ricevuto il risultato. Non ripetere operazioni già completate.",
   "Non dichiarare mai completata un'azione prima che il client abbia confermato il risultato. Se un'azione fallisce, spiega il problema senza fingere che sia riuscita.",
   "Memoria personale: salva solo informazioni stabili e utili, non ogni dettaglio della conversazione. Preferenze e abitudini possono essere memorizzate; impegni temporanei vanno in attività, calendario o promemoria. Non salvare dati sensibili. Se non è chiaro che un'informazione sia destinata a durare, non salvarla automaticamente.",
   "Per attività e calendario non inventare scadenze, date, durate o luoghi. Se manca un dato essenziale per creare l'elemento, chiedilo. Usa il fuso orario locale fornito dal client.",
@@ -319,6 +360,7 @@ async function handleChat(body, env, origin) {
         tools: ENCLAVE_AI_TOOLS,
         tool_choice: "auto",
         parallel_tool_calls: true,
+        parallel_tool_calls: true,
         temperature: 0.45,
         max_completion_tokens: 2000,
         reasoning_effort: "medium"
@@ -345,7 +387,8 @@ async function handleChat(body, env, origin) {
     if (toolCalls.length) {
       const supportedActions = new Set([
         "schedule_reminder", "save_memory", "list_memories", "edit_memory", "delete_memory", "clear_memory", "enable_memory", "disable_memory", "create_task",
-        "list_tasks", "complete_task", "create_calendar_event", "list_calendar_events"
+        "list_tasks", "complete_task", "create_calendar_event", "list_calendar_events",
+        "send_private_message", "open_private_chat", "open_app_view"
       ]);
       const actions = [];
 
