@@ -259,8 +259,12 @@ async function claimSuggestion(uid, dayKey, suggestion, token) {
   const safeId = String(suggestion.sourceId).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
   const logId = `${dayKey}_${suggestion.kind}_${safeId}`;
   const path = `users/${encodeURIComponent(uid)}/enclaveAIProactivityLog/${encodeURIComponent(logId)}`;
-  const result = await firestore(`${path}?currentDocument.exists=false`, token, {
+  const response = await fetch(`${FIRESTORE}/${path}?currentDocument.exists=false`, {
     method: "PATCH",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
     body: JSON.stringify({
       fields: {
         dayKey: { stringValue: dayKey },
@@ -271,7 +275,12 @@ async function claimSuggestion(uid, dayKey, suggestion, token) {
       }
     })
   });
-  return result !== null;
+  if (response.status === 409) return false;
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(`Firestore claim ${response.status}: ${body.error?.message || "richiesta non riuscita"}`);
+  }
+  return true;
 }
 
 async function finishSuggestion(uid, dayKey, suggestion, status, token) {
@@ -283,12 +292,12 @@ async function finishSuggestion(uid, dayKey, suggestion, status, token) {
   });
 }
 
-async function sendPush(tokens, suggestion) {
+async function sendPush(tokens, suggestion, accessToken) {
   let sent = 0;
   for (const tokenValue of [...new Set(tokens)]) {
     const response = await fetch(FCM, {
       method: "POST",
-      headers: { Authorization: `Bearer ${await getGoogleAccessTokenFromCacheOrThrow()}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         message: {
           token: tokenValue,
@@ -303,12 +312,6 @@ async function sendPush(tokens, suggestion) {
   return sent;
 }
 
-let activeAccessToken = null;
-async function getGoogleAccessTokenFromCacheOrThrow() {
-  if (!activeAccessToken) throw new Error("Token Google non inizializzato.");
-  return activeAccessToken;
-}
-
 async function processUser(document, token, now) {
   const uid = document.name.split("/").pop();
   const data = decodeFields(document.fields);
@@ -319,14 +322,29 @@ async function processUser(document, token, now) {
   if (!fcmTokens.length) return "no-device";
 
   const dayKey = localDayKey(now, settings.timeZone);
-  const logDocs = await listCollection(`users/${encodeURIComponent(uid)}/enclaveAIProactivityLog`, token, 2);
-  const todayLogs = logDocs.filter(log => field(log.fields, "dayKey") === dayKey);
+  const todayLogsResult = await firestore(`users/${encodeURIComponent(uid)}:runQuery`, token, {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "enclaveAIProactivityLog" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "dayKey" },
+            op: "EQUAL",
+            value: { stringValue: dayKey }
+          }
+        },
+        limit: 50
+      }
+    })
+  });
+  const todayLogs = (Array.isArray(todayLogsResult) ? todayLogsResult : []).filter(row => row.document);
   const configuredLimit = settings.dailyLimit === null || settings.dailyLimit === "unlimited"
     ? null
     : Number(settings.dailyLimit);
   const frequencyLimit = { low: 1, normal: 3, high: 6 }[settings.frequency] || 3;
   const dailyLimit = configuredLimit === null
-    ? frequencyLimit
+    ? Infinity
     : Math.max(0, Math.min(configuredLimit, frequencyLimit));
   if (todayLogs.length >= dailyLimit) return "daily-limit";
 
@@ -338,16 +356,13 @@ async function processUser(document, token, now) {
   if (!suggestion) return "no-suggestion";
 
   if (!(await claimSuggestion(uid, dayKey, suggestion, token))) return "already-sent";
-  activeAccessToken = token;
   try {
-    const sent = await sendPush(fcmTokens, suggestion);
+    const sent = await sendPush(fcmTokens, suggestion, token);
     await finishSuggestion(uid, dayKey, suggestion, sent > 0 ? "sent" : "failed", token);
     return sent > 0 ? "sent" : "push-failed";
   } catch (error) {
     await finishSuggestion(uid, dayKey, suggestion, "failed", token).catch(() => {});
     throw error;
-  } finally {
-    activeAccessToken = null;
   }
 }
 
