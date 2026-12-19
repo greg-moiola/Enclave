@@ -76,7 +76,8 @@ async function getGoogleAccessToken(serviceAccount) {
 }
 
 async function firestore(path, token, init = {}) {
-  const response = await fetch(`${FIRESTORE}/${path}`, {
+  const endpoint = path.startsWith(":") ? `${FIRESTORE}${path}` : `${FIRESTORE}/${path}`;
+  const response = await fetch(endpoint, {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
