@@ -1452,8 +1452,8 @@ function createEnclaveSettingsPanel() {
     };
 
     featureGrid.append(
-        createFeatureShortcut("▦", "Calendario", "I tuoi eventi e appuntamenti", "calendar"),
-        createFeatureShortcut("◷", "Promemoria", "Le cose da ricordare", "reminders")
+        createFeatureShortcut("📅", "Calendario", "I tuoi eventi e appuntamenti", "calendar"),
+        createFeatureShortcut("⏰", "Promemoria", "Le cose da ricordare", "reminders")
     );
     extraFunctionsSection.appendChild(featureGrid);
 
@@ -1477,7 +1477,7 @@ function createEnclaveSettingsPanel() {
     featureAddButton.textContent = "+";
     featureAddButton.setAttribute("aria-label", "Aggiungi");
     featureAddButton.title = "Aggiungi";
-    featureDetailToolbar.append(featureBackButton, featureAddButton, featureRefreshButton);
+    featureDetailToolbar.append(featureBackButton, featureRefreshButton, featureAddButton);
 
     const featureCreateForm = document.createElement("form");
     featureCreateForm.className = "settings-feature-create-form hidden";
