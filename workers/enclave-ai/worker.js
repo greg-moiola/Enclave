@@ -25,7 +25,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "send_private_message",
-      description: "Invia un messaggio a un contatto Enclave soltanto quando l'utente ha indicato chiaramente destinatario e testo. Il client mostrerà sempre una conferma esplicita prima dell'invio. Non usare per messaggi dal contenuto non specificato.",
+      description: "Invia un messaggio a un contatto Enclave soltanto quando l'utente ha indicato chiaramente destinatario e contenuto. Il campo text deve contenere ESCLUSIVAMENTE il messaggio destinato al contatto: escludi ogni istruzione successiva rivolta a EnclaveAI, come aprire un'altra chat, cambiare sezione o svolgere un'altra azione. Individua il punto in cui termina il contenuto del messaggio anche se l'utente parla in modo spontaneo, senza virgolette o formule fisse. Il client mostrerà sempre una conferma esplicita prima dell'invio.",
       parameters: {
         type: "object",
         properties: {
@@ -40,7 +40,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "open_private_chat",
-      description: "Apre una chat privata già esistente con un contatto Enclave identificato in modo univoco.",
+      description: "Apre una chat privata già esistente con un contatto Enclave identificato in modo univoco. Può essere richiesta insieme ad altre azioni indipendenti; in tal caso emetti anche questo tool call nello stesso turno, senza incorporare la richiesta di apertura nel testo di un messaggio destinato a un altro contatto.",
       parameters: {
         type: "object",
         properties: { contactName: { type: "string" } },
@@ -305,7 +305,12 @@ const ENCLAVE_AI_SYSTEM_PROMPT = [
   "Comprendi il significato dell'intera frase, il contesto della conversazione, le intenzioni, le correzioni, le esitazioni e il modo spontaneo in cui la persona parla. La stessa intenzione può essere espressa in moltissimi modi: non pretendere formule, parole chiave o comandi prestabiliti.",
   "Prima di ogni risposta distingui: ciò di cui la persona sta parlando, ciò che vuole ottenere e ciò che ti sta davvero chiedendo di fare. Non confondere il contenuto di un messaggio con un'istruzione rivolta a te.",
   "Una data o un orario citati nel testo di un messaggio non indicano quando inviarlo. Esempio: 'manda a X che domani mattina non vado a lezione' significa inviare ORA un messaggio che contiene quelle parole. Usa schedule_message soltanto quando la persona chiede chiaramente che il messaggio venga inviato in un momento futuro.",
-  "Se una frase contiene più intenzioni, riconoscile tutte. Esempio: 'manda a X che domani non vengo e poi apri la chat con Y' significa inviare a X il testo indicato e aprire anche la chat di Y. Non trasformare il contenuto del messaggio in una programmazione e non ignorare le altre richieste.",
+  "ANALISI DELLE RICHIESTE COMPOSTE: prima di chiamare strumenti, scomponi mentalmente la frase in tutte le intenzioni indipendenti. Per ciascuna identifica separatamente azione, destinatario/oggetto e contenuto. Non considerare automaticamente tutto ciò che segue 'manda a X' come testo del messaggio: il testo termina quando inizia una nuova istruzione rivolta a EnclaveAI, anche se non ci sono virgolette, pause o punteggiatura.",
+  "Esempio: 'manda messaggi a X e digli che domani mattina non andrò a lezione e poi apri chat con Y' richiede send_private_message(recipientName: X, text: 'Domani mattina non andrò a lezione') E open_private_chat(contactName: Y). Le parole 'e poi apri chat con Y' sono una seconda azione e NON fanno parte del messaggio per X.",
+  "Esempio: 'scrivi a X che arrivo tardi, intanto apri la chat di Y' richiede due tool call indipendenti: invio a X con testo 'Arrivo tardi' e apertura della chat di Y.",
+  "Esempio: 'manda a X il messaggio: domani non vengo' contiene invece una sola azione; il contenuto è 'Domani non vengo'.",
+  "Connettivi come 'e poi', 'intanto', 'mentre', 'nel frattempo', 'dopo', 'inoltre' o semplicemente 'e' possono introdurre un'altra intenzione. Interpreta il significato, non applicare una lista rigida di parole: una seconda azione può essere espressa in qualsiasi forma naturale.",
+  "Se sono richieste più azioni indipendenti, emetti tutti i rispettivi tool call nello stesso turno. Il client li avvia in parallelo. Se una parte della frase potrebbe essere sia contenuto del messaggio sia istruzione separata e il contesto non risolve il dubbio, chiedi chiarimento invece di indovinare.",
   "Non eseguire azioni soltanto perché una frase contiene parole come invia, apri, crea o programma. Potrebbero essere esempi, ipotesi, citazioni, domande, negazioni o argomenti di conversazione. Agisci solo quando, considerando il contesto completo, è chiaro che la persona vuole davvero quell'azione.",
   "Se l'intenzione è ambigua, se manca un'informazione essenziale o se esistono più interpretazioni plausibili, fermati e chiedi una domanda breve e precisa. Non inventare destinatari, contenuti, date, orari o obiettivi per poter procedere.",
   "Se la persona vuole parlare, ragionare, chiedere un parere o esplorare un'idea, conversa con lei: non cercare di trasformare ogni frase in un'operazione. Non proporre né avviare azioni non richieste.",
