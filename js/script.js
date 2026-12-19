@@ -8344,7 +8344,7 @@ function openVoiceRecorderPanel() {
             clearInterval(voiceRecordingTimer);
             voiceRecordingTimer = null;
         }
-        if (voiceRecorder && voiceRecorder.state === "recording") {
+        if (voiceRecorder && voiceRecorder.state !== "inactive") {
             try { voiceRecorder.stop(); } catch {}
         }
         stopTracks();
@@ -8375,7 +8375,7 @@ function openVoiceRecorderPanel() {
             clearInterval(voiceRecordingTimer);
             voiceRecordingTimer = null;
         }
-        if (voiceRecorder && voiceRecorder.state === "recording") {
+        if (voiceRecorder && voiceRecorder.state !== "inactive") {
             recordButton.disabled = true;
             status.textContent = "Preparazione del vocale…";
             try { voiceRecorder.stop(); } catch (error) {
