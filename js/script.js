@@ -50,6 +50,8 @@ import {
     showLegalConsentScreen
 } from "./legal-consent.js";
 
+import { runEnclaveAgent } from "./enclave-agent-engine.js";
+
 
 console.log("Enclave avviato correttamente.");
 
@@ -10895,10 +10897,13 @@ window.EnclaveAI = Object.freeze({
             // sul Worker Voice, più rapido e ottimizzato per la conversazione.
             const needsAgentAction = /\b(?:ricordami|promemoria|ricorda|ricordare|attivit[aà]|compit[oi]|obiettiv[oi]|calendario|agenda|impegn[oi]|appuntament[oi]|event[oi]|memoria|ricord[io]|preferenze|abitudini)\b/i.test(message);
             if (needsAgentAction) {
-                const aiResult = await requestEnclaveAIAnswer(idToken, enclaveAIHistory);
-                answer = aiResult.action
-                    ? await executeEnclaveAIAction(aiResult.action)
-                    : aiResult.answer;
+                const agentResult = await runEnclaveAgent({
+                    messages: enclaveAIHistory,
+                    request: messages => requestEnclaveAIAnswer(idToken, messages),
+                    execute: executeEnclaveAIAction,
+                    maxActions: 3
+                });
+                answer = agentResult.answer;
             } else {
                 answer = await requestEnclaveVoiceAnswer(idToken, enclaveAIHistory);
             }
@@ -11381,10 +11386,13 @@ async function sendEnclaveAIMessage(event) {
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
         const idToken = await user.getIdToken();
-        const aiResult = await requestEnclaveAIAnswer(idToken, enclaveAIHistory);
-        let answer = aiResult.action
-            ? await executeEnclaveAIAction(aiResult.action)
-            : aiResult.answer;
+        const agentResult = await runEnclaveAgent({
+            messages: enclaveAIHistory,
+            request: messages => requestEnclaveAIAnswer(idToken, messages),
+            execute: executeEnclaveAIAction,
+            maxActions: 3
+        });
+        let answer = agentResult.answer;
         if (!answer) answer = "Non sono riuscito a generare una risposta.";
         typing.remove();
         addEnclaveAIMessage("assistant", answer);
