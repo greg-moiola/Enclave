@@ -1938,7 +1938,7 @@ function createEnclaveSettingsPanel() {
 
     const activateSettingsTab = tabName => {
         const showAdvanced = tabName === "advanced";
-        overlay.dataset.settingsPage = showAdvanced ? "full" : "home";
+        overlay.dataset.settingsPage = showAdvanced ? "compact" : "home";
         normalSection.classList.toggle("hidden", showAdvanced);
         advancedSection.classList.toggle("hidden", !showAdvanced);
         normalTab.classList.toggle("is-active", !showAdvanced);
@@ -11062,23 +11062,18 @@ window.EnclaveAI = Object.freeze({
             const idToken = await user.getIdToken();
             let answer = "";
 
-            // Le richieste vocali che possono richiedere operazioni personali
-            // passano dal motore agentico EnclaveAI; le risposte generali restano
-            // sul Worker Voice, più rapido e ottimizzato per la conversazione.
-            const needsAgentAction = /\\b(?:ricordami|promemoria|ricorda|ricordare|attivit[aà]|compit[oi]|obiettiv[oi]|calendario|agenda|impegn[oi]|appuntament[oi]|event[oi]|memoria|ricord[io]|preferenze|abitudini)\\b/i.test(message) ||
-                /\\b(?:e poi|poi|e dopo|dopodich[eé]|successivamente|inoltre)\\b/i.test(message) &&
-                /\\b(?:invia|inviare|manda|mandare|scrivi|scrivere|apri|aprire|chiudi|chiudere|crea|creare|programma|pianifica|cerca|mostra|attiva|disattiva)\\b/i.test(message);
-            if (needsAgentAction) {
-                const agentResult = await runEnclaveAgent({
-                    messages: enclaveAIHistory,
-                    request: messages => requestEnclaveAIAnswer(idToken, messages),
-                    execute: executeEnclaveAIAction,
-                    maxActions: 10
-                });
-                answer = agentResult.answer;
-            } else {
-                answer = await requestEnclaveVoiceAnswer(idToken, enclaveAIHistory);
-            }
+            // Ogni frase vocale passa dallo stesso motore di comprensione di EnclaveAI.
+            // Non decidiamo con parole chiave se l'utente "sembra" dare un comando:
+            // il modello interpreta il significato completo, il contesto e l'intenzione.
+            // Le azioni vengono richieste solo quando l'intenzione è chiara; altrimenti
+            // EnclaveAI conversa o fa una domanda di chiarimento.
+            const agentResult = await runEnclaveAgent({
+                messages: enclaveAIHistory,
+                request: messages => requestEnclaveAIAnswer(idToken, messages),
+                execute: executeEnclaveAIAction,
+                maxActions: 10
+            });
+            answer = agentResult.answer;
 
             if (!answer) throw new Error("Non sono riuscito a generare una risposta.");
             enclaveAIHistory.push({ role: "assistant", content: answer });
