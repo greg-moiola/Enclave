@@ -1546,6 +1546,7 @@ function createEnclaveSettingsPanel() {
             if (requestedType === "calendar") {
                 const snapshot = await getDocs(query(
                     enclaveAIUserCollection("enclaveCalendar"),
+                    where("startAt", ">=", new Date(Date.now() - 86400000)),
                     orderBy("startAt", "asc"),
                     limit(100)
                 ));
@@ -1572,6 +1573,7 @@ function createEnclaveSettingsPanel() {
                         "Elimina evento",
                         async buttonEvent => {
                             const action = buttonEvent.currentTarget;
+                            if (!window.confirm("Vuoi eliminare questo evento dal calendario?")) return;
                             action.disabled = true;
                             try {
                                 await deleteDoc(doc(db, "users", user.uid, "enclaveCalendar", event.id));
@@ -1606,6 +1608,7 @@ function createEnclaveSettingsPanel() {
                         "Elimina promemoria",
                         async buttonEvent => {
                             const action = buttonEvent.currentTarget;
+                            if (!window.confirm("Vuoi eliminare questo promemoria?")) return;
                             action.disabled = true;
                             try {
                                 await cancelScheduledItem(reminder.id);
