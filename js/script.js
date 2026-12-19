@@ -1096,6 +1096,12 @@ function applyConversationWallpaper() {
         chatMessages.style.backgroundPosition = "";
         chatMessages.style.backgroundRepeat = "";
         chatMessages.style.backgroundAttachment = "";
+        if (chatArea) {
+            chatArea.style.backgroundImage = "";
+            chatArea.style.backgroundSize = "";
+            chatArea.style.backgroundPosition = "";
+            chatArea.style.backgroundRepeat = "";
+        }
     } else {
         const imageUrl = new URL(wallpaper.src, document.baseURI).href;
         chatMessages.style.backgroundImage = `linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)), url("${imageUrl}")`;
@@ -1103,6 +1109,12 @@ function applyConversationWallpaper() {
         chatMessages.style.backgroundPosition = "center";
         chatMessages.style.backgroundRepeat = "no-repeat";
         chatMessages.style.backgroundAttachment = "scroll";
+        if (chatArea) {
+            chatArea.style.backgroundImage = `linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)), url("${imageUrl}")`;
+            chatArea.style.backgroundSize = "cover";
+            chatArea.style.backgroundPosition = "center bottom";
+            chatArea.style.backgroundRepeat = "no-repeat";
+        }
     }
 
     const overlay = document.getElementById("enclaveSettingsOverlay");
@@ -3037,6 +3049,12 @@ document
                 chatMessages.style.backgroundPosition = "";
                 chatMessages.style.backgroundRepeat = "";
                 chatMessages.style.backgroundAttachment = "";
+            }
+            if (chatArea) {
+                chatArea.style.backgroundImage = "";
+                chatArea.style.backgroundSize = "";
+                chatArea.style.backgroundPosition = "";
+                chatArea.style.backgroundRepeat = "";
             }
             document.documentElement.style.removeProperty("--enclave-own-bubble");
             document.documentElement.style.removeProperty("--enclave-other-bubble");
