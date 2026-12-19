@@ -8227,7 +8227,7 @@ function openVoiceRecorderPanel() {
     const recordButton = document.createElement("button");
     recordButton.type = "button";
     recordButton.className = "voice-recording-control voice-recording-record";
-    recordButton.textContent = "●";
+    recordButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg>';
     recordButton.title = "Avvia registrazione";
     recordButton.setAttribute("aria-label", "Avvia registrazione");
     recordButton.dataset.mode = "record";
