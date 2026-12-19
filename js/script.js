@@ -1421,7 +1421,7 @@ function createEnclaveSettingsPanel() {
     extraFunctionsButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✦</span><span class="settings-option-text"><span class="settings-option-title">Altre funzioni</span><span class="settings-option-description">Accedi agli strumenti personali di Enclave</span></span><span class="settings-extra-chevron" aria-hidden="true">›</span>';
 
     const extraFunctionsSection = document.createElement("div");
-    extraFunctionsSection.className = "settings-extra-functions hidden";
+    extraFunctionsSection.className = "settings-extra-functions";
 
     const featureGrid = document.createElement("div");
     featureGrid.className = "settings-feature-grid";
@@ -1452,8 +1452,8 @@ function createEnclaveSettingsPanel() {
     };
 
     featureGrid.append(
-        createFeatureShortcut("▦", "Enclave Calendar", "Consulta gli eventi salvati nel tuo calendario", "calendar"),
-        createFeatureShortcut("◷", "Enclave Reminder", "Visualizza e gestisci tutti i tuoi promemoria", "reminders")
+        createFeatureShortcut("▦", "Calendario", "I tuoi eventi e appuntamenti", "calendar"),
+        createFeatureShortcut("◷", "Promemoria", "Le cose da ricordare", "reminders")
     );
     extraFunctionsSection.appendChild(featureGrid);
 
@@ -1541,13 +1541,9 @@ function createEnclaveSettingsPanel() {
     const showFeatureHome = () => {
         activeFeatureType = null;
         featureDetail.classList.add("hidden");
-        tabs.classList.remove("hidden");
-        normalSection.classList.remove("hidden");
-        advancedSection.classList.add("hidden");
-        normalTab.classList.add("is-active");
-        advancedTab.classList.remove("is-active");
-        normalTab.setAttribute("aria-selected", "true");
-        advancedTab.setAttribute("aria-selected", "false");
+        featureGrid.classList.remove("hidden");
+        featureCreateForm.classList.add("hidden");
+        featureAddButton.classList.remove("hidden");
     };
 
     const appendFeatureEmptyState = message => {
@@ -1686,9 +1682,7 @@ function createEnclaveSettingsPanel() {
 
     const openFeatureDetail = async type => {
         activeFeatureType = type;
-        tabs.classList.add("hidden");
-        normalSection.classList.add("hidden");
-        advancedSection.classList.add("hidden");
+        featureGrid.classList.add("hidden");
         featureDetail.classList.remove("hidden");
         featureDetailTitle.textContent = type === "calendar" ? "Enclave Calendar" : "Enclave Reminder";
         featureDetailDescription.textContent = type === "calendar"
@@ -1789,11 +1783,8 @@ function createEnclaveSettingsPanel() {
     });
 
     extraFunctionsButton.addEventListener("click", () => {
-        const willOpen = extraFunctionsSection.classList.contains("hidden");
-        extraFunctionsSection.classList.toggle("hidden", !willOpen);
-        extraFunctionsButton.setAttribute("aria-expanded", String(willOpen));
-        const chevron = extraFunctionsButton.querySelector(".settings-extra-chevron");
-        if (chevron) chevron.textContent = willOpen ? "⌄" : "›";
+        openSettingsSubpage(extraFunctionsSection, "Altre funzioni");
+        showFeatureHome();
     });
 
     featureBackButton.addEventListener("click", showFeatureHome);
@@ -1833,8 +1824,7 @@ function createEnclaveSettingsPanel() {
     rememberStatus.setAttribute("role", "status");
     rememberStatus.textContent = "La preferenza vale solo per questo dispositivo. Se premi Esci, dovrai accedere di nuovo.";
 
-    normalSection.append(nicknameButton, themeButton, themeSection, wallpaperButton, wallpaperSection);
-    normalSection.append(extraFunctionsButton, extraFunctionsSection);
+    normalSection.append(nicknameButton, themeButton, wallpaperButton, extraFunctionsButton);
     const microphoneOption = document.createElement("div");
     microphoneOption.className = "settings-option notifications-settings-option";
     microphoneOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🎙</span><span class="settings-option-text"><span class="settings-option-title">Microfono</span><span class="settings-option-description">Se attivo, le chiamate usano il microfono senza richiederlo ogni volta</span></span>';
@@ -1868,9 +1858,44 @@ function createEnclaveSettingsPanel() {
         rememberOption,
         rememberStatus
     );
-    content.append(tabs, normalSection, advancedSection);
-    content.appendChild(featureDetail);
+    const settingsHome = document.createElement("div");
+    settingsHome.className = "settings-home-view";
+    settingsHome.append(tabs, normalSection, advancedSection);
+
+    const settingsSubpage = document.createElement("section");
+    settingsSubpage.className = "settings-subpage hidden";
+    settingsSubpage.setAttribute("aria-live", "polite");
+    const settingsSubpageHeader = document.createElement("div");
+    settingsSubpageHeader.className = "settings-subpage-header";
+    const settingsSubpageBack = document.createElement("button");
+    settingsSubpageBack.type = "button";
+    settingsSubpageBack.className = "settings-subpage-back";
+    settingsSubpageBack.textContent = "← Impostazioni";
+    const settingsSubpageTitle = document.createElement("h3");
+    settingsSubpageTitle.className = "settings-subpage-title";
+    settingsSubpageHeader.append(settingsSubpageBack, settingsSubpageTitle);
+    const settingsSubpageBody = document.createElement("div");
+    settingsSubpageBody.className = "settings-subpage-body";
+    settingsSubpage.append(settingsSubpageHeader, settingsSubpageBody);
+
+    const openSettingsSubpage = (section, titleText) => {
+        settingsSubpageTitle.textContent = titleText;
+        settingsSubpageBody.replaceChildren(section);
+        section.classList.remove("hidden");
+        settingsHome.hidden = true;
+        settingsSubpage.classList.remove("hidden");
+        content.scrollTop = 0;
+        settingsSubpageBody.scrollTop = 0;
+    };
+    const closeSettingsSubpage = () => {
+        settingsSubpage.classList.add("hidden");
+        settingsHome.hidden = false;
+        content.scrollTop = 0;
+    };
+    settingsSubpageBack.addEventListener("click", closeSettingsSubpage);
+
     panel.append(header, content);
+    content.append(settingsHome, settingsSubpage);
     overlay.appendChild(panel);
     document.body.appendChild(overlay);
 
@@ -1895,24 +1920,14 @@ function createEnclaveSettingsPanel() {
     });
 
     themeButton.addEventListener("click", () => {
-        const willOpen = themeSection.classList.contains("hidden");
-        themeSection.classList.toggle("hidden", !willOpen);
-        themeButton.setAttribute("aria-expanded", String(willOpen));
-        const chevron = themeButton.querySelector(".settings-theme-chevron");
-        if (chevron) chevron.textContent = willOpen ? "⌄" : "›";
-        if (willOpen) {
-            applyConversationTheme();
-            status.textContent = "La scelta vale per tutte le chat private e i gruppi.";
-        }
+        openSettingsSubpage(themeSection, "Colore delle bolle");
+        applyConversationTheme();
+        status.textContent = "La scelta vale per tutte le chat private e i gruppi.";
     });
 
     wallpaperButton.addEventListener("click", () => {
-        const willOpen = wallpaperSection.classList.contains("hidden");
-        wallpaperSection.classList.toggle("hidden", !willOpen);
-        wallpaperButton.setAttribute("aria-expanded", String(willOpen));
-        const chevron = wallpaperButton.querySelector(".settings-wallpaper-chevron");
-        if (chevron) chevron.textContent = willOpen ? "⌄" : "›";
-        if (willOpen) applyConversationWallpaper();
+        openSettingsSubpage(wallpaperSection, "Sfondo delle chat");
+        applyConversationWallpaper();
     });
 
     const activateSettingsTab = tabName => {
@@ -10023,6 +10038,7 @@ function buildEnclaveAIPanel() {
                 <option value="5">5 suggerimenti</option>
                 <option value="8">8 suggerimenti</option>
                 <option value="10">10 suggerimenti</option>
+                <option value="unlimited">Nessun limite</option>
               </select>
             </label>
             <p class="enclave-ai-settings-note">Queste preferenze riguardano i suggerimenti spontanei. I promemoria e le notifiche che programmi tu continueranno a funzionare normalmente.</p>
@@ -10189,7 +10205,9 @@ function buildEnclaveAIPanel() {
             overlay.querySelector("#enclaveAIQuietHoursEnabled").checked = settings.quietHoursEnabled !== false;
             overlay.querySelector("#enclaveAIQuietStart").value = /^([01]\d|2[0-3]):[0-5]\d$/.test(settings.quietStart) ? settings.quietStart : "22:00";
             overlay.querySelector("#enclaveAIQuietEnd").value = /^([01]\d|2[0-3]):[0-5]\d$/.test(settings.quietEnd) ? settings.quietEnd : "08:00";
-            overlay.querySelector("#enclaveAIProactivityLimit").value = ["1", "2", "3", "5", "8", "10"].includes(String(settings.dailyLimit)) ? String(settings.dailyLimit) : "3";
+            overlay.querySelector("#enclaveAIProactivityLimit").value = settings.dailyLimit === null || settings.dailyLimit === "unlimited"
+                ? "unlimited"
+                : (["1", "2", "3", "5", "8", "10"].includes(String(settings.dailyLimit)) ? String(settings.dailyLimit) : "3");
             const times = overlay.querySelector(".enclave-ai-settings-time-row");
             if (times) times.classList.toggle("is-disabled", !settings.quietHoursEnabled);
             settingsLoaded = true;
@@ -10224,7 +10242,9 @@ function buildEnclaveAIPanel() {
                 quietHoursEnabled: overlay.querySelector("#enclaveAIQuietHoursEnabled").checked,
                 quietStart: overlay.querySelector("#enclaveAIQuietStart").value || "22:00",
                 quietEnd: overlay.querySelector("#enclaveAIQuietEnd").value || "08:00",
-                dailyLimit: Number(overlay.querySelector("#enclaveAIProactivityLimit").value)
+                dailyLimit: overlay.querySelector("#enclaveAIProactivityLimit").value === "unlimited"
+                    ? null
+                    : Number(overlay.querySelector("#enclaveAIProactivityLimit").value)
             };
             await updateDoc(doc(db, "users", user.uid), {
                 enclaveAIProactivitySettings: settings,
