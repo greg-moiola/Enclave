@@ -9985,7 +9985,7 @@ function buildEnclaveAIPanel() {
           <div class="enclave-ai-settings-form">
             <label class="enclave-ai-settings-toggle">
               <span><strong>Proattività attiva</strong><small>Consenti a EnclaveAI di proporti iniziative e suggerimenti spontanei.</small></span>
-              <input type="checkbox" id="enclaveAIProactivityEnabled" checked>
+              <input type="checkbox" id="enclaveAIProactivityEnabled">
             </label>
             <label class="enclave-ai-settings-field">
               <span><strong>Livello di proattività</strong><small>Quanto spesso e quanto attivamente EnclaveAI può prendere iniziativa.</small></span>
@@ -10161,7 +10161,7 @@ function buildEnclaveAIPanel() {
     const aiComposerView = overlay.querySelector("#enclaveAIForm");
     const aiSettingsStatus = overlay.querySelector("#enclaveAISettingsStatus");
     const aiSettingsDefaults = {
-        enabled: true,
+        enabled: false,
         level: "balanced",
         frequency: "normal",
         quietHoursEnabled: true,
@@ -10183,7 +10183,7 @@ function buildEnclaveAIPanel() {
             const profile = await getDoc(doc(db, "users", user.uid));
             const saved = profile.data()?.enclaveAIProactivitySettings || {};
             const settings = { ...aiSettingsDefaults, ...saved };
-            overlay.querySelector("#enclaveAIProactivityEnabled").checked = settings.enabled !== false;
+            overlay.querySelector("#enclaveAIProactivityEnabled").checked = settings.enabled === true;
             overlay.querySelector("#enclaveAIProactivityLevel").value = ["low", "balanced", "high"].includes(settings.level) ? settings.level : "balanced";
             overlay.querySelector("#enclaveAIProactivityFrequency").value = ["low", "normal", "high"].includes(settings.frequency) ? settings.frequency : "normal";
             overlay.querySelector("#enclaveAIQuietHoursEnabled").checked = settings.quietHoursEnabled !== false;
