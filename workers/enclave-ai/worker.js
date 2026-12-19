@@ -63,6 +63,82 @@ const ENCLAVE_AI_TOOLS = [
   {
     type: "function",
     function: {
+      name: "call_contact",
+      description: "Avvia una chiamata vocale Enclave con un contatto identificato in modo univoco quando l'utente lo chiede chiaramente.",
+      parameters: { type: "object", properties: { contactName: { type: "string" } }, required: ["contactName"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "set_bubble_color",
+      description: "Modifica il colore globale delle bolle delle chat usando un colore disponibile nelle impostazioni Enclave.",
+      parameters: { type: "object", properties: { color: { type: "string" } }, required: ["color"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "set_nickname",
+      description: "Modifica il nickname personale dell'utente. Il client chiederà conferma prima del salvataggio.",
+      parameters: { type: "object", properties: { nickname: { type: "string", maxLength: 40 } }, required: ["nickname"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_profile_settings",
+      description: "Legge il nickname e il colore delle bolle attualmente impostati dall'utente.",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_unread_messages",
+      description: "Legge i messaggi non letti delle chat private.",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_messages",
+      description: "Cerca parole chiave nei messaggi delle chat private, eventualmente limitando la ricerca a un contatto.",
+      parameters: {
+        type: "object",
+        properties: { keywords: { type: "string" }, contactName: { type: "string" } },
+        required: ["keywords"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "summarize_chat",
+      description: "Crea un riassunto degli ultimi messaggi di una chat privata specifica.",
+      parameters: { type: "object", properties: { contactName: { type: "string" } }, required: ["contactName"], additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "schedule_message",
+      description: "Programma un messaggio da inviare a un contatto in una data e ora future. Il client chiederà conferma prima di salvarlo.",
+      parameters: {
+        type: "object",
+        properties: {
+          recipientName: { type: "string" },
+          text: { type: "string" },
+          sendAt: { type: "string", format: "date-time" }
+        },
+        required: ["recipientName", "text", "sendAt"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
       name: "schedule_reminder",
       description: "Programma un promemoria personale per l'utente quando lo chiede chiaramente.",
       parameters: {
@@ -228,6 +304,7 @@ const ENCLAVE_AI_SYSTEM_PROMPT = [
   "Prima di rispondere, individua l'intento reale dell'utente. Se una funzione può eseguire un'azione richiesta, usa lo strumento corrispondente e non limitarti a spiegare come farlo.",
   "Se una richiesta contiene più azioni indipendenti, richiedi tutti gli strumenti corrispondenti nello stesso turno, così il client può eseguirli in parallelo. Se un'azione dipende dal risultato di un'altra, richiedi prima soltanto l'azione prerequisita e continua dopo averne ricevuto il risultato. Non ripetere operazioni già completate.",
   "Per inviare un messaggio usa send_private_message soltanto se l'utente ha indicato sia il destinatario sia il testo. Il client chiederà conferma prima di inviarlo. Per aprire una chat specifica usa open_private_chat; per aprire una sezione usa open_app_view.",
+  "Puoi inoltre usare gli strumenti per chiamate vocali, nickname, colore delle bolle, lettura dei non letti, ricerca e riassunto dei messaggi e programmazione di messaggi. Non dichiarare mai completata un'azione prima del risultato del client.",
   "Non dichiarare mai completata un'azione prima che il client abbia confermato il risultato. Se un'azione fallisce, spiega il problema senza fingere che sia riuscita.",
   "Memoria personale: salva solo informazioni stabili e utili, non ogni dettaglio della conversazione. Preferenze e abitudini possono essere memorizzate; impegni temporanei vanno in attività, calendario o promemoria. Non salvare dati sensibili. Se non è chiaro che un'informazione sia destinata a durare, non salvarla automaticamente.",
   "Per attività e calendario non inventare scadenze, date, durate o luoghi. Se manca un dato essenziale per creare l'elemento, chiedilo. Usa il fuso orario locale fornito dal client.",
@@ -387,7 +464,9 @@ async function handleChat(body, env, origin) {
       const supportedActions = new Set([
         "schedule_reminder", "save_memory", "list_memories", "edit_memory", "delete_memory", "clear_memory", "enable_memory", "disable_memory", "create_task",
         "list_tasks", "complete_task", "create_calendar_event", "list_calendar_events",
-        "send_private_message", "open_private_chat", "open_app_view"
+        "send_private_message", "open_private_chat", "open_app_view",
+        "call_contact", "set_bubble_color", "set_nickname", "get_profile_settings",
+        "read_unread_messages", "search_messages", "summarize_chat", "schedule_message"
       ]);
       const actions = [];
 
