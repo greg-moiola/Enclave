@@ -6109,3 +6109,131 @@ select:focus {
         opacity: 1 !important;
     }
 }
+
+
+/* ENCLAVE SETTINGS — compact home, focused bubble/nickname panels, full-page tools */
+#enclaveSettingsOverlay {
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 18px !important;
+    background: rgba(15, 20, 29, .38) !important;
+    backdrop-filter: blur(7px);
+    -webkit-backdrop-filter: blur(7px);
+}
+#enclaveSettingsOverlay .enclave-settings-panel {
+    width: min(560px, 100%) !important;
+    max-width: 560px !important;
+    height: auto !important;
+    max-height: min(86dvh, 760px) !important;
+    min-height: 0 !important;
+    padding: 20px !important;
+    overflow: hidden !important;
+    border: 1px solid rgba(20, 30, 45, .08) !important;
+    border-radius: 20px !important;
+    background: #f7f8fa !important;
+    box-shadow: 0 22px 70px rgba(0, 0, 0, .22) !important;
+    animation: enclave-panel-in .22s cubic-bezier(.2,.75,.25,1) both !important;
+}
+#enclaveSettingsOverlay .group-info-header {
+    padding: 0 0 14px !important;
+    background: transparent !important;
+    border-bottom: 1px solid #e7eaf0 !important;
+}
+#enclaveSettingsOverlay .settings-content {
+    flex: 0 1 auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+}
+#enclaveSettingsOverlay .settings-home-view {
+    flex: 0 1 auto !important;
+    max-height: calc(86dvh - 86px) !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    padding: 14px 0 2px !important;
+}
+#enclaveSettingsOverlay .settings-subpage {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    padding: 16px 0 2px !important;
+}
+#enclaveSettingsOverlay[data-settings-page="compact"] {
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 18px !important;
+}
+#enclaveSettingsOverlay[data-settings-page="compact"] .enclave-settings-panel {
+    width: min(540px, 100%) !important;
+    height: auto !important;
+    max-height: min(88dvh, 780px) !important;
+}
+#enclaveSettingsOverlay[data-settings-page="compact"] .settings-subpage {
+    flex: 0 1 auto !important;
+    max-height: calc(88dvh - 104px) !important;
+}
+#enclaveSettingsOverlay[data-settings-page="full"],
+#enclaveSettingsOverlay[data-settings-page="wallpaper"] {
+    align-items: stretch !important;
+    justify-content: stretch !important;
+    padding: 0 !important;
+    background: #f7f8fa !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+#enclaveSettingsOverlay[data-settings-page="full"] .enclave-settings-panel,
+#enclaveSettingsOverlay[data-settings-page="wallpaper"] .enclave-settings-panel {
+    width: 100% !important;
+    max-width: none !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    animation: none !important;
+}
+#enclaveSettingsOverlay[data-settings-page="full"] .group-info-header,
+#enclaveSettingsOverlay[data-settings-page="wallpaper"] .group-info-header {
+    padding: max(18px, env(safe-area-inset-top)) 24px 16px !important;
+    background: #fff !important;
+}
+#enclaveSettingsOverlay[data-settings-page="full"] .settings-subpage,
+#enclaveSettingsOverlay[data-settings-page="wallpaper"] .settings-subpage {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding: 22px 24px calc(28px + env(safe-area-inset-bottom)) !important;
+}
+#ownProfileNicknameOverlay {
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 18px !important;
+}
+#ownProfileNicknameOverlay .group-info-panel {
+    width: min(440px, 100%) !important;
+    max-height: min(82dvh, 520px) !important;
+    padding: 22px !important;
+    overflow-y: auto !important;
+    border-radius: 18px !important;
+}
+@media (max-width: 600px) {
+    #enclaveSettingsOverlay .enclave-settings-panel {
+        width: min(560px, 100%) !important;
+        max-height: min(86dvh, 760px) !important;
+        padding: 17px !important;
+        border-radius: 18px !important;
+    }
+    #enclaveSettingsOverlay[data-settings-page="full"] .group-info-header,
+    #enclaveSettingsOverlay[data-settings-page="wallpaper"] .group-info-header {
+        padding: max(16px, env(safe-area-inset-top)) 17px 14px !important;
+    }
+    #enclaveSettingsOverlay[data-settings-page="full"] .settings-subpage,
+    #enclaveSettingsOverlay[data-settings-page="wallpaper"] .settings-subpage {
+        padding: 18px 17px calc(24px + env(safe-area-inset-bottom)) !important;
+    }
+    #ownProfileNicknameOverlay .group-info-panel {
+        padding: 19px !important;
+    }
+}
