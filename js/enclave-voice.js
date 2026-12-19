@@ -1985,6 +1985,13 @@
     // inutilmente il nome dell'assistente tramite il modello.
     if (respondToSocialPhrase(command)) return;
 
+    const compoundAction = /\\b(?:e poi|poi|e dopo|dopodich[eé]|successivamente|inoltre)\\b/i.test(normalize(command)) &&
+      /\\b(?:invia|inviare|manda|mandare|scrivi|scrivere|apri|aprire|chiudi|chiudere|crea|creare|programma|pianifica|cerca|mostra|attiva|disattiva)\\b/i.test(normalize(command));
+    if (compoundAction) {
+      await sendToAI(command);
+      return;
+    }
+
     if (runLocalCommand(command)) return;
     if (looksLikeFailedCommand(command)) {
       speak("Non ho capito il comando. Puoi dire: apri chat, apri impostazioni, apri pannello Enclave AI, apri ricerca utenti, chiudi, oppure torna all'orb.");
