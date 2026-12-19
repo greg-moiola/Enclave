@@ -8246,7 +8246,7 @@ function openVoiceRecorderPanel() {
     const sendButton = document.createElement("button");
     sendButton.type = "button";
     sendButton.className = "voice-recording-control voice-recording-send";
-    sendButton.textContent = "↑";
+    sendButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 2.8 14.7 21c-.35.94-1.67.96-2.06.04l-3.1-7.3-7.3-3.1c-.92-.39-.9-1.71.04-2.06l18.2-6.8c.72-.27 1.29.4 1.02 1.02ZM10.8 12.1l2.42 5.7 4.7-12.57-7.12 6.87Zm-1.2-1.2 6.87-7.12L3.9 8.48l5.7 2.42Z"/></svg>';
     sendButton.title = "Invia messaggio vocale";
     sendButton.setAttribute("aria-label", "Invia messaggio vocale");
     sendButton.disabled = true;
@@ -8272,11 +8272,11 @@ function openVoiceRecorderPanel() {
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "voice-recording-control voice-recording-delete";
-    deleteButton.textContent = "🗑";
+    deleteButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9 7V4.8h6V7m-8.2 0 .8 13h8.8l.8-13M10 10.5v6.8m4-6.8v6.8"/></svg>';
     deleteButton.title = "Elimina registrazione";
     deleteButton.setAttribute("aria-label", "Elimina registrazione");
-    controls.append(deleteButton, recordButton, sendButton);
-    panel.append(track, controls, status, previewHolder);
+    controls.append(deleteButton, track, recordButton, sendButton);
+    panel.append(controls, status, previewHolder);
     chatInputArea.appendChild(panel);
     voiceRecorderPanel = panel;
 
@@ -8288,7 +8288,8 @@ function openVoiceRecorderPanel() {
 
     const setRecordButton = (mode, symbol, label) => {
         recordButton.dataset.mode = mode;
-        recordButton.textContent = symbol;
+        if (typeof symbol === "string" && symbol.trim().startsWith("<svg")) recordButton.innerHTML = symbol;
+        else recordButton.textContent = symbol;
         recordButton.title = label;
         recordButton.setAttribute("aria-label", label);
     };
@@ -8506,7 +8507,7 @@ function openVoiceRecorderPanel() {
             voiceRecordingStartedAt = Date.now();
             panel.classList.add("is-recording");
             status.textContent = "Registrazione in corso";
-            setRecordButton("stop", "Ⅱ", "Metti in pausa");
+            setRecordButton("stop", '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="6" width="3.5" height="12" rx="1"/><rect x="13.5" y="6" width="3.5" height="12" rx="1"/></svg>', "Metti in pausa");
             recordButton.disabled = false;
             recorderInstance.start();
             sendButton.disabled = false;
@@ -8533,7 +8534,7 @@ function openVoiceRecorderPanel() {
         } else if (mode === "stop") {
             if (voiceRecorder?.state === "recording" && typeof voiceRecorder.pause === "function") {
                 voiceRecorder.pause();
-                setRecordButton("resume", "▶", "Riprendi registrazione");
+                setRecordButton("resume", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.8v12.4c0 .8.9 1.3 1.6.9l9-6.2a1.1 1.1 0 0 0 0-1.8l-9-6.2c-.7-.4-1.6.1-1.6.9Z"/></svg>', "Riprendi registrazione");
                 panel.classList.add("is-paused");
                 status.textContent = "Registrazione in pausa";
                 if (voiceRecordingTimer) { clearInterval(voiceRecordingTimer); voiceRecordingTimer = null; }
