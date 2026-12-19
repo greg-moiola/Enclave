@@ -1,10 +1,10 @@
 // Enclave Agent Engine
-// Orchestrates bounded multi-step tool execution for EnclaveAI.
-// The existing AI Worker still reasons and proposes actions; this module
-// executes only the actions returned by the existing, authenticated client flow.
+// Coordinates bounded tool execution for EnclaveAI.
+// Actions returned together by the model are independent and can run concurrently;
+// actions requested in later reasoning rounds are executed after their dependencies.
 
-const DEFAULT_MAX_ACTIONS = 3;
-const MAX_ACTIONS_HARD_LIMIT = 5;
+const DEFAULT_MAX_ACTIONS = 8;
+const MAX_ACTIONS_HARD_LIMIT = 12;
 
 function actionFingerprint(action) {
     return JSON.stringify(action);
@@ -15,25 +15,25 @@ function shouldStopAfterResult(result) {
     return /^(?:va bene, non ho|va bene, la memoria personale resta|non ho trovato|non ho salvato nulla|non ho cancellato|la memoria personale non è attiva|non risultano|nessuna modifica)/i.test(text);
 }
 
-function appendActionResult(messages, action, result) {
-    // Keep the latest conversational context while preserving the original request
-    // within the retained tail. The Worker accepts only user/assistant roles.
+function appendActionResults(messages, results) {
     const context = messages.slice(-8);
-    context.push({
-        role: "assistant",
-        content: `[RISULTATO STRUMENTO ENCLAVE — ${action.type}]\n${String(result).slice(0, 1800)}`
-    });
+    for (const item of results) {
+        context.push({
+            role: "assistant",
+            content: `[RISULTATO STRUMENTO ENCLAVE — ${item.type}]\n${String(item.result).slice(0, 1800)}`
+        });
+    }
     context.push({
         role: "user",
-        content: "Continua a soddisfare la mia richiesta iniziale usando il risultato dell'operazione appena eseguita. Se l'obiettivo è già raggiunto, rispondi con un riepilogo senza eseguire altre azioni."
+        content: "Continua a soddisfare la richiesta iniziale. Le operazioni restituite insieme sono già state eseguite; non ripeterle. Se restano attività indipendenti, puoi richiederle insieme. Se un'operazione dipende dal risultato di un'altra, attendi il risultato prima di richiederla. Se l'obiettivo è raggiunto, rispondi con un riepilogo."
     });
     return context.slice(-12);
 }
 
 /**
- * Runs a bounded agent loop.
- * request(messages) returns { answer, action }; execute(action) performs the
- * existing allowlisted client-side operation and returns its verified result.
+ * request(messages) returns { answer, action } (legacy) or { answer, actions }.
+ * Actions in one batch are executed concurrently; later batches are coordinated
+ * by another model turn, so dependencies are never guessed by the client.
  */
 export async function runEnclaveAgent({
     messages,
@@ -58,9 +58,13 @@ export async function runEnclaveAgent({
 
     while (true) {
         const response = await request(workingMessages);
-        const action = response?.action;
+        const batch = Array.isArray(response?.actions)
+            ? response.actions
+            : response?.action
+                ? [response.action]
+                : [];
 
-        if (!action) {
+        if (!batch.length) {
             const answer = typeof response?.answer === "string" ? response.answer.trim() : "";
             return {
                 answer: answer || (executed.length
@@ -70,20 +74,27 @@ export async function runEnclaveAgent({
             };
         }
 
-        const fingerprint = actionFingerprint(action);
-        if (seenActions.has(fingerprint)) {
-            const lastResult = executed[executed.length - 1]?.result || "";
-            return {
-                answer: `${lastResult}\nMi sono fermato per evitare di ripetere la stessa operazione.`.trim(),
-                actionsExecuted: executed.length
-            };
+        const uniqueBatch = [];
+        for (const action of batch) {
+            if (!action || typeof action.type !== "string") {
+                throw new Error("EnclaveAI ha restituito un'operazione non valida.");
+            }
+            const fingerprint = actionFingerprint(action);
+            if (seenActions.has(fingerprint) || uniqueBatch.some(item => actionFingerprint(item) === fingerprint)) {
+                const completed = executed.map(item => item.result).filter(Boolean).join("\n");
+                return {
+                    answer: [completed, "Mi sono fermato per evitare di ripetere un'operazione già richiesta."].filter(Boolean).join("\n"),
+                    actionsExecuted: executed.length
+                };
+            }
+            uniqueBatch.push(action);
         }
 
-        if (executed.length >= actionLimit) {
+        if (executed.length + uniqueBatch.length > actionLimit) {
             const finalMessages = workingMessages.slice(-10);
             finalMessages.push({
                 role: "user",
-                content: "Non eseguire altre operazioni. Riassumi soltanto ciò che è stato completato finora e indica se resta qualcosa da fare."
+                content: "Non eseguire altre operazioni. Riassumi soltanto ciò che è stato completato finora e indica chiaramente cosa resta da fare."
             });
             const finalResponse = await request(finalMessages.slice(-12));
             return {
@@ -95,21 +106,50 @@ export async function runEnclaveAgent({
             };
         }
 
-        seenActions.add(fingerprint);
-        const result = await execute(action);
-        if (typeof result !== "string" || !result.trim()) {
-            throw new Error("Un'operazione EnclaveAI non ha restituito un risultato verificabile.");
+        uniqueBatch.forEach(action => seenActions.add(actionFingerprint(action)));
+        const outcomes = await Promise.allSettled(uniqueBatch.map(action => execute(action)));
+        const batchResults = outcomes.map((outcome, index) => {
+            const action = uniqueBatch[index];
+            if (outcome.status === "rejected") {
+                return {
+                    type: action.type,
+                    result: `Operazione non riuscita: ${outcome.reason?.message || "errore sconosciuto"}`,
+                    failed: true
+                };
+            }
+            if (typeof outcome.value !== "string" || !outcome.value.trim()) {
+                return {
+                    type: action.type,
+                    result: "Operazione non riuscita: il client non ha restituito una conferma verificabile.",
+                    failed: true
+                };
+            }
+            return { type: action.type, result: outcome.value.trim(), failed: false };
+        });
+
+        executed.push(...batchResults);
+        if (batchResults.some(item => item.failed)) {
+            const completed = batchResults.filter(item => !item.failed).map(item => item.result);
+            const failed = batchResults.filter(item => item.failed).map(item => item.result);
+            return {
+                answer: [
+                    ...completed,
+                    ...failed,
+                    "Mi sono fermato dopo il problema per non avviare altre operazioni su uno stato incompleto."
+                ].join("\n"),
+                actionsExecuted: executed.length,
+                partialFailure: true
+            };
         }
 
-        const verifiedResult = result.trim();
-        executed.push({ type: action.type, result: verifiedResult });
-
-        // A cancellation, missing target or unsuccessful lookup must not trigger
-        // follow-up actions based on an operation that did not complete.
-        if (shouldStopAfterResult(verifiedResult)) {
-            return { answer: verifiedResult, actionsExecuted: executed.length };
+        const stopResult = batchResults.find(item => shouldStopAfterResult(item.result));
+        if (stopResult) {
+            return {
+                answer: batchResults.map(item => item.result).join("\n"),
+                actionsExecuted: executed.length
+            };
         }
 
-        workingMessages = appendActionResult(workingMessages, action, verifiedResult);
+        workingMessages = appendActionResults(workingMessages, batchResults);
     }
 }
