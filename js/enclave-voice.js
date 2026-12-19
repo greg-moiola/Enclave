@@ -1747,10 +1747,26 @@
     const asksForClassicMode = (/\b(?:modalita\s+(?:normale|classica|tradizionale|standard|base)|mode\s+(?:normale|classica)|classic\s+mode|normal\s+mode)\b/.test(value) &&
       /\b(?:apri|aprimi|aprire|vai|passa|torna|ritorna|attiva|mostra|entra)\b/.test(value)) ||
       /\b(?:torna|ritorna|passa|vai|esci)\b.*\b(?:normale|classica|classic|normal)\b/.test(value);
-    const asksToCloseFutureMode = /\b(?:future(?:\s+mode)?|mode\s+future)\b/.test(value) &&
+    const futureModeMention = /\b(?:future(?:\s+mode)?|mode\s+future|fiuciur|fiucciur|fiuccur|fuciur|fiu\s*ciur|futur|futuro)\b/.test(value);
+    const asksToCloseFutureMode = futureModeMention &&
       /\b(?:esci|uscire|disattiva|disattivare|chiudi|chiudere|torna|ritorna|passa)\b/.test(value);
     if ((asksForClassicMode || asksToCloseFutureMode) && localStorage.getItem("enclaveFutureMode") === "true") {
       return exitFutureMode();
+    }
+
+    const asksToOpenFutureMode = futureModeMention &&
+      /\b(?:apri|aprimi|aprire|vai|passa|attiva|attivare|mostra|mostrami|entra|portami)\b/.test(value);
+    if (asksToOpenFutureMode) {
+      if (localStorage.getItem("enclaveFutureMode") === "true") {
+        speak("La modalità Future è già attiva.");
+        return true;
+      }
+      if (window.EnclaveFutureMode?.setEnabled) {
+        diagnostic("Apertura modalità Future", "Comando vocale riconosciuto.");
+        return window.EnclaveFutureMode.setEnabled(true);
+      }
+      speak("Non riesco ad aprire la modalità Future in questo momento.");
+      return true;
     }
 
     // «Chiudi impostazioni», «chiudi EnclaveAI», «torna all'orb»…: chiude la vista aperta
