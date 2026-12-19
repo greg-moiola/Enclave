@@ -258,24 +258,34 @@ function chooseSuggestion(calendarDocs, taskDocs, settings, now) {
 async function claimSuggestion(uid, dayKey, suggestion, token) {
   const safeId = String(suggestion.sourceId).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
   const logId = `${dayKey}_${suggestion.kind}_${safeId}`;
-  const path = `users/${encodeURIComponent(uid)}/enclaveAIProactivityLog/${encodeURIComponent(logId)}`;
-  const response = await fetch(`${FIRESTORE}/${path}?currentDocument.exists=false`, {
-    method: "PATCH",
+  const documentName = `${DB}/users/${encodeURIComponent(uid)}/enclaveAIProactivityLog/${encodeURIComponent(logId)}`;
+  const response = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents:commit`, {
+    method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      fields: {
-        dayKey: { stringValue: dayKey },
-        kind: { stringValue: suggestion.kind },
-        sourceId: { stringValue: suggestion.sourceId },
-        status: { stringValue: "pending" },
-        createdAt: { timestampValue: new Date().toISOString() }
-      }
+      writes: [{
+        update: {
+          name: documentName,
+          fields: {
+            dayKey: { stringValue: dayKey },
+            kind: { stringValue: suggestion.kind },
+            sourceId: { stringValue: suggestion.sourceId },
+            status: { stringValue: "pending" },
+            createdAt: { timestampValue: new Date().toISOString() }
+          }
+        },
+        currentDocument: { exists: false }
+      }]
     })
   });
-  if (response.status === 409) return false;
+  if (response.status === 409 || response.status === 400) {
+    const body = await response.json().catch(() => ({}));
+    if (/exists|precondition/i.test(body.error?.message || "")) return false;
+    throw new Error(`Firestore claim ${response.status}: ${body.error?.message || "richiesta non riuscita"}`);
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(`Firestore claim ${response.status}: ${body.error?.message || "richiesta non riuscita"}`);
