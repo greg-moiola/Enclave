@@ -10516,6 +10516,80 @@ async function requestEnclaveAIAnswer(idToken, messages) {
 async function executeEnclaveAIAction(action) {
     if (!action || typeof action.type !== "string") return null;
 
+    if (action.type === "send_private_message") {
+        const recipientName = typeof action.recipientName === "string" ? action.recipientName.trim() : "";
+        const messageText = typeof action.text === "string" ? action.text.trim() : "";
+        if (!recipientName || !messageText) throw new Error("Per inviare un messaggio servono destinatario e testo.");
+        if (messageText.length > 4000) throw new Error("Il messaggio supera il limite consentito.");
+        const contacts = await window.EnclaveMessaging?.listContacts?.();
+        if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
+        const normalizeName = value => String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+        const target = normalizeName(recipientName);
+        const matches = contacts.filter(contact => [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target));
+        if (matches.length !== 1) {
+            if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio il destinatario.");
+            throw new Error(`Non ho trovato un contatto esistente chiamato ${recipientName}.`);
+        }
+        const contact = matches[0];
+        const accepted = window.confirm(`Confermi l'invio a ${contact.name}?\\n\\n${messageText}`);
+        if (!accepted) return "Va bene, non ho inviato il messaggio.";
+        await window.EnclaveMessaging.sendPrivateMessage(contact.uid, messageText);
+        return `Messaggio inviato a ${contact.name}.`;
+    }
+
+    if (action.type === "open_private_chat") {
+        const contactName = typeof action.contactName === "string" ? action.contactName.trim() : "";
+        if (!contactName) throw new Error("Indica il nome del contatto da aprire.");
+        const contacts = await window.EnclaveMessaging?.listContacts?.();
+        if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
+        const normalizeName = value => String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+        const target = normalizeName(contactName);
+        const matches = contacts.filter(contact => [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target));
+        if (matches.length !== 1) {
+            if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio quale chat aprire.");
+            throw new Error(`Non ho trovato una chat esistente con ${contactName}.`);
+        }
+        const contact = matches[0];
+        const escapeValue = value => window.CSS?.escape ? CSS.escape(value) : String(value).replace(/["\\\\]/g, "\\\\async function executeEnclaveAIAction(action) {
+    if (!action || typeof action.type !== "string") return null;
+
+    if (action.type !== "schedule_reminder") {
+        return await executeEnclaveAIDataAction(action);
+    }");
+        const row = document.querySelector(`.conversation-item[data-contact-uid="${escapeValue(contact.uid)}"]`);
+        if (!row) throw new Error(`La chat con ${contact.name} non è attualmente disponibile nell'elenco. Apri prima la lista conversazioni e riprova.`);
+        row.click();
+        return `Ho aperto la chat con ${contact.name}.`;
+    }
+
+    if (action.type === "open_app_view") {
+        const view = String(action.view || "").toLowerCase();
+        if (view === "future") {
+            if (localStorage.getItem("enclaveFutureMode") !== "true") {
+                if (!window.EnclaveFutureMode?.setEnabled) throw new Error("La modalità Future non è disponibile.");
+                window.EnclaveFutureMode.setEnabled(true);
+            }
+            return "Ho aperto la modalità Future.";
+        }
+        if (view === "settings") {
+            document.getElementById("settingsButton")?.click();
+            return "Ho aperto le impostazioni.";
+        }
+        if (view === "ai") {
+            document.getElementById("enclaveAIQuickButton")?.click();
+            return "Ho aperto EnclaveAI.";
+        }
+        if (view === "search") {
+            document.getElementById("chatSearch")?.focus({ preventScroll: true });
+            return "Ho aperto la ricerca utenti.";
+        }
+        if (view === "chat") {
+            document.querySelector(".conversation-section")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            return "Ho aperto l'elenco delle conversazioni.";
+        }
+        throw new Error("Sezione Enclave non riconosciuta.");
+    }
+
     if (action.type !== "schedule_reminder") {
         return await executeEnclaveAIDataAction(action);
     }
@@ -10903,7 +10977,9 @@ window.EnclaveAI = Object.freeze({
             // Le richieste vocali che possono richiedere operazioni personali
             // passano dal motore agentico EnclaveAI; le risposte generali restano
             // sul Worker Voice, più rapido e ottimizzato per la conversazione.
-            const needsAgentAction = /\b(?:ricordami|promemoria|ricorda|ricordare|attivit[aà]|compit[oi]|obiettiv[oi]|calendario|agenda|impegn[oi]|appuntament[oi]|event[oi]|memoria|ricord[io]|preferenze|abitudini)\b/i.test(message);
+            const needsAgentAction = /\\b(?:ricordami|promemoria|ricorda|ricordare|attivit[aà]|compit[oi]|obiettiv[oi]|calendario|agenda|impegn[oi]|appuntament[oi]|event[oi]|memoria|ricord[io]|preferenze|abitudini)\\b/i.test(message) ||
+                /\\b(?:e poi|poi|e dopo|dopodich[eé]|successivamente|inoltre)\\b/i.test(message) &&
+                /\\b(?:invia|inviare|manda|mandare|scrivi|scrivere|apri|aprire|chiudi|chiudere|crea|creare|programma|pianifica|cerca|mostra|attiva|disattiva)\\b/i.test(message);
             if (needsAgentAction) {
                 const agentResult = await runEnclaveAgent({
                     messages: enclaveAIHistory,
