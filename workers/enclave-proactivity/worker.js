@@ -335,7 +335,8 @@ async function processUser(document, token, now) {
   const uid = document.name.split("/").pop();
   const data = decodeFields(document.fields);
   const settings = data.enclaveAIProactivitySettings || {};
-  if (settings.enabled !== true || isQuietNow(settings, now)) return "skipped";
+  if (settings.enabled !== true) return "disabled";
+  if (isQuietNow(settings, now)) return "quiet-hours";
 
   const fcmTokens = Array.isArray(data.fcmTokens) ? data.fcmTokens.filter(Boolean) : [];
   if (!fcmTokens.length) return "no-device";
@@ -391,14 +392,17 @@ async function runProactivity(env) {
   const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
   const token = await getGoogleAccessToken(serviceAccount);
   const users = await getEnabledUsers(token);
-  const summary = { users: users.length, sent: 0, skipped: 0, errors: 0 };
+  const summary = { users: users.length, sent: 0, skipped: 0, errors: 0, reasons: {} };
   for (const document of users) {
     try {
       const result = await processUser(document, token, new Date());
+      summary.reasons[result] = (summary.reasons[result] || 0) + 1;
       if (result === "sent") summary.sent++;
       else summary.skipped++;
+      console.log("PROACTIVITY_USER_RESULT", JSON.stringify({ result }));
     } catch (error) {
       summary.errors++;
+      summary.reasons.error = (summary.reasons.error || 0) + 1;
       console.error("PROACTIVITY_USER_ERROR", error.message);
     }
   }
