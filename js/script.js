@@ -10176,6 +10176,7 @@ function buildEnclaveAIPanel() {
         aiSettingsView.hidden = false;
         aiSettingsStatus.textContent = "Caricamento impostazioni…";
         overlay.querySelector("#enclaveAISettingsSave").disabled = true;
+        let settingsLoaded = false;
         try {
             const user = auth.currentUser;
             if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
@@ -10189,12 +10190,15 @@ function buildEnclaveAIPanel() {
             overlay.querySelector("#enclaveAIQuietStart").value = /^([01]\d|2[0-3]):[0-5]\d$/.test(settings.quietStart) ? settings.quietStart : "22:00";
             overlay.querySelector("#enclaveAIQuietEnd").value = /^([01]\d|2[0-3]):[0-5]\d$/.test(settings.quietEnd) ? settings.quietEnd : "08:00";
             overlay.querySelector("#enclaveAIProactivityLimit").value = ["1", "2", "3", "5", "8", "10"].includes(String(settings.dailyLimit)) ? String(settings.dailyLimit) : "3";
+            const times = overlay.querySelector(".enclave-ai-settings-time-row");
+            if (times) times.classList.toggle("is-disabled", !settings.quietHoursEnabled);
+            settingsLoaded = true;
             aiSettingsStatus.textContent = "";
         } catch (error) {
             console.error("Caricamento impostazioni EnclaveAI non riuscito:", error);
             aiSettingsStatus.textContent = error?.message || "Non è stato possibile caricare le impostazioni.";
         } finally {
-            overlay.querySelector("#enclaveAISettingsSave").disabled = false;
+            overlay.querySelector("#enclaveAISettingsSave").disabled = !settingsLoaded;
         }
     };
 
