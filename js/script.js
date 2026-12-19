@@ -8252,7 +8252,23 @@ function openVoiceRecorderPanel() {
     const previewHolder = document.createElement("div");
     previewHolder.className = "voice-recording-preview";
 
-    panel.append(recordButton, waveform, sendButton, status, previewHolder);
+    const track = document.createElement("div");
+    track.className = "voice-recording-track";
+    const timer = document.createElement("span");
+    timer.className = "voice-recording-timer";
+    timer.textContent = "0:00";
+    track.append(timer, waveform);
+
+    const controls = document.createElement("div");
+    controls.className = "voice-recording-controls-inline";
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "voice-recording-control voice-recording-delete";
+    deleteButton.textContent = "🗑";
+    deleteButton.title = "Elimina registrazione";
+    deleteButton.setAttribute("aria-label", "Elimina registrazione");
+    controls.append(deleteButton, recordButton, sendButton);
+    panel.append(track, controls, status, previewHolder);
     chatInputArea.appendChild(panel);
     voiceRecorderPanel = panel;
 
@@ -8478,11 +8494,12 @@ function openVoiceRecorderPanel() {
             voiceRecordingStartedAt = Date.now();
             panel.classList.add("is-recording");
             status.textContent = "Registrazione in corso";
-            setRecordButton("stop", "■", "Ferma registrazione");
+            setRecordButton("stop", "Ⅱ", "Metti in pausa");
             recordButton.disabled = false;
             recorderInstance.start();
             voiceRecordingTimer = setInterval(() => {
                 const elapsed = Math.floor((Date.now() - voiceRecordingStartedAt) / 1000);
+                timer.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
                 if (elapsed >= 60 && voiceRecorder?.state === "recording") stopRecording();
             }, 250);
             void startMeter(voiceRecorderStream);
@@ -8501,7 +8518,25 @@ function openVoiceRecorderPanel() {
         if (mode === "record" || mode === "restart") {
             void startRecording();
         } else if (mode === "stop") {
-            stopRecording();
+            if (voiceRecorder?.state === "recording" && typeof voiceRecorder.pause === "function") {
+                voiceRecorder.pause();
+                setRecordButton("resume", "▶", "Riprendi registrazione");
+                panel.classList.add("is-paused");
+                status.textContent = "Registrazione in pausa";
+                if (voiceRecordingTimer) { clearInterval(voiceRecordingTimer); voiceRecordingTimer = null; }
+            } else {
+                stopRecording();
+            }
+        } else if (mode === "resume" && voiceRecorder?.state === "paused") {
+            voiceRecorder.resume();
+            setRecordButton("stop", "Ⅱ", "Metti in pausa");
+            panel.classList.remove("is-paused");
+            status.textContent = "Registrazione in corso";
+            voiceRecordingTimer = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - voiceRecordingStartedAt) / 1000);
+                timer.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+                if (elapsed >= 60 && voiceRecorder?.state === "recording") stopRecording();
+            }, 250);
         } else if (mode === "preview" && previewAudio) {
             if (previewAudio.paused) {
                 if (previewAudio.ended) previewAudio.currentTime = 0;
@@ -8512,6 +8547,8 @@ function openVoiceRecorderPanel() {
             }
         }
     });
+
+    deleteButton.addEventListener("click", cleanupRecording);
 
     sendButton.addEventListener("click", async () => {
         if (!voiceRecordedBlob || sendButton.disabled) return;
@@ -9028,13 +9065,123 @@ async function listScheduledItems() {
     snapshot.forEach(item => {
         const data = item.data();
         const whenMs = data.sendAt && typeof data.sendAt.toMillis === "function" ? data.sendAt.toMillis() : 0;
-        items.push({ id: item.id, kind: data.kind, text: data.text || "", recipientName: data.recipientName || "", whenMs });
+        items.push({ id: item.id, kind: data.kind, chatId: data.chatId || "", text: data.text || "", recipientName: data.recipientName || "", whenMs });
     });
     return items.sort((a, b) => a.whenMs - b.whenMs);
 }
 
+
 async function cancelScheduledItem(itemId) {
     await deleteDoc(doc(db, "scheduledItems", itemId));
+}
+
+// Elenco dei messaggi programmati appartenenti esclusivamente alla chat aperta.
+let scheduledChatPopover = null;
+let scheduledChatPopoverLoading = false;
+
+async function toggleScheduledChatPopover() {
+    if (!chatInputArea || !currentChatId) return;
+    if (scheduledChatPopover) {
+        scheduledChatPopover.remove();
+        scheduledChatPopover = null;
+        return;
+    }
+
+    const panel = document.createElement("section");
+    panel.className = "scheduled-chat-popover";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Messaggi programmati in questa conversazione");
+    panel.innerHTML = '<div class="scheduled-chat-popover-heading"><strong>Messaggi programmati</strong><button type="button" class="scheduled-chat-close" aria-label="Chiudi">×</button></div><div class="scheduled-chat-items"><span class="scheduled-chat-empty">Caricamento…</span></div>';
+    chatInputArea.appendChild(panel);
+    scheduledChatPopover = panel;
+    panel.querySelector(".scheduled-chat-close").addEventListener("click", () => {
+        panel.remove();
+        if (scheduledChatPopover === panel) scheduledChatPopover = null;
+    });
+
+    const list = panel.querySelector(".scheduled-chat-items");
+    try {
+        scheduledChatPopoverLoading = true;
+        const chatIdAtOpen = currentChatId;
+        const items = (await listScheduledItems())
+            .filter(item => item.kind === "message" && item.chatId === chatIdAtOpen && item.whenMs > Date.now());
+        if (!panel.isConnected || currentChatId !== chatIdAtOpen) return;
+        list.replaceChildren();
+        if (!items.length) {
+            const empty = document.createElement("span");
+            empty.className = "scheduled-chat-empty";
+            empty.textContent = "Nessun messaggio programmato in questa chat.";
+            list.appendChild(empty);
+            return;
+        }
+        items.forEach(item => {
+            const row = document.createElement("article");
+            row.className = "scheduled-chat-item";
+            const content = document.createElement("div");
+            content.className = "scheduled-chat-item-content";
+            const message = document.createElement("p");
+            message.textContent = item.text;
+            const when = document.createElement("time");
+            when.dateTime = new Date(item.whenMs).toISOString();
+            when.textContent = new Date(item.whenMs).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" });
+            content.append(message, when);
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "scheduled-chat-delete";
+            remove.textContent = "🗑️";
+            remove.title = "Elimina messaggio programmato";
+            remove.setAttribute("aria-label", "Elimina messaggio programmato");
+            remove.addEventListener("click", async () => {
+                if (!window.confirm("Vuoi eliminare questo messaggio programmato?")) return;
+                remove.disabled = true;
+                try {
+                    await cancelScheduledItem(item.id);
+                    row.remove();
+                    if (!list.querySelector(".scheduled-chat-item")) {
+                        const empty = document.createElement("span");
+                        empty.className = "scheduled-chat-empty";
+                        empty.textContent = "Nessun messaggio programmato in questa chat.";
+                        list.appendChild(empty);
+                    }
+                } catch (error) {
+                    console.error("Errore eliminazione messaggio programmato:", error);
+                    remove.disabled = false;
+                    window.alert("Non è stato possibile eliminare il messaggio. Riprova.");
+                }
+            });
+            row.append(content, remove);
+            list.appendChild(row);
+        });
+    } catch (error) {
+        console.error("Errore caricamento messaggi programmati:", error);
+        list.textContent = "Non è stato possibile caricare i messaggi programmati.";
+    } finally {
+        scheduledChatPopoverLoading = false;
+    }
+}
+
+let scheduledHoldTimer = null;
+let scheduledHoldTriggered = false;
+if (sendMessageButton) {
+    sendMessageButton.addEventListener("pointerdown", () => {
+        if (!currentChatId) return;
+        scheduledHoldTriggered = false;
+        clearTimeout(scheduledHoldTimer);
+        scheduledHoldTimer = setTimeout(() => {
+            scheduledHoldTriggered = true;
+            void toggleScheduledChatPopover();
+        }, 600);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(type => {
+        sendMessageButton.addEventListener(type, () => clearTimeout(scheduledHoldTimer));
+    });
+    sendMessageButton.addEventListener("contextmenu", event => event.preventDefault());
+    sendMessageButton.addEventListener("click", event => {
+        if (!scheduledHoldTriggered) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        scheduledHoldTriggered = false;
+    }, true);
 }
 
 window.EnclaveInbox = Object.freeze({
