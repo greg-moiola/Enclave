@@ -6265,3 +6265,79 @@ select:focus {
         max-height: min(88dvh, 780px) !important;
     }
 }
+
+
+/* Pannello messaggi programmati della conversazione */
+.scheduled-chat-popover {
+    position: absolute;
+    z-index: 80;
+    right: 12px;
+    bottom: calc(100% + 10px);
+    width: min(390px, calc(100vw - 24px));
+    max-height: min(55vh, 430px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid rgba(120, 120, 120, .24);
+    border-radius: 16px;
+    background: var(--chat-panel-bg, #fff);
+    color: var(--chat-text, #171717);
+    box-shadow: 0 14px 42px rgba(0,0,0,.22);
+}
+.scheduled-chat-popover-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 15px;
+    border-bottom: 1px solid rgba(128,128,128,.2);
+}
+.scheduled-chat-close {
+    width: 30px; height: 30px; border: 0; border-radius: 50%;
+    background: rgba(128,128,128,.13); color: inherit; font-size: 21px; cursor: pointer;
+}
+.scheduled-chat-items { display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; }
+.scheduled-chat-empty { padding: 14px 8px; color: #888; font-size: 13px; text-align: center; }
+.scheduled-chat-item {
+    display: flex; align-items: center; gap: 10px; padding: 10px 11px;
+    border: 1px solid rgba(128,128,128,.18); border-radius: 11px;
+    background: rgba(128,128,128,.06);
+}
+.scheduled-chat-item-content { min-width: 0; flex: 1; }
+.scheduled-chat-item-content p { margin: 0 0 5px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.4; }
+.scheduled-chat-item-content time { color: #888; font-size: 11px; }
+.scheduled-chat-delete { flex: 0 0 38px; width: 38px; height: 38px; border: 0; border-radius: 10px; background: rgba(220,53,69,.12); font-size: 17px; cursor: pointer; }
+.scheduled-chat-delete:disabled { opacity: .45; cursor: wait; }
+
+/* Barra vocale ispirata al layout di riferimento: timer + waveform e controlli sotto. */
+.chat-input-area.voice-recording-active { min-height: 112px; padding: 9px 12px; }
+.chat-input-area .voice-recording-panel {
+    flex-direction: column; align-items: stretch; justify-content: center;
+    gap: 9px; min-height: 92px; overflow: visible;
+}
+.voice-recording-track {
+    display: flex; align-items: center; gap: 14px; min-width: 0;
+    min-height: 58px; padding: 8px 15px; border-radius: 28px;
+    background: rgba(45,45,45,.78); color: #fff;
+    box-shadow: inset 0 1px 3px rgba(255,255,255,.12);
+}
+.voice-recording-timer { flex: 0 0 48px; color: #fff; font-size: 23px; font-weight: 600; }
+.voice-recording-track .voice-recording-waveform { flex: 1 1 auto; min-width: 0; }
+.voice-recording-track .voice-recording-waveform i { background: rgba(255,255,255,.68); }
+.voice-recording-panel.is-paused .voice-recording-waveform i { opacity: .45; }
+.voice-recording-controls-inline {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.voice-recording-controls-inline .voice-recording-control {
+    width: 54px; min-width: 54px; height: 54px; min-height: 54px; flex-basis: 54px;
+    font-size: 22px;
+}
+.voice-recording-controls-inline .voice-recording-delete { background: rgba(220,53,69,.2); color: #ff6070; }
+.voice-recording-controls-inline .voice-recording-send { background: #20c56b; color: #062b17; font-size: 25px; }
+.voice-recording-controls-inline .voice-recording-record { background: rgba(90,90,90,.72); color: #fff; }
+.voice-recording-controls-inline .voice-recording-control:disabled { opacity: .38; }
+@media (max-width: 600px) {
+    .chat-input-area.voice-recording-active { min-height: 108px; padding: 7px 9px; }
+    .voice-recording-track { min-height: 54px; padding: 7px 13px; }
+    .voice-recording-controls-inline .voice-recording-control { width: 48px; min-width: 48px; height: 48px; min-height: 48px; flex-basis: 48px; }
+    .scheduled-chat-popover { width: calc(100vw - 20px); right: 10px; }
+}
