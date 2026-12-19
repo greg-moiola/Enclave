@@ -10254,6 +10254,7 @@ function buildEnclaveAIPanel() {
                 quietHoursEnabled: overlay.querySelector("#enclaveAIQuietHoursEnabled").checked,
                 quietStart: overlay.querySelector("#enclaveAIQuietStart").value || "22:00",
                 quietEnd: overlay.querySelector("#enclaveAIQuietEnd").value || "08:00",
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
                 dailyLimit: overlay.querySelector("#enclaveAIProactivityLimit").value === "unlimited"
                     ? null
                     : Number(overlay.querySelector("#enclaveAIProactivityLimit").value)
