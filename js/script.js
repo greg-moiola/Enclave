@@ -2689,6 +2689,10 @@ function returnToChatList() {
     activeChatDayIndicator = null;
     currentChatUserUid = null;
     currentChatId = null;
+    if (scheduledChatPopover) {
+        scheduledChatPopover.remove();
+        scheduledChatPopover = null;
+    }
     currentChatDocumentExists = false;
 
     if (window.innerWidth <= 700) {
@@ -7696,6 +7700,10 @@ chatSearch.addEventListener(
                     if (startVoiceCallButton) startVoiceCallButton.classList.remove("hidden");
 
 
+                    if (scheduledChatPopover) {
+                        scheduledChatPopover.remove();
+                        scheduledChatPopover = null;
+                    }
                     currentChatId =
                         createChatId(
                             auth.currentUser.uid,
