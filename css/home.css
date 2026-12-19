@@ -6341,3 +6341,113 @@ select:focus {
     .voice-recording-controls-inline .voice-recording-control { width: 48px; min-width: 48px; height: 48px; min-height: 48px; flex-basis: 48px; }
     .scheduled-chat-popover { width: calc(100vw - 20px); right: 10px; }
 }
+
+
+/* Correzione long-press: la freccia non deve mai diventare testo selezionabile. */
+#sendMessageButton,
+#sendMessageButton *,
+.scheduled-chat-popover,
+.scheduled-chat-popover * {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+    -webkit-touch-callout: none !important;
+}
+#sendMessageButton {
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* La registrazione sostituisce davvero la riga di composizione, senza pannelli flottanti né banda vuota. */
+.chat-input-area.voice-recording-active {
+    display: block !important;
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 9px 12px !important;
+    align-items: stretch !important;
+    gap: 0 !important;
+    overflow: visible;
+}
+.chat-input-area.voice-recording-active > #messageAttachButton,
+.chat-input-area.voice-recording-active > #messageInput,
+.chat-input-area.voice-recording-active > #sendMessageButton,
+.chat-input-area.voice-recording-active > #messageAttachMenu {
+    display: none !important;
+}
+.chat-input-area.voice-recording-active > .voice-recording-panel {
+    position: relative !important;
+    inset: auto !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 56px 48px;
+    align-items: center;
+    justify-items: stretch;
+    box-sizing: border-box;
+    width: 100% !important;
+    min-width: 0;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 8px !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+.chat-input-area.voice-recording-active .voice-recording-track {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 56px;
+    min-height: 56px;
+    margin: 0;
+}
+.chat-input-area.voice-recording-active .voice-recording-controls-inline {
+    width: 100%;
+    height: 48px;
+    min-height: 48px;
+    margin: 0;
+}
+.chat-input-area.voice-recording-active .voice-recording-status {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+.chat-input-area.voice-recording-active .voice-recording-preview {
+    display: none !important;
+}
+@media (max-width: 600px) {
+    .chat-input-area.voice-recording-active {
+        padding: 8px 10px !important;
+        padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
+    }
+    .chat-input-area.voice-recording-active > .voice-recording-panel {
+        grid-template-rows: 54px 46px;
+        gap: 7px !important;
+    }
+    .chat-input-area.voice-recording-active .voice-recording-track {
+        height: 54px;
+        min-height: 54px;
+    }
+    .chat-input-area.voice-recording-active .voice-recording-controls-inline {
+        height: 46px;
+        min-height: 46px;
+    }
+    .chat-input-area.voice-recording-active .voice-recording-controls-inline .voice-recording-control {
+        width: 46px;
+        min-width: 46px;
+        height: 46px;
+        min-height: 46px;
+        flex-basis: 46px;
+    }
+}
