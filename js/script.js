@@ -11474,7 +11474,7 @@ async function sendEnclaveAIMessage(event) {
             messages: enclaveAIHistory,
             request: messages => requestEnclaveAIAnswer(idToken, messages),
             execute: executeEnclaveAIAction,
-            maxActions: 3
+            maxActions: 10
         });
         let answer = agentResult.answer;
         if (!answer) answer = "Non sono riuscito a generare una risposta.";
