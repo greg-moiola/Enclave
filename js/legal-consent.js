@@ -31,8 +31,8 @@ import { auth, db } from "./firebase.js";
 // =========================
 // Cambiare questa stringa quando Condizioni o Informativa vengono aggiornate in modo
 // rilevante: tutti gli utenti vedranno di nuovo la schermata una volta sola.
-export const LEGAL_DOCUMENTS_VERSION = "2026-12-12";
-const LEGAL_DOCUMENTS_DATE_LABEL = "12 dicembre 2026";
+export const LEGAL_DOCUMENTS_VERSION = "2026-12-18";
+const LEGAL_DOCUMENTS_DATE_LABEL = "18 dicembre 2026";
 
 // Dati forniti dal gestore. Non aggiungere qui dati societari o contatti privacy
 // che non siano stati forniti.
@@ -102,7 +102,7 @@ const TERMS_HTML = `
 <p>Sei responsabile dei messaggi, delle foto e dei vocali che invii. Condividi solo contenuti che hai il diritto di condividere.</p>
 
 <h4>5. EnclaveAI ed Enclave Voice</h4>
-<p>Le risposte di EnclaveAI e di Enclave Voice sono generate automaticamente e possono contenere errori; anche la trascrizione della voce può essere imprecisa. Verifica sempre le informazioni importanti: le risposte non costituiscono consulenza medica, legale o finanziaria.</p>
+<p>Le risposte di EnclaveAI e di Enclave Voice sono generate automaticamente e possono contenere errori; anche la trascrizione della voce può essere imprecisa. Verifica sempre le informazioni importanti: le risposte non costituiscono consulenza medica, legale o finanziaria. Quando alleghi volontariamente un'immagine a EnclaveAI per l'analisi, una copia ridimensionata viene inviata ai servizi esterni descritti nell'Informativa privacy.</p>
 
 <h4>6. Disponibilità e sospensione</h4>
 <p>Il servizio può subire interruzioni, aggiornamenti o modifiche. L’accesso può essere limitato o sospeso in caso di violazione di queste condizioni.</p>
@@ -123,13 +123,14 @@ const PRIVACY_HTML = `
 <li><strong>Account e profilo:</strong> indirizzo email, nickname, EnclaveID, data di creazione dell’account e preferenze del profilo. La password è gestita dal servizio di autenticazione e non è salvata nel profilo Enclave.</li>
 <li><strong>Contenuti:</strong> messaggi, conversazioni, gruppi, foto e messaggi vocali che invii o ricevi.</li>
 <li><strong>Notifiche:</strong> la tua preferenza e gli identificativi tecnici (token) dei dispositivi su cui attivi le notifiche push.</li>
-<li><strong>Enclave Voice ed EnclaveAI:</strong> audio, testi e risposte, come descritto qui sotto.</li>
+<li><strong>Enclave Voice ed EnclaveAI:</strong> audio, testi, risposte e immagini che scegli di allegare per l'analisi.</li>
+<li><strong>Memoria personale, attività e calendario EnclaveAI:</strong> ricordi che scegli di attivare, preferenze e abitudini salvate, attività, obiettivi, appuntamenti e relative date. Sono conservati nel tuo spazio personale Firebase, separati dalla cronologia temporanea della chat.</li>
 <li><strong>Sul tuo dispositivo:</strong> alcune preferenze, per esempio la modalità Future o «Rimani connesso», sono memorizzate nel browser.</li>
 <li><strong>Le tue conferme:</strong> la scelta fatta su questa schermata, con versione dei documenti e data di conferma.</li>
 </ul>
 
 <h4>3. Perché vengono usati</h4>
-<p>Per creare e proteggere il tuo account, consegnare messaggi, foto e vocali, inviare notifiche, far funzionare EnclaveAI ed Enclave Voice, prevenire abusi e rispondere alle richieste di assistenza.</p>
+<p>Per creare e proteggere il tuo account, consegnare messaggi, foto e vocali, inviare notifiche, far funzionare EnclaveAI ed Enclave Voice, organizzare i dati che inserisci in memoria, attività e calendario, prevenire abusi e rispondere alle richieste di assistenza.</p>
 
 <h4>4. Enclave Voice: come vengono trattati audio e testo</h4>
 <p><strong>L’elaborazione della voce non avviene interamente sul tuo dispositivo.</strong></p>
@@ -144,11 +145,20 @@ const PRIVACY_HTML = `
 <li>Il consenso salvato nel profilo non sostituisce il permesso del microfono: è il browser a chiederti l’autorizzazione, e puoi revocarla in qualsiasi momento dalle impostazioni del browser o del dispositivo.</li>
 </ul>
 
-<h4>5. Servizi esterni</h4>
-<p>Per funzionare Enclave si avvale, tra gli altri, di: Google Firebase (autenticazione, database e notifiche push), Cloudflare (Worker Enclave e archiviazione dei file multimediali), Groq (trascrizione dell’audio di Enclave Voice) ed ElevenLabs (sintesi delle risposte vocali). Ciascun servizio tratta i dati secondo le proprie condizioni e informative.</p>
 
-<h4>6. I tuoi diritti</h4>
-<p>Puoi chiedere accesso, rettifica o cancellazione dei tuoi dati personali, e puoi modificare o revocare in qualsiasi momento il consenso all’attivazione automatica di Enclave Voice, scrivendo a ${LEGAL_SUPPORT_EMAIL}. Hai inoltre diritto di rivolgerti all’autorità di controllo competente (in Italia, il Garante per la protezione dei dati personali).</p>
+<h4>5. EnclaveAI: immagini, memoria e organizzazione personale</h4>
+<ul>
+<li><strong>Analisi delle immagini:</strong> quando alleghi un'immagine a EnclaveAI e chiedi di analizzarla, il dispositivo la ridimensiona e la converte in JPEG; la copia viene inviata al Worker EnclaveAI su Cloudflare e inoltrata a Groq per l'analisi multimodale. I risultati locali di NEXUS possono essere aggiunti come contesto. Il comando <code>/volti</code> usa invece l'analisi locale NEXUS e non invia l'immagine al modello visivo cloud. L'analisi video resta locale.</li>
+<li><strong>Memoria personale:</strong> è facoltativa e richiede una scelta separata la prima volta che viene attivata. Se la attivi, EnclaveAI può salvare informazioni stabili e utili, come preferenze e abitudini; non viene salvata la cronologia generale delle conversazioni. Puoi chiedere all'assistente di consultare, correggere, cancellare o disattivare la memoria. Disattivarla impedisce nuovi salvataggi e l'uso automatico dei ricordi, ma non cancella quelli già memorizzati.</li>
+<li><strong>Attività e calendario:</strong> quando chiedi di creare attività, obiettivi o appuntamenti, i relativi dati vengono salvati nel tuo spazio personale Firebase per poterli consultare nelle richieste successive.</li>
+</ul>
+<p>Non allegare immagini che non hai il diritto di condividere. Evita immagini contenenti dati altamente riservati o informazioni di altre persone senza una base legittima per condividerle.</p>
+
+<h4>6. Servizi esterni</h4>
+<p>Per funzionare Enclave si avvale, tra gli altri, di: Google Firebase (autenticazione, database e notifiche push), Cloudflare (Worker Enclave e archiviazione dei file multimediali), Groq (chat EnclaveAI, analisi delle immagini e trascrizione dell’audio di Enclave Voice) ed ElevenLabs (sintesi delle risposte vocali). Ciascun servizio tratta i dati secondo le proprie condizioni e informative.</p>
+
+<h4>7. I tuoi diritti</h4>
+<p>Puoi chiedere accesso, rettifica o cancellazione dei tuoi dati personali scrivendo a ${LEGAL_SUPPORT_EMAIL}. Puoi inoltre modificare o revocare in qualsiasi momento il consenso all’ascolto automatico di Enclave Voice e gestire o disattivare la Memoria personale di EnclaveAI direttamente tramite l’assistente. La disattivazione della memoria non cancella automaticamente i dati già salvati. Hai inoltre diritto di rivolgerti all’autorità di controllo competente (in Italia, il Garante per la protezione dei dati personali).</p>
 `;
 
 // =========================
