@@ -6641,3 +6641,25 @@ select:focus {
         padding-right: 11px !important;
     }
 }
+
+
+/* Composer: use the actual Enclave bubble color and keep the selected wallpaper behind the safe area. */
+.chat-area {
+    background-color: transparent !important;
+}
+.chat-input-area:not(.voice-recording-active) #sendMessageButton,
+.chat-input-area.voice-recording-active .voice-recording-controls-inline .voice-recording-send {
+    background: var(--enclave-own-bubble, #111) !important;
+    color: #fff !important;
+    border-color: transparent !important;
+}
+.chat-input-area.voice-recording-active .voice-recording-controls-inline .voice-recording-send svg {
+    fill: #fff !important;
+}
+@media (max-width: 600px) {
+    .chat-input-area,
+    .chat-input-area.voice-recording-active {
+        padding-left: 11px !important;
+        padding-right: 11px !important;
+    }
+}
