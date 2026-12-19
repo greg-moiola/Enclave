@@ -2699,46 +2699,47 @@ window.addEventListener("popstate", () => {
     }
 });
 
-const settingsButton = document.getElementById("settingsButton");
-if (settingsButton) {
-    settingsButton.addEventListener("click", () => {
-        let overlay;
-        try {
-            overlay = createEnclaveSettingsPanel();
-            // Mostra subito il pannello: un eventuale aggiornamento secondario non
-            // deve impedire l'apertura delle impostazioni.
-            overlay.classList.remove("hidden");
-            document.body.classList.add("enclave-settings-active");
+// Delegazione in capture: il pulsante resta funzionante anche se la barra
+// del profilo viene ricreata durante il cambio di schermata.
+document.addEventListener("click", event => {
+    const trigger = event.target instanceof Element ? event.target.closest("#settingsButton") : null;
+    if (!trigger) return;
+    event.preventDefault();
+    event.stopPropagation();
 
-            const themeSection = overlay.querySelector(".settings-theme-section");
-            const themeButton = overlay.querySelector("[data-theme-option]");
-            const chevron = overlay.querySelector(".settings-theme-chevron");
-            themeSection?.classList.add("hidden");
-            themeButton?.setAttribute("aria-expanded", "false");
-            if (chevron) chevron.textContent = "›";
-            const themeStatus = overlay.querySelector(".settings-theme-status");
-            if (themeStatus) themeStatus.textContent = "La scelta vale per tutte le chat private e i gruppi.";
+    try {
+        const overlay = createEnclaveSettingsPanel();
+        overlay.classList.remove("hidden");
 
-            const wallpaperSection = overlay.querySelector(".settings-wallpaper-section");
-            const wallpaperButton = overlay.querySelector("[data-wallpaper-option]");
-            wallpaperSection?.classList.add("hidden");
-            wallpaperButton?.setAttribute("aria-expanded", "false");
-            const wallpaperChevron = overlay.querySelector(".settings-wallpaper-chevron");
-            if (wallpaperChevron) wallpaperChevron.textContent = "›";
-            const wallpaperStatus = overlay.querySelector(".settings-wallpaper-status");
-            if (wallpaperStatus) wallpaperStatus.textContent = "La scelta vale per tutte le chat private e i gruppi.";
+        const themeSection = overlay.querySelector(".settings-theme-section");
+        const themeButton = overlay.querySelector("[data-theme-option]");
+        const chevron = overlay.querySelector(".settings-theme-chevron");
+        themeSection?.classList.add("hidden");
+        themeButton?.setAttribute("aria-expanded", "false");
+        if (chevron) chevron.textContent = "›";
+        const themeStatus = overlay.querySelector(".settings-theme-status");
+        if (themeStatus) themeStatus.textContent = "La scelta vale per tutte le chat private e i gruppi.";
 
-            overlay.querySelector('[data-settings-tab="normal"]')?.click();
-            applyConversationTheme();
-            applyConversationWallpaper();
-            updateNotificationsSwitchUI();
-            updateRememberConnectedSwitchUI();
-        } catch (error) {
-            console.error("Errore apertura impostazioni Enclave:", error);
-            if (overlay) overlay.classList.remove("hidden");
-        }
-    });
-}
+        const wallpaperSection = overlay.querySelector(".settings-wallpaper-section");
+        const wallpaperButton = overlay.querySelector("[data-wallpaper-option]");
+        wallpaperSection?.classList.add("hidden");
+        wallpaperButton?.setAttribute("aria-expanded", "false");
+        const wallpaperChevron = overlay.querySelector(".settings-wallpaper-chevron");
+        if (wallpaperChevron) wallpaperChevron.textContent = "›";
+        const wallpaperStatus = overlay.querySelector(".settings-wallpaper-status");
+        if (wallpaperStatus) wallpaperStatus.textContent = "La scelta vale per tutte le chat private e i gruppi.";
+
+        overlay.querySelector('[data-settings-tab="normal"]')?.click();
+        applyConversationTheme();
+        applyConversationWallpaper();
+        updateNotificationsSwitchUI();
+        updateRememberConnectedSwitchUI();
+    } catch (error) {
+        console.error("Errore apertura impostazioni Enclave:", error);
+        const existing = document.getElementById("enclaveSettingsOverlay");
+        if (existing) existing.classList.remove("hidden");
+    }
+}, true);
 
 
 // =========================
