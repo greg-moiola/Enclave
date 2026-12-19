@@ -1535,6 +1535,7 @@ function createEnclaveSettingsPanel() {
     const featureDetailList = document.createElement("div");
     featureDetailList.className = "settings-feature-list";
     featureDetail.append(featureDetailToolbar, featureDetailTitle, featureDetailDescription, featureCreateForm, featureDetailStatus, featureDetailList);
+    extraFunctionsSection.appendChild(featureDetail);
 
     let activeFeatureType = null;
 
