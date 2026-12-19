@@ -12,7 +12,7 @@ function actionFingerprint(action) {
 
 function shouldStopAfterResult(result) {
     const text = String(result || "").trim();
-    return /^(?:va bene, non ho|non ho trovato|non ho salvato nulla|non ho cancellato|la memoria personale non è attiva|non risultano|nessuna modifica)/i.test(text);
+    return /^(?:va bene, non ho|va bene, la memoria personale resta|non ho trovato|non ho salvato nulla|non ho cancellato|la memoria personale non è attiva|non risultano|nessuna modifica)/i.test(text);
 }
 
 function appendActionResult(messages, action, result) {
