@@ -6237,3 +6237,31 @@ select:focus {
         padding: 19px !important;
     }
 }
+
+
+/* ENCLAVE SETTINGS — pannello ancorato in basso; Avanzate come Generali. */
+#enclaveSettingsOverlay:not([data-settings-page="full"]):not([data-settings-page="wallpaper"]) {
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 18px max(18px, env(safe-area-inset-bottom)) !important;
+}
+#enclaveSettingsOverlay:not([data-settings-page="full"]):not([data-settings-page="wallpaper"]) .enclave-settings-panel {
+    width: min(540px, 100%) !important;
+    max-width: 540px !important;
+    height: auto !important;
+    max-height: min(88dvh, 780px) !important;
+    margin: 0 !important;
+}
+#enclaveSettingsOverlay[data-settings-page="home"] .settings-home-view,
+#enclaveSettingsOverlay[data-settings-page="compact"] .settings-subpage {
+    max-height: calc(88dvh - 104px) !important;
+}
+@media (max-width: 600px) {
+    #enclaveSettingsOverlay:not([data-settings-page="full"]):not([data-settings-page="wallpaper"]) {
+        padding: 0 12px max(12px, env(safe-area-inset-bottom)) !important;
+    }
+    #enclaveSettingsOverlay:not([data-settings-page="full"]):not([data-settings-page="wallpaper"]) .enclave-settings-panel {
+        width: min(540px, 100%) !important;
+        max-height: min(88dvh, 780px) !important;
+    }
+}
