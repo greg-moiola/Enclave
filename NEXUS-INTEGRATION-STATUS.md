@@ -1,12 +1,12 @@
 # NEXUS integration status
 
-## Current stage: engine extraction foundation
+## Current stage: integrated EnclaveAI visual pipeline
 
 - Enclave remains the primary application and its existing files are unchanged by this package.
 - The original NEXUS Studio source is retained under `tools/nexus-studio/`.
 - The two browser-side NEXUS engines are extracted under `packages/nexus-engine/` with a stable public API in `src/index.ts`.
 - `npm run build` in `packages/nexus-engine/` is configured to emit the browser bundle into the repository-root `nexus-engine/` folder and copy the Human face/emotion model files alongside it.
-- The existing EnclaveAI chat and Cloudflare Worker are intentionally not modified or connected yet. That is a separate step after the current Worker contract and attachment consent flow are reviewed.
+- EnclaveAI now uses the local NEXUS analysis together with an optional cloud vision pass for still images. The cloud pass runs through the dedicated EnclaveAI Worker and Groq vision; it does not use the notification/call Worker.
 
 ## Build the browser engine
 
@@ -30,16 +30,18 @@ Expected output includes `nexus-engine/nexus-engine.js` and `nexus-engine/models
 - `analyzeImage(imageOrCanvas)`
 - `isHumanEngineReady()`
 
-All inference runs in the browser. The engine does not upload source images or videos. Callers must obtain user consent before analyzing any private Enclave attachment.
+NEXUS inference runs in the browser and does not upload source images or videos. Separately, EnclaveAI can send a resized still image to its cloud vision route when the user submits an image for general analysis. Video analysis and `/volti` remain local. The cloud image route is documented in the privacy notice.
 
 ## Important
 
-This is not yet an end-user EnclaveAI integration. Do not deploy this stage expecting new AI features to appear in the EnclaveAI chat. First build and validate the engine on a separate branch; then connect explicit EnclaveAI tools and UI flows.
+This package contains the NEXUS browser engines and the EnclaveAI integration. The NEXUS browser bundles and models must remain available at their existing paths. The dedicated EnclaveAI Worker must also be deployed with the `analyze-image` route for cloud still-image analysis to work.
 
 ## EnclaveAI local scene analysis (2026-11-30)
 
 - Added `analyzeSceneImage(image, onProgress?)` to the public NEXUS API.
 - Reuses the existing browser-local COCO-SSD detector for general object detections and CLIP zero-shot image classification for broad scene categories.
-- EnclaveAI combines these results with the existing Human Engine face/expression analysis. The source image remains on-device; only the structured text analysis context is sent to the EnclaveAI chat Worker.
+- EnclaveAI combines these local results with the existing Human Engine face/expression analysis. For general still-image understanding, a resized JPEG is additionally sent to the dedicated EnclaveAI Worker and Groq vision model; NEXUS detections are passed as supporting text context.
 - CLIP scene labels are similarity-ranked hypotheses, not guaranteed captions or reliable famous-landmark identification.
-- The independent EnclaveAI Worker no longer exposes the remote image-analysis or license-acceptance actions. Its chat and FLUX image-generation routes remain available.
+- The independent EnclaveAI Worker exposes a dedicated `analyze-image` route for still images. The client sends a resized JPEG to the Worker, which forwards it to Groq's vision model; structured NEXUS results may be included as additional context.
+- `/volti` remains local-only. `/analizza` and an image attachment without `/volti` use local NEXUS plus cloud image understanding. Video analysis remains local NEXUS.
+- Because image analysis sends the selected still image outside the device, the privacy notice now describes this transfer. Do not describe the cloud analysis as on-device or fully offline.
