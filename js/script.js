@@ -10523,18 +10523,22 @@ async function executeEnclaveAIAction(action) {
         if (messageText.length > 4000) throw new Error("Il messaggio supera il limite consentito.");
         const contacts = await window.EnclaveMessaging?.listContacts?.();
         if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
-        const normalizeName = value => String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+        const normalizeName = value => String(value || "").normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
         const target = normalizeName(recipientName);
-        const matches = contacts.filter(contact => [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target));
+        const matches = contacts.filter(contact =>
+            [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target)
+        );
         if (matches.length !== 1) {
             if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio il destinatario.");
-            throw new Error(`Non ho trovato un contatto esistente chiamato ${recipientName}.`);
+            throw new Error("Non ho trovato un contatto esistente chiamato " + recipientName + ".");
         }
         const contact = matches[0];
-        const accepted = window.confirm(`Confermi l'invio a ${contact.name}?\\n\\n${messageText}`);
+        const accepted = window.confirm("Confermi l'invio a " + contact.name + "?\n\n" + messageText);
         if (!accepted) return "Va bene, non ho inviato il messaggio.";
         await window.EnclaveMessaging.sendPrivateMessage(contact.uid, messageText);
-        return `Messaggio inviato a ${contact.name}.`;
+        return "Messaggio inviato a " + contact.name + ".";
     }
 
     if (action.type === "open_private_chat") {
@@ -10542,24 +10546,23 @@ async function executeEnclaveAIAction(action) {
         if (!contactName) throw new Error("Indica il nome del contatto da aprire.");
         const contacts = await window.EnclaveMessaging?.listContacts?.();
         if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
-        const normalizeName = value => String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+        const normalizeName = value => String(value || "").normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
         const target = normalizeName(contactName);
-        const matches = contacts.filter(contact => [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target));
+        const matches = contacts.filter(contact =>
+            [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target)
+        );
         if (matches.length !== 1) {
             if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio quale chat aprire.");
-            throw new Error(`Non ho trovato una chat esistente con ${contactName}.`);
+            throw new Error("Non ho trovato una chat esistente con " + contactName + ".");
         }
         const contact = matches[0];
-        const escapeValue = value => window.CSS?.escape ? CSS.escape(value) : String(value).replace(/["\\\\]/g, "\\\\async function executeEnclaveAIAction(action) {
-    if (!action || typeof action.type !== "string") return null;
-
-    if (action.type !== "schedule_reminder") {
-        return await executeEnclaveAIDataAction(action);
-    }");
-        const row = document.querySelector(`.conversation-item[data-contact-uid="${escapeValue(contact.uid)}"]`);
-        if (!row) throw new Error(`La chat con ${contact.name} non è attualmente disponibile nell'elenco. Apri prima la lista conversazioni e riprova.`);
+        const row = Array.from(document.querySelectorAll(".conversation-item"))
+            .find(item => item.dataset.contactUid === contact.uid);
+        if (!row) throw new Error("La chat con " + contact.name + " non è presente nell'elenco delle conversazioni.");
         row.click();
-        return `Ho aperto la chat con ${contact.name}.`;
+        return "Ho aperto la chat con " + contact.name + ".";
     }
 
     if (action.type === "open_app_view") {
@@ -10596,7 +10599,6 @@ async function executeEnclaveAIAction(action) {
 
     const reminderText = typeof action.text === "string" ? action.text.trim() : "";
     const whenMs = parseEnclaveAIExplicitDate(action.sendAt);
-
     if (!reminderText || reminderText.length > 4000) {
         throw new Error("Il testo del promemoria non è valido. Riprova specificando cosa devo ricordarti.");
     }
@@ -10606,24 +10608,11 @@ async function executeEnclaveAIAction(action) {
     if (!window.EnclaveInbox || typeof window.EnclaveInbox.schedule !== "function") {
         throw new Error("La funzione di programmazione dei promemoria non è disponibile.");
     }
-
-    await window.EnclaveInbox.schedule({
-        kind: "reminder",
-        text: reminderText,
-        whenMs
-    });
-
-    const formattedTime = new Date(whenMs).toLocaleString("it-IT", {
-        dateStyle: "short",
-        timeStyle: "short"
-    });
-    return `Perfetto! Ho programmato il promemoria: “${reminderText}” per il ${formattedTime}.`;
+    await window.EnclaveInbox.schedule({ kind: "reminder", text: reminderText, whenMs });
+    const formattedTime = new Date(whenMs).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
+    return "Perfetto! Ho programmato il promemoria: “" + reminderText + "” per il " + formattedTime + ".";
 }
 
-// =========================
-// ENCLAVEAI — MEMORIA, ATTIVITÀ E CALENDARIO
-// I dati sono separati per UID e non vengono salvati nella cronologia della chat.
-// =========================
 function enclaveAIUserCollection(name) {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
