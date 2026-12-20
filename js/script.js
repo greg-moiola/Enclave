@@ -613,7 +613,7 @@ async function enableEnclaveNotifications(requestPermission = true) {
                 "indexedDB.open: " + indexedDBTest,
                 "Controlli non superati: " + (failedChecks.length ? failedChecks.join(", ") : "nessuno"),
                 "iOS: " + (navigator.userAgent.match(/OS [0-9_]+/)?.[0] || "non rilevato")
-            ].join("\\n");
+            ].join("\n");
 
             ENCLAVE_FCM_DIAGNOSTICS.update(report);
             console.warn("Diagnostica dettagliata supporto FCM:", { checks, indexedDBTest, failedChecks });
