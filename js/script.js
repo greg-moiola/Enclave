@@ -10776,7 +10776,12 @@ async function requestEnclaveAIAnswer(idToken, messages) {
         })
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Servizio temporaneamente non disponibile (${response.status}).`);
+    if (!response.ok) {
+        const error = new Error(result.error || `Servizio temporaneamente non disponibile (${response.status}).`);
+        error.code = result.code || `ENCLAVE_AI_HTTP_${response.status}`;
+        error.status = response.status;
+        throw error;
+    }
     const actions = Array.isArray(result.actions)
         ? result.actions.filter(action => action && typeof action === "object")
         : result.action && typeof result.action === "object" ? [result.action] : [];
@@ -11290,7 +11295,12 @@ window.EnclaveAI = Object.freeze({
             body: form
         });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || `Trascrizione non disponibile (${response.status}).`);
+        if (!response.ok) {
+            const error = new Error(result.error || `Trascrizione non disponibile (${response.status}).`);
+            error.code = result.code || `VOICE_TRANSCRIPTION_HTTP_${response.status}`;
+            error.status = response.status;
+            throw error;
+        }
         const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
         if (!transcript) throw new Error("Non ho riconosciuto parole nell'audio.");
         return transcript;
