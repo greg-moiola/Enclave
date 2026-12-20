@@ -1090,12 +1090,15 @@ function applyConversationWallpaper() {
     if (!chatMessages) return;
 
     const wallpaper = ENCLAVE_WALLPAPERS.find(item => item.id === currentUserChatWallpaper);
+
+    // Lo sfondo vive su tutta la chat; il pannello dei messaggi resta trasparente.
+    chatMessages.style.backgroundImage = "";
+    chatMessages.style.backgroundSize = "";
+    chatMessages.style.backgroundPosition = "";
+    chatMessages.style.backgroundRepeat = "";
+    chatMessages.style.backgroundAttachment = "";
+
     if (!wallpaper) {
-        chatMessages.style.backgroundImage = "";
-        chatMessages.style.backgroundSize = "";
-        chatMessages.style.backgroundPosition = "";
-        chatMessages.style.backgroundRepeat = "";
-        chatMessages.style.backgroundAttachment = "";
         if (activeChat) {
             activeChat.style.backgroundImage = "";
             activeChat.style.backgroundSize = "";
@@ -1104,11 +1107,6 @@ function applyConversationWallpaper() {
         }
     } else {
         const imageUrl = new URL(wallpaper.src, document.baseURI).href;
-        chatMessages.style.backgroundImage = `linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)), url("${imageUrl}")`;
-        chatMessages.style.backgroundSize = "cover";
-        chatMessages.style.backgroundPosition = "center";
-        chatMessages.style.backgroundRepeat = "no-repeat";
-        chatMessages.style.backgroundAttachment = "scroll";
         if (activeChat) {
             activeChat.style.backgroundImage = `linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)), url("${imageUrl}")`;
             activeChat.style.backgroundSize = "cover";
@@ -5469,8 +5467,8 @@ newGroupButton.addEventListener(
             groupButton.type =
                 "button";
 
-            groupButton.textContent =
-                "👥  Nuovo gruppo";
+            groupButton.innerHTML =
+                '<span class="new-group-menu-icon" aria-hidden="true">👥</span><span class="new-group-menu-label">Nuovo gruppo</span>';
 
 
             groupButton.addEventListener(
