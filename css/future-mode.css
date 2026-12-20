@@ -1530,3 +1530,88 @@ html[data-enclave-mode="future"] .search-result-id,
 body.enclave-future-mode .search-result-id {
   color: #8fb3c9 !important;
 }
+
+
+/* FUTURE chat: stessa superficie continua, senza blur su header/composer. */
+html[data-enclave-mode="future"] .enclave-ai-quick-button[hidden],
+body.enclave-future-mode .enclave-ai-quick-button[hidden] {
+    display: none !important;
+}
+html[data-enclave-mode="future"] #activeChat,
+body.enclave-future-mode #activeChat {
+    background-color: #07111d !important;
+}
+html[data-enclave-mode="future"] #activeChat .chat-messages,
+body.enclave-future-mode #activeChat .chat-messages {
+    background: transparent !important;
+}
+html[data-enclave-mode="future"] #activeChat .chat-header,
+body.enclave-future-mode #activeChat .chat-header {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+html[data-enclave-mode="future"] #activeChat .chat-user-info,
+body.enclave-future-mode #activeChat .chat-user-info {
+    border: 1px solid rgba(112, 213, 239, .25) !important;
+    border-radius: 14px;
+    background: rgba(10, 28, 44, .88) !important;
+    box-shadow: 0 5px 16px rgba(0,0,0,.20), inset 0 1px rgba(255,255,255,.045);
+}
+html[data-enclave-mode="future"] #activeChat .chat-back-button,
+body.enclave-future-mode #activeChat .chat-back-button,
+html[data-enclave-mode="future"] #activeChat .voice-call-button,
+body.enclave-future-mode #activeChat .voice-call-button {
+    background: rgba(13, 34, 52, .90) !important;
+    border: 1px solid rgba(112, 213, 239, .30) !important;
+    color: #e8f8ff !important;
+    box-shadow: 0 5px 16px rgba(0,0,0,.22), inset 0 1px rgba(255,255,255,.05);
+}
+html[data-enclave-mode="future"] #activeChat .chat-input-area:not(.voice-recording-active),
+body.enclave-future-mode #activeChat .chat-input-area:not(.voice-recording-active) {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+html[data-enclave-mode="future"] #activeChat .chat-input-area:not(.voice-recording-active) #messageInput,
+body.enclave-future-mode #activeChat .chat-input-area:not(.voice-recording-active) #messageInput {
+    background: rgba(10, 27, 43, .92) !important;
+    border: 1px solid rgba(92, 203, 231, .28) !important;
+    color: #f3f8ff !important;
+    -webkit-text-fill-color: #f3f8ff !important;
+    box-shadow: 0 5px 16px rgba(0,0,0,.22), inset 0 1px rgba(255,255,255,.045);
+}
+html[data-enclave-mode="future"] #activeChat .chat-input-area:not(.voice-recording-active) .message-attach-button,
+body.enclave-future-mode #activeChat .chat-input-area:not(.voice-recording-active) .message-attach-button {
+    background: rgba(13, 34, 52, .94) !important;
+    border: 1px solid rgba(92, 203, 231, .28) !important;
+    color: #dffaff !important;
+}
+html[data-enclave-mode="future"] #activeChat .chat-input-area:not(.voice-recording-active) #sendMessageButton,
+body.enclave-future-mode #activeChat .chat-input-area:not(.voice-recording-active) #sendMessageButton {
+    background: var(--enclave-own-bubble, #111) !important;
+    border: 1px solid rgba(255,255,255,.10) !important;
+    color: #fff !important;
+}
+html[data-enclave-mode="future"] .new-group-menu,
+body.enclave-future-mode .new-group-menu {
+    border: 1px solid rgba(88, 190, 218, .24) !important;
+    background: rgba(9, 24, 39, .97) !important;
+    box-shadow: 0 18px 48px rgba(0,0,0,.38), inset 0 1px rgba(255,255,255,.045);
+}
+html[data-enclave-mode="future"] .new-group-menu button,
+body.enclave-future-mode .new-group-menu button {
+    color: #e7f3fc !important;
+}
+html[data-enclave-mode="future"] .new-group-menu button:hover,
+body.enclave-future-mode .new-group-menu button:hover {
+    background: rgba(57, 217, 245, .10) !important;
+}
+html[data-enclave-mode="future"] .new-group-menu .enclave-ai-menu-tag,
+body.enclave-future-mode .new-group-menu .enclave-ai-menu-tag {
+    margin-left: 4px;
+}
