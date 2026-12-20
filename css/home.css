@@ -7027,3 +7027,21 @@ button > svg {
 .new-group-menu .enclave-ai-menu-tag {
     margin-left: 4px;
 }
+
+
+/* Su touch manteniamo la stessa compressione breve usata dagli altri controlli. */
+@media (hover: none) and (pointer: coarse) {
+    #activeChat .chat-back-button:active:not(:disabled),
+    #activeChat .voice-call-button:active:not(:disabled),
+    #activeChat .message-attach-button:active:not(:disabled),
+    #activeChat #sendMessageButton:active:not(:disabled),
+    #activeChat .message-audio-play:active:not(:disabled) {
+        transform: scale(.965);
+    }
+    #activeChat .message-actions:active:not(:disabled) {
+        transform: translateY(-50%) scale(.965);
+    }
+    #activeChat .message-attach-button[aria-expanded="true"]:active:not(:disabled) {
+        transform: rotate(45deg) scale(.965);
+    }
+}
