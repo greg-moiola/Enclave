@@ -10224,15 +10224,17 @@ function buildEnclaveAIPanel() {
                 <option value="high">Più frequenti</option>
               </select>
             </label>
-            <div class="enclave-ai-settings-field">
-              <span><strong>Fascia di silenzio</strong><small>Durante queste ore EnclaveAI non invierà suggerimenti spontanei.</small></span>
-              <label class="enclave-ai-settings-toggle enclave-ai-settings-quiet">
-                <span>Attiva il silenzio programmato</span>
-                <input type="checkbox" id="enclaveAIQuietHoursEnabled" checked>
+            <div class="enclave-ai-settings-field enclave-ai-quiet-hours-field">
+              <label class="enclave-ai-quiet-hours-heading">
+                <strong>Fascia di silenzio</strong>
+                <input type="checkbox" id="enclaveAIQuietHoursEnabled" checked aria-label="Attiva fascia di silenzio">
               </label>
-              <div class="enclave-ai-settings-time-row">
-                <label>Da <input type="time" id="enclaveAIQuietStart" value="22:00"></label>
-                <label>A <input type="time" id="enclaveAIQuietEnd" value="08:00"></label>
+              <div class="enclave-ai-quiet-hours-details">
+                <span class="enclave-ai-quiet-hours-caption">Attiva silenzio programmato</span>
+                <div class="enclave-ai-settings-time-row">
+                  <label>Da <input type="time" id="enclaveAIQuietStart" value="22:00"></label>
+                  <label>A <input type="time" id="enclaveAIQuietEnd" value="08:00"></label>
+                </div>
               </div>
             </div>
             <label class="enclave-ai-settings-field">
