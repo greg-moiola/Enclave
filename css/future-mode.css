@@ -1615,3 +1615,28 @@ html[data-enclave-mode="future"] .new-group-menu .enclave-ai-menu-tag,
 body.enclave-future-mode .new-group-menu .enclave-ai-menu-tag {
     margin-left: 4px;
 }
+
+
+/* FUTURE menu +: dimensioni proporzionate alle due voci, senza vuoto laterale. */
+html[data-enclave-mode="future"] .new-group-menu,
+body.enclave-future-mode .new-group-menu {
+    width: 174px !important;
+    min-width: 174px;
+    max-width: 174px;
+    box-sizing: border-box;
+    padding: 7px !important;
+}
+html[data-enclave-mode="future"] .new-group-menu button,
+body.enclave-future-mode .new-group-menu button {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start !important;
+    gap: 7px !important;
+    padding: 9px 8px !important;
+    text-align: left !important;
+    box-sizing: border-box;
+}
+html[data-enclave-mode="future"] .new-group-menu .enclave-ai-menu-tag,
+body.enclave-future-mode .new-group-menu .enclave-ai-menu-tag {
+    margin-left: 2px !important;
+}
