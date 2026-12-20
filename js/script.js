@@ -1249,7 +1249,7 @@ function createEnclaveSettingsPanel() {
     const nicknameButton = document.createElement("button");
     nicknameButton.type = "button";
     nicknameButton.className = "settings-option";
-    nicknameButton.innerHTML = '<span class="settings-option-icon">✎</span><span class="settings-option-text"><span class="settings-option-title">Nickname</span><span class="settings-option-description"></span><span aria-hidden="true">›</span>';
+    nicknameButton.innerHTML = '<span class="settings-option-icon">✎</span><span class="settings-option-text"><span class="settings-option-title">Nickname</span><span class="settings-option-description"></span></span><span class="settings-option-chevron" aria-hidden="true">›</span>';
 
     const themeButton = document.createElement("button");
     themeButton.type = "button";
@@ -10310,7 +10310,7 @@ function buildEnclaveAIPanel() {
     ></textarea>
 
     <button type="submit" id="enclaveAISend" aria-label="Invia messaggio">
-      <span>↑</span>
+      <span aria-hidden="true">➤</span>
     </button>
   </div>
 
