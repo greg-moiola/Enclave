@@ -7165,3 +7165,15 @@ button > svg {
     flex: 0 0 auto;
     margin-left: 0;
 }
+
+
+/* Chat header polish: fully rounded controls in every chat and mode. */
+#activeChat .chat-back-button,
+#activeChat .voice-call-button {
+    border-radius: 999px !important;
+}
+
+/* Group chats have no voice calls: honor the hidden state despite button layout rules. */
+#activeChat .voice-call-button.hidden {
+    display: none !important;
+}
