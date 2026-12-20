@@ -55,6 +55,20 @@ import { runEnclaveAgent } from "./enclave-agent-engine.js";
 
 console.log("Enclave avviato correttamente.");
 
+function enclaveIconSvg(name) {
+ const paths={
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ users:'<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+ microphone:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>',
+ microphoneOff:'<path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9V5a3 3 0 0 0-5.8-1M5 10v2a7 7 0 0 0 11.6 5.3M19 10v2a7 7 0 0 1-.5 2.6M12 19v3M8 22h8M2 2l20 20"/>',
+ bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+ lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>'
+ };
+ return paths[name]?'<svg class="enclave-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[name]+'</svg>':'';
+}
+
+
 
 // =========================
 // FUNZIONI SCHERMATE
@@ -1486,7 +1500,7 @@ function createEnclaveSettingsPanel() {
         button.className = "settings-feature-card";
         const iconElement = document.createElement("span");
         iconElement.className = "settings-feature-icon";
-        iconElement.textContent = icon;
+        iconElement.innerHTML = icon;
         iconElement.setAttribute("aria-hidden", "true");
         const copy = document.createElement("span");
         copy.className = "settings-feature-copy";
@@ -1506,8 +1520,8 @@ function createEnclaveSettingsPanel() {
     };
 
     featureGrid.append(
-        createFeatureShortcut("📅", "Calendario", "I tuoi eventi e appuntamenti", "calendar"),
-        createFeatureShortcut("⏰", "Promemoria", "Le cose da ricordare", "reminders")
+        createFeatureShortcut(enclaveIconSvg("calendar"), "Calendario", "I tuoi eventi e appuntamenti", "calendar"),
+        createFeatureShortcut(enclaveIconSvg("clock"), "Promemoria", "Le cose da ricordare", "reminders")
     );
     extraFunctionsSection.appendChild(featureGrid);
 
@@ -1847,7 +1861,7 @@ function createEnclaveSettingsPanel() {
 
     const notificationsOption = document.createElement("div");
     notificationsOption.className = "settings-option notifications-settings-option";
-    notificationsOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🔔</span><span class="settings-option-text"><span class="settings-option-title">Notifiche</span><span class="settings-option-description"></span>';
+    notificationsOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">' + enclaveIconSvg("bell") + '</span><span class="settings-option-text"><span class="settings-option-title">Notifiche</span><span class="settings-option-description"></span>';
     const notificationsSwitch = document.createElement("button");
     notificationsSwitch.type = "button";
     notificationsSwitch.className = "notification-switch";
@@ -1864,7 +1878,7 @@ function createEnclaveSettingsPanel() {
 
     const rememberOption = document.createElement("div");
     rememberOption.className = "settings-option notifications-settings-option";
-    rememberOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🔐</span><span class="settings-option-text"><span class="settings-option-title">Rimani connesso</span><span class="settings-option-description"></span>';
+    rememberOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">' + enclaveIconSvg("lock") + '</span><span class="settings-option-text"><span class="settings-option-title">Rimani connesso</span><span class="settings-option-description"></span>';
     const rememberSwitch = document.createElement("button");
     rememberSwitch.type = "button";
     rememberSwitch.className = "notification-switch remember-connected-switch";
@@ -1882,7 +1896,7 @@ function createEnclaveSettingsPanel() {
     normalSection.append(nicknameButton, themeButton, wallpaperButton, extraFunctionsButton);
     const microphoneOption = document.createElement("div");
     microphoneOption.className = "settings-option notifications-settings-option";
-    microphoneOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🎙</span><span class="settings-option-text"><span class="settings-option-title">Microfono</span><span class="settings-option-description"></span>';
+    microphoneOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">' + enclaveIconSvg("microphone") + '</span><span class="settings-option-text"><span class="settings-option-title">Microfono</span><span class="settings-option-description"></span>';
     const microphoneSwitch = document.createElement("button");
     microphoneSwitch.type = "button";
     microphoneSwitch.className = "notification-switch microphone-ready-switch";
@@ -2135,7 +2149,7 @@ function createVoiceCallModal() {
             <h2 id="voiceCallTitle">Chiamata vocale</h2>
             <p id="voiceCallStatus" class="voice-call-status">Connessione in corso…</p>
             <div class="voice-call-controls">
-                <button id="voiceCallMuteButton" type="button" class="voice-call-control" aria-label="Disattiva microfono" title="Microfono">🎙<span>Mute</span></button>
+                <button id="voiceCallMuteButton" type="button" class="voice-call-control" aria-label="Disattiva microfono" title="Microfono">${enclaveIconSvg("microphone")}<span>Mute</span></button>
                 <button id="voiceCallEndButton" type="button" class="voice-call-end" aria-label="Termina chiamata" title="Termina chiamata">✕<span>Chiudi</span></button>
             </div>
             <div class="voice-call-incoming-actions">
@@ -2666,7 +2680,7 @@ function toggleVoiceCallMute() {
     tracks.forEach(track => { track.enabled = enabled; });
     const button = voiceCallModal?.querySelector("#voiceCallMuteButton");
     if (button) {
-        button.textContent = enabled ? "🎙" : "🔇";
+        button.innerHTML = enabled ? enclaveIconSvg("microphone") : enclaveIconSvg("microphoneOff");
         button.setAttribute("aria-label", enabled ? "Disattiva microfono" : "Attiva microfono");
     }
 }
@@ -5509,7 +5523,7 @@ newGroupButton.addEventListener(
                 "button";
 
             groupButton.innerHTML =
-                '<span class="new-group-menu-icon" aria-hidden="true">👥</span><span class="new-group-menu-label">Nuovo gruppo</span>';
+                '<span class="new-group-menu-icon" aria-hidden="true">' + enclaveIconSvg("users") + '</span><span class="new-group-menu-label">Nuovo gruppo</span>';
 
 
             groupButton.addEventListener(
@@ -9639,12 +9653,8 @@ function loadConversations() {
                             "conversation-avatar";
 
 
-                        avatar.textContent =
-                            conversation.type === "group"
-                                ? "👥"
-                                : conversation.nickname
-                                    .charAt(0)
-                                    .toUpperCase();
+                        if (conversation.type === "group") avatar.innerHTML = enclaveIconSvg("users");
+                        else avatar.textContent = conversation.nickname.charAt(0).toUpperCase();
 
 
                         const info =
@@ -9863,8 +9873,7 @@ function loadConversations() {
                                         chatUserId.textContent =
                                             conversation.enclaveId;
 
-                                        chatUserAvatar.textContent =
-                                            "👥";
+                                        chatUserAvatar.innerHTML = enclaveIconSvg("users");
 
                                         currentChatUserUid =
                                             null;
