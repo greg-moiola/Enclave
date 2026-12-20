@@ -287,6 +287,18 @@ const ENCLAVE_AI_TOOLS = [
   {
     type: "function",
     function: {
+      name: "set_chat_wallpaper",
+      description: "Cambia lo sfondo personale delle chat Enclave. Comprendi richieste naturali come 'metti quello bordeaux', 'vorrei uno sfondo più scuro' o 'torna allo sfondo normale'. Scegli soltanto tra gli sfondi disponibili: Ethereal Horizon, Noir Atmosphere, Crimson Galaxy, Cyber Pastel, Midnight Electric, Emerald Nebula, Amber Cosmos, Nero, Bordeaux, Marrone, Azzurro e Rosa. Per ripristinare lo sfondo predefinito usa 'predefinito'. Se la richiesta è soggettiva e non identifica uno sfondo, chiedi quale preferisce invece di indovinare.",
+      parameters: {
+        type: "object",
+        properties: { wallpaperName: { type: "string", description: "Nome dello sfondo disponibile oppure 'predefinito' per ripristinare quello standard." } },
+        required: ["wallpaperName"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
       name: "list_calendar_events",
       description: "Consulta gli appuntamenti futuri nel calendario personale entro il numero di giorni richiesto (massimo 90). Usalo quando l'utente chiede cosa ha in programma, quando è libero o quali appuntamenti si avvicinano; non dedurre disponibilità oltre i dati restituiti.",
       parameters: {
@@ -482,7 +494,7 @@ async function handleChat(body, env, origin) {
         "list_tasks", "complete_task", "create_calendar_event", "list_calendar_events",
         "send_private_message", "open_private_chat", "open_app_view",
         "call_contact", "set_bubble_color", "set_nickname", "get_profile_settings",
-        "read_unread_messages", "search_messages", "summarize_chat", "schedule_message"
+        "read_unread_messages", "search_messages", "summarize_chat", "schedule_message", "set_chat_wallpaper"
       ]);
       const actions = [];
 
