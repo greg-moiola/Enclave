@@ -613,6 +613,12 @@
       state.speechStartTimer = null;
       const errorDetail = [error?.code, error?.status ? `HTTP ${error.status}` : "", error?.message || String(error || "Errore TTS")]
         .filter(Boolean).join(" · ");
+      console.error("[ENCLAVE VOICE][ELEVENLABS_TTS]", {
+        code: error?.code || "ELEVENLABS_TTS_FAILED",
+        httpStatus: error?.status || null,
+        message: error?.message || String(error || "Errore TTS"),
+        fallback: "browser-speech"
+      });
       diagnostic("Sintesi vocale remota non disponibile", errorDetail + ". Uso la voce del browser.");
       startBrowserSpeech(token, message, options);
     };
@@ -2020,7 +2026,11 @@
       emit("answer", { answer });
       return speak(answer);
     } catch (error) {
-      console.error("Enclave Voice → EnclaveAI:", error);
+      console.error("[ENCLAVE VOICE][ENCLAVEAI_GROQ]", {
+        code: error?.code || "ENCLAVEAI_REQUEST_FAILED",
+        httpStatus: error?.status || null,
+        message: error?.message || String(error)
+      }, error);
       state.lastError = error?.message || "ai-send-failed";
       diagnostic("ERRORE IA", state.lastError);
       emit("error", { error: state.lastError, stage: "answer" });
@@ -2063,7 +2073,11 @@
       diagnostic("Trascrizione completata", transcript ? transcript.slice(0, 220) : "Whisper ha restituito testo vuoto.");
       if (transcript) await processTranscript(transcript);
     } catch (error) {
-      console.error("Enclave Voice transcription:", error);
+      console.error("[ENCLAVE VOICE][WHISPER_GROQ]", {
+        code: error?.code || "WHISPER_TRANSCRIPTION_FAILED",
+        httpStatus: error?.status || null,
+        message: error?.message || String(error)
+      }, error);
       state.lastError = error?.message || "transcription-failed";
       diagnostic("ERRORE TRASCRIZIONE", state.lastError);
       emit("error", { error: state.lastError, stage: "transcription" });
