@@ -10315,7 +10315,7 @@ function buildEnclaveAIPanel() {
   </div>
 
   <div class="enclave-ai-disclaimer">
-    La cronologia della chat resta temporanea. Memoria personale, attività e calendario vengono salvati separatamente quando usi queste funzioni. Evita dati sensibili.
+    La cronologia della chat resta temporanea.Evita dati sensibili.
   </div>
 </form>
 
