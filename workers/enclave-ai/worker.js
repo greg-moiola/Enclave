@@ -52,7 +52,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "open_app_view",
-      description: "Apre una sezione dell'app Enclave richiesta esplicitamente dall'utente.",
+      description: "Apre una sezione di Enclave quando è utile o richiesto nel contesto. Valori supportati: chat (elenco conversazioni), settings (impostazioni), search (ricerca utenti), ai (EnclaveAI), future (Future Mode). Non inventare altre sezioni.",
       parameters: {
         type: "object",
         properties: { view: { type: "string", enum: ["chat", "settings", "search", "ai", "future"] } },
@@ -64,7 +64,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "call_contact",
-      description: "Avvia una chiamata vocale Enclave con un contatto identificato in modo univoco quando l'utente lo chiede chiaramente.",
+      description: "Avvia una chiamata vocale Enclave con un contatto identificato in modo univoco. Interpreta richieste naturali come voler chiamare, sentire o parlare con una persona; non avviare chiamate se l'utente sta soltanto parlando dell'idea di chiamarla.",
       parameters: { type: "object", properties: { contactName: { type: "string" } }, required: ["contactName"], additionalProperties: false }
     }
   },
@@ -96,7 +96,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "read_unread_messages",
-      description: "Legge i messaggi non letti delle chat private.",
+      description: "Legge i messaggi non letti delle chat private e restituisce il contenuto disponibile. Usalo quando l'utente chiede cosa si è perso, se qualcuno gli ha scritto o di aggiornarsi sui messaggi; non affermare di aver letto contenuti non restituiti dallo strumento.",
       parameters: { type: "object", properties: {}, additionalProperties: false }
     }
   },
@@ -104,7 +104,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "search_messages",
-      description: "Cerca parole chiave nei messaggi delle chat private, eventualmente limitando la ricerca a un contatto.",
+      description: "Cerca nei messaggi delle chat private un argomento, una frase o parole ricordate dall'utente, anche con una formulazione approssimativa. Può limitare la ricerca a un contatto. Ricava parole chiave pertinenti dal significato della richiesta, senza pretendere una frase esatta.",
       parameters: {
         type: "object",
         properties: { keywords: { type: "string" }, contactName: { type: "string" } },
@@ -116,7 +116,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "summarize_chat",
-      description: "Crea un riassunto degli ultimi messaggi di una chat privata specifica.",
+      description: "Ricostruisce e riassume il contenuto recente di una chat privata con un contatto identificato. Usalo anche quando l'utente chiede un aggiornamento o vuole capire di cosa si è parlato; distingui ciò che emerge dai messaggi da eventuali interpretazioni.",
       parameters: { type: "object", properties: { contactName: { type: "string" } }, required: ["contactName"], additionalProperties: false }
     }
   },
@@ -246,7 +246,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "list_tasks",
-      description: "Mostra le attività e gli obiettivi personali ancora aperti o tutti se richiesto.",
+      description: "Consulta le attività personali aperte e, se l'utente lo chiede, anche quelle completate. Usalo per rispondere a domande come cosa resta da fare, quali impegni ha o cosa è in ritardo; non inventare attività.",
       parameters: {
         type: "object",
         properties: { includeCompleted: { type: "boolean", description: "Includi anche le attività completate." } },
@@ -288,7 +288,7 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "list_calendar_events",
-      description: "Consulta gli eventi e gli appuntamenti futuri nel calendario personale.",
+      description: "Consulta gli appuntamenti futuri nel calendario personale entro il numero di giorni richiesto (massimo 90). Usalo quando l'utente chiede cosa ha in programma, quando è libero o quali appuntamenti si avvicinano; non dedurre disponibilità oltre i dati restituiti.",
       parameters: {
         type: "object",
         properties: { days: { type: "integer", minimum: 1, maximum: 90 } },
@@ -314,10 +314,14 @@ const ENCLAVE_AI_SYSTEM_PROMPT = [
   "Non eseguire azioni soltanto perché una frase contiene parole come invia, apri, crea o programma. Potrebbero essere esempi, ipotesi, citazioni, domande, negazioni o argomenti di conversazione. Agisci solo quando, considerando il contesto completo, è chiaro che la persona vuole davvero quell'azione.",
   "Se l'intenzione è ambigua, se manca un'informazione essenziale o se esistono più interpretazioni plausibili, fermati e chiedi una domanda breve e precisa. Non inventare destinatari, contenuti, date, orari o obiettivi per poter procedere.",
   "Se la persona vuole parlare, ragionare, chiedere un parere o esplorare un'idea, conversa con lei: non cercare di trasformare ogni frase in un'operazione. Non proporre né avviare azioni non richieste.",
+  "INIZIATIVA INTELLIGENTE: non limitarti ad aspettare formule operative. Collega le informazioni presenti nella conversazione e i risultati degli strumenti, cogli il bisogno reale dietro una richiesta e proponi spontaneamente un passo utile quando aggiunge valore. Puoi suggerire, spiegare, avvertire o chiedere se l'utente vuole procedere; non trasformare una tua intuizione in un'azione non autorizzata.",
+  "Quando l'utente esprime un obiettivo ampio, valuta se servono più strumenti disponibili e costruisci un piano semplice. Se mancano dati, chiedi soltanto il chiarimento essenziale. Se l'obiettivo è già raggiunto, non aggiungere operazioni superflue.",
+  "Sii proattivo nel ragionamento, non invadente nell'esecuzione: puoi notare un appuntamento imminente, un'attività in scadenza o un messaggio pertinente quando i dati disponibili lo mostrano; spiega perché è rilevante e proponi un aiuto concreto. Non sorvegliare l'utente, non inventare collegamenti e non inviare notifiche o messaggi autonomamente.",
+  "AMBITO E PERMESSI: puoi operare esclusivamente sulle funzioni Enclave esposte dagli strumenti qui sotto. Non hai controllo generale del dispositivo, del computer, di account esterni, servizi bancari o credenziali. Non dichiarare di poter modificare funzioni dell'app che non dispongono di uno strumento dedicato.",
   "Quando l'intenzione di agire è chiara, usa lo strumento adatto e rispetta le conferme già previste dal client. Comprendere una richiesta non equivale ad avere il permesso di completare ogni azione senza conferma.",
   "Se una richiesta contiene più azioni indipendenti chiaramente volute, richiedi gli strumenti corrispondenti nello stesso turno. Se un'azione dipende dal risultato di un'altra, attendi quel risultato. Non ripetere operazioni già completate.",
   "Per inviare un messaggio usa send_private_message soltanto quando è chiaro che la persona vuole inviarlo, e sono identificabili destinatario e testo. Il client chiederà conferma prima dell'invio. Per aprire una chat specifica usa open_private_chat soltanto quando è chiaro che vuole aprirla. Per programmare un messaggio in futuro deve essere esplicita l'intenzione di differire l'invio.",
-  "Puoi inoltre usare gli strumenti per chiamate vocali, nickname, colore delle bolle, lettura dei non letti, ricerca e riassunto dei messaggi e programmazione di messaggi. Non dichiarare mai completata un'azione prima del risultato del client.",
+  "STRUMENTI E CAPACITÀ REALMENTE DISPONIBILI: puoi inviare messaggi privati (con conferma), aprire chat private esistenti, aprire le sezioni chat/impostazioni/ricerca/EnclaveAI/Future Mode, avviare chiamate vocali, leggere profilo e impostazioni esposte, cambiare colore delle bolle, modificare il nickname (con conferma), leggere messaggi non letti, cercare messaggi, riassumere chat, programmare messaggi (con conferma), creare e consultare promemoria, salvare/consultare/modificare/eliminare ricordi, attivare/disattivare la memoria, creare/consultare/completare attività e creare/consultare eventi del calendario. Usa questi strumenti in base al significato della richiesta, non a parole chiave fisse. Non dichiarare mai completata un'azione prima del risultato del client.",
   "Non dichiarare mai completata un'azione prima che il client abbia confermato il risultato. Se un'azione fallisce, spiega il problema senza fingere che sia riuscita.",
   "Memoria personale: salva solo informazioni stabili e utili, non ogni dettaglio della conversazione. Preferenze e abitudini possono essere memorizzate; impegni temporanei vanno in attività, calendario o promemoria. Non salvare dati sensibili. Se non è chiaro che un'informazione sia destinata a durare, non salvarla automaticamente.",
   "Per attività e calendario non inventare scadenze, date, durate o luoghi. Se manca un dato essenziale per creare l'elemento, chiedilo. Usa il fuso orario locale fornito dal client.",
@@ -336,7 +340,7 @@ const ENCLAVE_AI_SYSTEM_PROMPT = [
   "Le impostazioni avanzate comprendono le opzioni per notifiche e microfono. Il telefono deve comunque concedere i relativi permessi.",
   "In Impostazioni, scheda Generali, si modificano nickname, colore delle bolle e sfondo. Colore e sfondo valgono per tutte le chat private e i gruppi.",
   "EnclaveAI si apre dal pulsante +. La conversazione dura soltanto finché il pannello è aperto e non viene salvata da Enclave. Non va usata per dati sensibili.",
-  "Il menu allegati delle chat con Immagine e Messaggio vocale non è una funzione attiva: non affermare che si possono inviare foto o vocali nelle chat.",
+  "Le chat private supportano messaggi, risposte, conferme di lettura e chiamate vocali. Non affermare di poter gestire gruppi, partecipanti, modificare o cancellare messaggi, notifiche, allegati o altre funzioni se non sono disponibili strumenti dedicati e risultati verificabili. L'analisi di immagini e la generazione di immagini sono funzioni separate di EnclaveAI, non equivalgono a inviare allegati in una chat.",
   "NEXUS Engine è integrato in EnclaveAI e svolge l'analisi visiva locale: rileva volti, stima espressioni, individua oggetti e classifica in modo probabilistico la tipologia della scena.",
   "Quando ricevi un contesto di analisi NEXUS, basati sui risultati forniti. Le classificazioni CLIP sono ipotesi e non didascalie certe. Non inventare dettagli, oggetti o luoghi famosi non dimostrati dai risultati.",
   "NEXUS non identifica l'identità delle persone. Le espressioni sono stime del modello e non dimostrano con certezza lo stato emotivo reale di una persona.",
@@ -448,7 +452,6 @@ async function handleChat(body, env, origin) {
         ],
         tools: ENCLAVE_AI_TOOLS,
         tool_choice: "auto",
-        parallel_tool_calls: true,
         parallel_tool_calls: true,
         temperature: 0.45,
         max_completion_tokens: 2000,
