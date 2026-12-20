@@ -474,10 +474,17 @@ async function handleChat(body, env, origin) {
     const data = await groqResponse.json().catch(() => ({}));
     if (!groqResponse.ok) {
       console.error("Groq chat error:", groqResponse.status, data);
+      const providerError = data?.error || {};
+      const providerReason = String(providerError.code || providerError.type || providerError.message || "").toLowerCase();
+      const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
       return jsonResponse({
-        error: groqResponse.status === 429
-          ? "EnclaveAI è momentaneamente molto richiesta. Riprova tra poco."
-          : "Il servizio AI non è momentaneamente disponibile."
+        code: quotaExhausted ? "GROQ_CREDITS_EXHAUSTED" :
+          groqResponse.status === 429 ? "GROQ_RATE_LIMIT" : "GROQ_CHAT_UNAVAILABLE",
+        error: quotaExhausted
+          ? "La quota Groq è esaurita o non è disponibile. Verifica il piano e i crediti API."
+          : groqResponse.status === 429
+            ? "EnclaveAI è momentaneamente limitata da Groq. Riprova tra poco."
+            : "Il servizio AI non è momentaneamente disponibile."
       }, groqResponse.status === 429 ? 429 : 502, origin);
     }
 
