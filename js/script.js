@@ -589,10 +589,47 @@ async function enableEnclaveNotifications(requestPermission = true) {
             foregroundMessageListenerRegistered = true;
         }
 
-        const token = await getToken(messaging, {
-            vapidKey: ENCLAVE_VAPID_KEY,
-            serviceWorkerRegistration
-        });
+        // Migrazione temporanea: ogni account rinnova il token una sola volta
+        // su questo dispositivo. Il marcatore viene salvato solo dopo il
+        // salvataggio riuscito del nuovo token su Firestore.
+        const tokenMigrationKey =
+            `enclaveFcmTokenMigration_v1_${currentUser.uid}`;
+        const tokenNeedsMigration =
+            localStorage.getItem(tokenMigrationKey) !== "done";
+
+        let token;
+
+        if (tokenNeedsMigration) {
+            // Recupera il token attualmente associato a questo Service Worker,
+            // lo rimuove dal profilo e invalida la vecchia registrazione FCM.
+            const previousToken = await getToken(messaging, {
+                vapidKey: ENCLAVE_VAPID_KEY,
+                serviceWorkerRegistration
+            });
+
+            if (previousToken) {
+                await updateDoc(
+                    doc(db, "users", currentUser.uid),
+                    {
+                        fcmTokens: arrayRemove(previousToken),
+                        updatedAt: serverTimestamp()
+                    }
+                );
+            }
+
+            await deleteToken(messaging);
+
+            token = await getToken(messaging, {
+                vapidKey: ENCLAVE_VAPID_KEY,
+                serviceWorkerRegistration
+            });
+        } else {
+            // Dopo la migrazione si usa normalmente il token esistente.
+            token = await getToken(messaging, {
+                vapidKey: ENCLAVE_VAPID_KEY,
+                serviceWorkerRegistration
+            });
+        }
 
         if (!token) {
             throw new Error("Token FCM non generato.");
@@ -600,7 +637,7 @@ async function enableEnclaveNotifications(requestPermission = true) {
 
         currentFcmToken = token;
 
-        // Salva il token nel profilo dell'utente autenticato.
+        // Salva il token nuovo nel profilo dell'utente autenticato.
         await updateDoc(
             doc(db, "users", currentUser.uid),
             {
@@ -609,6 +646,12 @@ async function enableEnclaveNotifications(requestPermission = true) {
                 updatedAt: serverTimestamp()
             }
         );
+
+        // La migrazione è completata solo dopo la conferma di Firestore.
+        if (tokenNeedsMigration) {
+            localStorage.setItem(tokenMigrationKey, "done");
+            console.log("MIGRAZIONE TOKEN FCM COMPLETATA PER QUESTO ACCOUNT");
+        }
         userNotificationsEnabled = true;
         notificationsPreferenceLoaded = true;
         updateNotificationsSwitchUI();
