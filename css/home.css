@@ -6665,19 +6665,23 @@ select:focus {
 }
 
 
-/* Settings layout: centered titles, chevrons fixed at the far right. */
+/* Settings: icon and title stay grouped on the left and centered vertically. */
 #enclaveSettingsOverlay .settings-feature-card {
     position: relative;
+    justify-content: flex-start;
+    gap: 12px;
 }
 #enclaveSettingsOverlay .settings-feature-copy {
-    width: 100%;
-    align-items: center !important;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    align-items: flex-start !important;
     justify-content: center;
-    text-align: center !important;
+    text-align: left !important;
 }
 #enclaveSettingsOverlay .settings-feature-title {
-    width: 100%;
-    text-align: center !important;
+    width: auto;
+    text-align: left !important;
 }
 #enclaveSettingsOverlay .settings-feature-arrow {
     display: flex !important;
@@ -6693,18 +6697,25 @@ select:focus {
 }
 #enclaveSettingsOverlay .settings-option {
     position: relative;
+    justify-content: flex-start;
+    gap: 12px;
 }
 #enclaveSettingsOverlay .settings-option-text {
     flex: 1 1 auto;
-    align-items: center !important;
+    min-width: 0;
+    align-items: flex-start !important;
     justify-content: center;
-    text-align: center !important;
+    margin-left: -3px;
+    text-align: left !important;
 }
 #enclaveSettingsOverlay .settings-option-title {
-    width: 100%;
-    text-align: center !important;
+    width: auto;
+    text-align: left !important;
 }
-#enclaveSettingsOverlay .settings-option .settings-extra-chevron {
+#enclaveSettingsOverlay .settings-option .settings-theme-chevron,
+#enclaveSettingsOverlay .settings-option .settings-wallpaper-chevron,
+#enclaveSettingsOverlay .settings-option .settings-extra-chevron,
+#enclaveSettingsOverlay .settings-option .settings-option-chevron {
     position: absolute;
     right: 16px;
     top: 50%;
@@ -6769,15 +6780,18 @@ select:focus {
 }
 
 
-/* Settings: centered titles with the chevron anchored to the right. */
-#enclaveSettingsOverlay .settings-feature-card { position: relative; }
-#enclaveSettingsOverlay .settings-feature-copy { width:100%; align-items:center!important; justify-content:center; text-align:center!important; }
-#enclaveSettingsOverlay .settings-feature-title { width:100%; text-align:center!important; }
+/* Final settings alignment override: left aligned labels, vertically centered, chevrons on the right. */
+#enclaveSettingsOverlay .settings-feature-card { position:relative; justify-content:flex-start; gap:12px; }
+#enclaveSettingsOverlay .settings-feature-copy { flex:1 1 auto; width:auto; min-width:0; align-items:flex-start!important; justify-content:center; text-align:left!important; }
+#enclaveSettingsOverlay .settings-feature-title { width:auto; text-align:left!important; }
 #enclaveSettingsOverlay .settings-feature-arrow { display:flex!important; position:absolute; top:50%; right:14px; align-items:center; justify-content:center; transform:translateY(-50%); font-size:25px; line-height:1; color:#78889a; }
-#enclaveSettingsOverlay .settings-option { position:relative; }
-#enclaveSettingsOverlay .settings-option-text { flex:1 1 auto; align-items:center!important; justify-content:center; text-align:center!important; }
-#enclaveSettingsOverlay .settings-option-title { width:100%; text-align:center!important; }
-#enclaveSettingsOverlay .settings-option .settings-extra-chevron { position:absolute; right:16px; top:50%; transform:translateY(-50%); }
+#enclaveSettingsOverlay .settings-option { position:relative; justify-content:flex-start; gap:12px; }
+#enclaveSettingsOverlay .settings-option-text { flex:1 1 auto; min-width:0; align-items:flex-start!important; justify-content:center; margin-left:-3px; text-align:left!important; }
+#enclaveSettingsOverlay .settings-option-title { width:auto; text-align:left!important; }
+#enclaveSettingsOverlay .settings-option .settings-theme-chevron,
+#enclaveSettingsOverlay .settings-option .settings-wallpaper-chevron,
+#enclaveSettingsOverlay .settings-option .settings-extra-chevron,
+#enclaveSettingsOverlay .settings-option .settings-option-chevron { position:absolute; right:16px; top:50%; transform:translateY(-50%); }
 #enclaveSettingsOverlay .settings-option-description { display:none!important; }
 
 /* EnclaveAI proactivity controls: clean labels and sliding switches. */
@@ -6819,3 +6833,37 @@ select:focus {
 .enclave-ai-quiet-hours-caption { display:block; color:#b9c3d0; font-size:11px; }
 .enclave-ai-quiet-hours-field:has(#enclaveAIQuietHoursEnabled:not(:checked)) .enclave-ai-quiet-hours-details { display:none!important; }
 .enclave-ai-quiet-hours-field:has(#enclaveAIQuietHoursEnabled:checked) .enclave-ai-quiet-hours-details { display:flex; flex-direction:column; gap:10px; }
+
+
+/* Universal mobile button feedback and reliable centering for icon-only controls. */
+button {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+button:active:not(:disabled) {
+    transform: scale(.97);
+    transition-duration: 90ms;
+}
+button:has(> svg),
+button:has(> span:only-child) {
+    align-items: center;
+    justify-content: center;
+}
+button > svg {
+    display: block;
+    flex: 0 0 auto;
+    margin: auto;
+}
+#enclaveAISend {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+#enclaveAISend > span {
+    display: block;
+    line-height: 1;
+    transform: translate(-1px, -1px);
+}
+@media (hover: none) and (pointer: coarse) {
+    button:active:not(:disabled) { transform: scale(.965); }
+}
