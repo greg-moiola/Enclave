@@ -7045,3 +7045,82 @@ button > svg {
         transform: rotate(45deg) scale(.965);
     }
 }
+
+
+/* Rifinitura header: avatar e dati nella stessa bolla, che riempie lo spazio centrale. */
+#activeChat .chat-header {
+    min-width: 0;
+}
+#activeChat .chat-user-info {
+    display: flex !important;
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 11px;
+    padding: 6px 12px;
+}
+#activeChat .chat-user-avatar {
+    display: flex;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    line-height: 1;
+}
+#activeChat .chat-user-text {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 3px;
+}
+#activeChat .chat-user-nickname,
+#activeChat .chat-user-id {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#activeChat .chat-user-info.group-chat-clickable {
+    cursor: pointer;
+}
+
+/* Centratura ottica e geometrica dei pulsanti con il simbolo +. */
+#newGroupButton,
+#activeChat #messageAttachButton,
+#enclaveAIAttach {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+    text-align: center !important;
+    text-indent: 0 !important;
+    vertical-align: middle;
+}
+#newGroupButton {
+    font-size: 22px;
+}
+#activeChat #messageAttachButton {
+    font-size: 22px;
+}
+#enclaveAIAttach {
+    font-size: 25px !important;
+    line-height: 1 !important;
+}
+#newGroupButton::before,
+#newGroupButton::after,
+#activeChat #messageAttachButton::before,
+#activeChat #messageAttachButton::after,
+#enclaveAIAttach::before,
+#enclaveAIAttach::after {
+    flex: 0 0 auto;
+}
