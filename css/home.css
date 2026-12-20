@@ -6880,3 +6880,150 @@ button > svg {
 @media (hover: none) and (pointer: coarse) {
     button:active:not(:disabled) { transform: scale(.965); }
 }
+
+/* =========================================================
+   CHAT SURFACE — wallpaper continuo e controlli in bolle
+   Condiviso da modalità normale e FUTURE.
+   ========================================================= */
+#activeChat {
+    background-color: #f7f8fa;
+    background-repeat: no-repeat;
+    background-size: cover;
+    background-position: center bottom;
+}
+#activeChat .chat-messages {
+    background: transparent !important;
+}
+#activeChat .chat-header {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+#activeChat .chat-user-info {
+    min-width: 0;
+    padding: 7px 12px;
+    border: 1px solid rgba(100, 116, 139, .16);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .84);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .08), inset 0 1px rgba(255,255,255,.7);
+}
+#activeChat .chat-back-button,
+#activeChat .voice-call-button {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+    border: 1px solid rgba(100, 116, 139, .18) !important;
+    border-radius: 14px !important;
+    background: rgba(255, 255, 255, .86) !important;
+    color: #202938 !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .08), inset 0 1px rgba(255,255,255,.75);
+}
+#activeChat .chat-back-button {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+}
+#activeChat .voice-call-button {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+}
+#activeChat .chat-input-area:not(.voice-recording-active) {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+#activeChat .chat-input-area:not(.voice-recording-active) #messageInput {
+    min-width: 0;
+    border: 1px solid rgba(100, 116, 139, .18) !important;
+    border-radius: 999px !important;
+    background: rgba(255, 255, 255, .86) !important;
+    color: #202938 !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .07), inset 0 1px rgba(255,255,255,.75);
+}
+#activeChat .chat-input-area:not(.voice-recording-active) .message-attach-button,
+#activeChat .chat-input-area:not(.voice-recording-active) #sendMessageButton {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    min-height: 42px;
+    flex: 0 0 42px;
+    padding: 0 !important;
+    line-height: 1 !important;
+    border-radius: 50% !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .09), inset 0 1px rgba(255,255,255,.12);
+}
+#activeChat .chat-input-area:not(.voice-recording-active) .message-attach-button {
+    border: 1px solid rgba(100, 116, 139, .18) !important;
+    background: rgba(255, 255, 255, .86) !important;
+    color: #202938 !important;
+}
+#activeChat .chat-input-area:not(.voice-recording-active) #sendMessageButton {
+    border: 1px solid transparent !important;
+    background: var(--enclave-own-bubble, #111) !important;
+    color: #fff !important;
+}
+#activeChat .chat-back-button:active:not(:disabled),
+#activeChat .voice-call-button:active:not(:disabled),
+#activeChat .message-attach-button:active:not(:disabled),
+#activeChat #sendMessageButton:active:not(:disabled),
+#activeChat .message-audio-play:active:not(:disabled) {
+    transform: scale(.97);
+    transition-duration: 90ms;
+}
+#activeChat .message-actions:active:not(:disabled) {
+    transform: translateY(-50%) scale(.97);
+    transition-duration: 90ms;
+}
+#activeChat .message-attach-button[aria-expanded="true"]:active:not(:disabled) {
+    transform: rotate(45deg) scale(.97);
+}
+#activeChat .message-actions,
+#activeChat .message-audio-play {
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+#activeChat .message-audio-play {
+    padding: 0 !important;
+}
+
+/* Menu +: icone allineate e indicatore AI vicino al nome. */
+.new-group-menu {
+    width: 204px;
+    padding: 8px;
+    border-radius: 16px;
+}
+.new-group-menu button {
+    min-height: 44px;
+    padding: 9px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    line-height: 1.2;
+}
+.new-group-menu .new-group-menu-icon,
+.new-group-menu .enclave-ai-menu-option > span:first-child {
+    width: 22px;
+    flex: 0 0 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+.new-group-menu .enclave-ai-menu-option > span:nth-child(2) {
+    flex: 0 0 auto;
+}
+.new-group-menu .enclave-ai-menu-tag {
+    margin-left: 4px;
+}
