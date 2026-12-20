@@ -6663,3 +6663,107 @@ select:focus {
         padding-right: 11px !important;
     }
 }
+
+
+/* Settings layout: centered titles, chevrons fixed at the far right. */
+#enclaveSettingsOverlay .settings-feature-card {
+    position: relative;
+}
+#enclaveSettingsOverlay .settings-feature-copy {
+    width: 100%;
+    align-items: center !important;
+    justify-content: center;
+    text-align: center !important;
+}
+#enclaveSettingsOverlay .settings-feature-title {
+    width: 100%;
+    text-align: center !important;
+}
+#enclaveSettingsOverlay .settings-feature-arrow {
+    display: flex !important;
+    position: absolute;
+    top: 50%;
+    right: 14px;
+    align-items: center;
+    justify-content: center;
+    transform: translateY(-50%);
+    font-size: 25px;
+    line-height: 1;
+    color: #78889a;
+}
+#enclaveSettingsOverlay .settings-option {
+    position: relative;
+}
+#enclaveSettingsOverlay .settings-option-text {
+    flex: 1 1 auto;
+    align-items: center !important;
+    justify-content: center;
+    text-align: center !important;
+}
+#enclaveSettingsOverlay .settings-option-title {
+    width: 100%;
+    text-align: center !important;
+}
+#enclaveSettingsOverlay .settings-option .settings-extra-chevron {
+    position: absolute;
+    right: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+#enclaveSettingsOverlay .settings-option-description { display: none !important; }
+#enclaveSettingsOverlay .settings-option-text > span:not(.settings-option-title) { display: none !important; }
+
+/* EnclaveAI proactivity controls: clean labels and native Enclave-style sliding switches. */
+.enclave-ai-settings-form .enclave-ai-settings-field small,
+.enclave-ai-settings-form .enclave-ai-settings-toggle small,
+.enclave-ai-settings-top > p {
+    display: none !important;
+}
+.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    flex: 0 0 42px;
+    width: 42px;
+    height: 24px;
+    margin: 0;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 999px;
+    background: rgba(130,140,155,.32);
+    cursor: pointer;
+    transition: background .2s ease, border-color .2s ease;
+}
+.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.2);
+    transition: transform .2s ease;
+}
+.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]:checked {
+    background: var(--enclave-ai-accent, #806bd9);
+    border-color: var(--enclave-ai-accent, #806bd9);
+}
+.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]:checked::after {
+    transform: translateX(18px);
+}
+.enclave-ai-settings-form .enclave-ai-settings-quiet {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:not(:checked)) .enclave-ai-settings-time-row {
+    display: none !important;
+}
+.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:checked) .enclave-ai-settings-time-row {
+    display: grid;
+}
+.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:not(:checked)) .enclave-ai-settings-quiet {
+    margin-bottom: 0;
+}
