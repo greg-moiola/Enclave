@@ -83,6 +83,13 @@
   transition: opacity .8s ease, filter .25s ease, text-shadow .25s ease;
   isolation: isolate;
 }
+
+/* Keep the hub branch anchored while the global button press feedback runs.
+   The generic button:active rule replaces transform and otherwise drops its
+   translate positioning, making the pressed branch jump to the hub center. */
+.future-hub-branch:active:not(:disabled) {
+  transform: translate(calc(-50% + var(--branch-x)), calc(-50% + var(--branch-y))) scale(.97);
+}
 #futureHub.is-active .future-hub-branch {
   opacity: 1;
   transition-delay: .55s;
