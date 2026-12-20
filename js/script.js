@@ -1256,7 +1256,7 @@ function createEnclaveSettingsPanel() {
     themeButton.className = "settings-option";
     themeButton.dataset.themeOption = "true";
     themeButton.setAttribute("aria-expanded", "false");
-    themeButton.innerHTML = '<span class="settings-option-icon">◉</span><span class="settings-option-text"><span class="settings-option-title">Colore delle bolle</span><span class="settings-option-description"></span><span class="settings-theme-chevron" aria-hidden="true">›</span>';
+    themeButton.innerHTML = '<span class="settings-option-icon">◉</span><span class="settings-option-text"><span class="settings-option-title">Colore delle bolle</span><span class="settings-option-description"></span></span><span class="settings-theme-chevron" aria-hidden="true">›</span>';
 
     const themeSection = document.createElement("div");
     themeSection.className = "settings-theme-section hidden";
@@ -1319,7 +1319,7 @@ function createEnclaveSettingsPanel() {
     wallpaperButton.className = "settings-option";
     wallpaperButton.dataset.wallpaperOption = "true";
     wallpaperButton.setAttribute("aria-expanded", "false");
-    wallpaperButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">▧</span><span class="settings-option-text"><span class="settings-option-title">Sfondo</span><span class="settings-option-description"></span><span class="settings-wallpaper-chevron" aria-hidden="true">›</span>';
+    wallpaperButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">▧</span><span class="settings-option-text"><span class="settings-option-title">Sfondo</span><span class="settings-option-description"></span></span><span class="settings-wallpaper-chevron" aria-hidden="true">›</span>';
 
     const wallpaperSection = document.createElement("div");
     wallpaperSection.className = "settings-wallpaper-section hidden";
@@ -1433,7 +1433,7 @@ function createEnclaveSettingsPanel() {
     extraFunctionsButton.className = "settings-option";
     extraFunctionsButton.dataset.extraFunctions = "true";
     extraFunctionsButton.setAttribute("aria-expanded", "false");
-    extraFunctionsButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✦</span><span class="settings-option-text"><span class="settings-option-title">Altre funzioni</span><span class="settings-option-description"></span><span class="settings-extra-chevron" aria-hidden="true">›</span>';
+    extraFunctionsButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✦</span><span class="settings-option-text"><span class="settings-option-title">Altre funzioni</span><span class="settings-option-description"></span></span><span class="settings-extra-chevron" aria-hidden="true">›</span>';
 
     const extraFunctionsSection = document.createElement("div");
     extraFunctionsSection.className = "settings-extra-functions";
