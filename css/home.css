@@ -7124,3 +7124,43 @@ button > svg {
 #enclaveAIAttach::after {
     flex: 0 0 auto;
 }
+
+
+/* Header chat: avatar e dati affiancati; la bolla occupa tutto lo spazio tra back e chiamata. */
+#activeChat .chat-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+#activeChat .chat-user-info {
+    display: flex !important;
+    flex: 1 1 0% !important;
+    width: auto !important;
+    min-width: 0 !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 11px !important;
+    box-sizing: border-box;
+}
+#activeChat .chat-user-avatar {
+    display: flex !important;
+    flex: 0 0 38px !important;
+    width: 38px !important;
+    height: 38px !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin: 0 !important;
+}
+#activeChat .chat-user-text {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+}
+#activeChat .chat-header-actions {
+    flex: 0 0 auto;
+    margin-left: 0;
+}
