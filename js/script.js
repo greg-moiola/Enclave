@@ -1249,14 +1249,14 @@ function createEnclaveSettingsPanel() {
     const nicknameButton = document.createElement("button");
     nicknameButton.type = "button";
     nicknameButton.className = "settings-option";
-    nicknameButton.innerHTML = '<span class="settings-option-icon">✎</span><span class="settings-option-text"><span class="settings-option-title">Nickname</span><span class="settings-option-description">Modifica il nome visualizzato sul tuo profilo</span></span><span aria-hidden="true">›</span>';
+    nicknameButton.innerHTML = '<span class="settings-option-icon">✎</span><span class="settings-option-text"><span class="settings-option-title">Nickname</span><span class="settings-option-description"></span><span aria-hidden="true">›</span>';
 
     const themeButton = document.createElement("button");
     themeButton.type = "button";
     themeButton.className = "settings-option";
     themeButton.dataset.themeOption = "true";
     themeButton.setAttribute("aria-expanded", "false");
-    themeButton.innerHTML = '<span class="settings-option-icon">◉</span><span class="settings-option-text"><span class="settings-option-title">Colore delle bolle</span><span class="settings-option-description">Scegli il colore delle bolle in tutte le chat e i gruppi</span></span><span class="settings-theme-chevron" aria-hidden="true">›</span>';
+    themeButton.innerHTML = '<span class="settings-option-icon">◉</span><span class="settings-option-text"><span class="settings-option-title">Colore delle bolle</span><span class="settings-option-description"></span><span class="settings-theme-chevron" aria-hidden="true">›</span>';
 
     const themeSection = document.createElement("div");
     themeSection.className = "settings-theme-section hidden";
@@ -1319,7 +1319,7 @@ function createEnclaveSettingsPanel() {
     wallpaperButton.className = "settings-option";
     wallpaperButton.dataset.wallpaperOption = "true";
     wallpaperButton.setAttribute("aria-expanded", "false");
-    wallpaperButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">▧</span><span class="settings-option-text"><span class="settings-option-title">Sfondo</span><span class="settings-option-description">Scegli lo sfondo per tutte le conversazioni</span></span><span class="settings-wallpaper-chevron" aria-hidden="true">›</span>';
+    wallpaperButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">▧</span><span class="settings-option-text"><span class="settings-option-title">Sfondo</span><span class="settings-option-description"></span><span class="settings-wallpaper-chevron" aria-hidden="true">›</span>';
 
     const wallpaperSection = document.createElement("div");
     wallpaperSection.className = "settings-wallpaper-section hidden";
@@ -1433,7 +1433,7 @@ function createEnclaveSettingsPanel() {
     extraFunctionsButton.className = "settings-option";
     extraFunctionsButton.dataset.extraFunctions = "true";
     extraFunctionsButton.setAttribute("aria-expanded", "false");
-    extraFunctionsButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✦</span><span class="settings-option-text"><span class="settings-option-title">Altre funzioni</span><span class="settings-option-description">Accedi agli strumenti personali di Enclave</span></span><span class="settings-extra-chevron" aria-hidden="true">›</span>';
+    extraFunctionsButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✦</span><span class="settings-option-text"><span class="settings-option-title">Altre funzioni</span><span class="settings-option-description"></span><span class="settings-extra-chevron" aria-hidden="true">›</span>';
 
     const extraFunctionsSection = document.createElement("div");
     extraFunctionsSection.className = "settings-extra-functions";
@@ -1808,7 +1808,7 @@ function createEnclaveSettingsPanel() {
 
     const notificationsOption = document.createElement("div");
     notificationsOption.className = "settings-option notifications-settings-option";
-    notificationsOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🔔</span><span class="settings-option-text"><span class="settings-option-title">Notifiche</span><span class="settings-option-description">Attiva o disattiva le notifiche di Enclave</span></span>';
+    notificationsOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🔔</span><span class="settings-option-text"><span class="settings-option-title">Notifiche</span><span class="settings-option-description"></span>';
     const notificationsSwitch = document.createElement("button");
     notificationsSwitch.type = "button";
     notificationsSwitch.className = "notification-switch";
@@ -1825,7 +1825,7 @@ function createEnclaveSettingsPanel() {
 
     const rememberOption = document.createElement("div");
     rememberOption.className = "settings-option notifications-settings-option";
-    rememberOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🔐</span><span class="settings-option-text"><span class="settings-option-title">Rimani connesso</span><span class="settings-option-description">Mantieni l’accesso su questo dispositivo quando riapri Enclave</span></span>';
+    rememberOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🔐</span><span class="settings-option-text"><span class="settings-option-title">Rimani connesso</span><span class="settings-option-description"></span>';
     const rememberSwitch = document.createElement("button");
     rememberSwitch.type = "button";
     rememberSwitch.className = "notification-switch remember-connected-switch";
@@ -1843,7 +1843,7 @@ function createEnclaveSettingsPanel() {
     normalSection.append(nicknameButton, themeButton, wallpaperButton, extraFunctionsButton);
     const microphoneOption = document.createElement("div");
     microphoneOption.className = "settings-option notifications-settings-option";
-    microphoneOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🎙</span><span class="settings-option-text"><span class="settings-option-title">Microfono</span><span class="settings-option-description">Se attivo, le chiamate usano il microfono senza richiederlo ogni volta</span></span>';
+    microphoneOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">🎙</span><span class="settings-option-text"><span class="settings-option-title">Microfono</span><span class="settings-option-description"></span>';
     const microphoneSwitch = document.createElement("button");
     microphoneSwitch.type = "button";
     microphoneSwitch.className = "notification-switch microphone-ready-switch";
@@ -1855,7 +1855,7 @@ function createEnclaveSettingsPanel() {
 
     const futureOption = document.createElement("div");
     futureOption.className = "settings-option notifications-settings-option future-mode-option";
-    futureOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✧</span><span class="settings-option-text"><span class="settings-option-title">Modalità FUTURE</span><span class="settings-option-description">Trasforma Enclave in un ambiente sci-fi ispirato al NEXUS originale</span></span>';
+    futureOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✧</span><span class="settings-option-text"><span class="settings-option-title">Modalità FUTURE</span><span class="settings-option-description"></span>';
     const futureSwitch = document.createElement("button");
     futureSwitch.type = "button";
     futureSwitch.className = "notification-switch future-mode-switch";
