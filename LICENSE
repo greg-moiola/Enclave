@@ -1,5 +1,5 @@
 ENCLAVE — PROPRIETARY LICENSE
-Copyright (c) 2026 Greg Moiola
+Copyright (c) 2026 Gregorio Moiola
 GitHub: https://github.com/greg-moiola
 
 All rights reserved.
@@ -15,7 +15,8 @@ under applicable law, no permission or license is granted to any person to:
 - copy, reproduce, or redistribute the code or other materials;
 - modify, adapt, translate, or create derivative works;
 - publish, sublicense, sell, rent, or commercially exploit the code or materials;
-- incorporate any part of the code or materials into another product or service.
+- incorporate any part of the code or materials into another product or service;
+- use the code or materials to train, fine-tune, or evaluate artificial intelligence or machine learning models.
 
 Any use beyond the limited access described above requires the prior express
 written permission of the copyright holder.
