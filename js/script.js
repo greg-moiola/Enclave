@@ -1274,6 +1274,41 @@ function saveChatWallpaper(wallpaperId) {
     });
 }
 
+async function setChatWallpaperByName(requestedName) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+    const requested = String(requestedName || "").trim();
+    const normalize = value => String(value || "").normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9]/g, "");
+    const normalized = normalize(requested);
+    const resetRequested = ["predefinito", "default", "nessuno", "standard"].includes(normalized);
+    const wallpaper = resetRequested ? null : ENCLAVE_WALLPAPERS.find(item =>
+        normalize(item.name) === normalized || normalize(item.id) === normalized
+    );
+    if (!resetRequested && !wallpaper) {
+        const available = ENCLAVE_WALLPAPERS.map(item => item.name).join(", ");
+        throw new Error("Non riconosco questo sfondo. Quelli disponibili sono: " + available + ".");
+    }
+
+    const wallpaperId = wallpaper?.id || "";
+    await updateDoc(doc(db, "users", user.uid), {
+        chatWallpaper: wallpaperId,
+        updatedAt: serverTimestamp()
+    });
+    if (auth.currentUser?.uid !== user.uid) {
+        throw new Error("L'account Enclave è cambiato durante il salvataggio.");
+    }
+    currentUserChatWallpaper = wallpaperId;
+    applyConversationWallpaper();
+    const status = document.querySelector("#enclaveSettingsOverlay .settings-wallpaper-status");
+    if (status) status.textContent = wallpaper
+        ? "Sfondo salvato sul tuo account e sincronizzato sui tuoi dispositivi."
+        : "Sfondo predefinito ripristinato e salvato sul tuo account.";
+    return wallpaper?.name || "";
+}
+
+
 function createEnclaveSettingsPanel() {
     let overlay = document.getElementById("enclaveSettingsOverlay");
     if (overlay) return overlay;
@@ -9293,7 +9328,8 @@ window.EnclaveAssistant = Object.freeze({
     setBubbleColor: setBubbleColorByName,
     getBubbleColorName,
     getMyNickname,
-    setMyNickname
+    setMyNickname,
+    setChatWallpaper: setChatWallpaperByName
 });
 
 // =========================
@@ -10785,6 +10821,17 @@ async function executeEnclaveAIAction(action) {
         if (!color || !window.EnclaveAssistant?.setBubbleColor) throw new Error("Colore non valido o funzione non disponibile.");
         const applied = await window.EnclaveAssistant.setBubbleColor(color);
         return "Ho impostato il colore delle bolle su " + applied + ".";
+    }
+
+    if (action.type === "set_chat_wallpaper") {
+        const wallpaperName = String(action.wallpaperName || "").trim();
+        if (!wallpaperName || !window.EnclaveAssistant?.setChatWallpaper) {
+            throw new Error("Indica uno sfondo Enclave disponibile.");
+        }
+        const applied = await window.EnclaveAssistant.setChatWallpaper(wallpaperName);
+        return applied
+            ? "Ho impostato lo sfondo della chat su " + applied + "."
+            : "Ho ripristinato lo sfondo predefinito delle chat.";
     }
 
     if (action.type === "set_nickname") {
