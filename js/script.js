@@ -566,9 +566,60 @@ async function enableEnclaveNotifications(requestPermission = true) {
 
         ENCLAVE_FCM_DIAGNOSTICS.update("Controllo supporto Firebase Messaging…");
         if (!(await isSupported())) {
-            ENCLAVE_FCM_DIAGNOSTICS.update("NON SUPPORTATO: Firebase Messaging non disponibile su questo dispositivo.");
+            // Replica i controlli interni di Firebase Messaging per individuare
+            // quale API manca o non è accessibile su questo browser.
+            const checks = {
+                window: typeof window !== "undefined",
+                indexedDB: typeof indexedDB === "object",
+                cookiesEnabled: navigator.cookieEnabled === true,
+                serviceWorker: "serviceWorker" in navigator,
+                PushManager: "PushManager" in window,
+                Notification: "Notification" in window,
+                fetch: "fetch" in window,
+                showNotification: typeof ServiceWorkerRegistration !== "undefined" &&
+                    ServiceWorkerRegistration.prototype.hasOwnProperty("showNotification"),
+                pushSubscriptionGetKey: typeof PushSubscription !== "undefined" &&
+                    PushSubscription.prototype.hasOwnProperty("getKey")
+            };
+
+            let indexedDBTest = "non eseguito";
+            if (checks.indexedDB) {
+                try {
+                    const testName = "enclave-fcm-diagnostic-" + Date.now();
+                    indexedDBTest = await new Promise((resolve, reject) => {
+                        const request = indexedDB.open(testName);
+                        request.onsuccess = () => {
+                            request.result.close();
+                            const deletion = indexedDB.deleteDatabase(testName);
+                            deletion.onsuccess = () => resolve("OK");
+                            deletion.onerror = () => resolve("apertura OK, eliminazione test fallita");
+                            deletion.onblocked = () => resolve("apertura OK, eliminazione test bloccata");
+                        };
+                        request.onerror = () => reject(request.error || new Error("IndexedDB open fallito"));
+                        request.onblocked = () => reject(new Error("IndexedDB open bloccato"));
+                    });
+                } catch (error) {
+                    indexedDBTest = "ERRORE: " + (error?.name || "Error") + " - " + (error?.message || String(error));
+                }
+            }
+
+            const failedChecks = Object.entries(checks)
+                .filter(([, value]) => value !== true)
+                .map(([name]) => name);
+
+            const report = [
+                "FIREBASE MESSAGING: NON SUPPORTATO",
+                ...Object.entries(checks).map(([name, value]) => name + ": " + (value ? "OK" : "NO")),
+                "indexedDB.open: " + indexedDBTest,
+                "Controlli non superati: " + (failedChecks.length ? failedChecks.join(", ") : "nessuno"),
+                "iOS: " + (navigator.userAgent.match(/OS [0-9_]+/)?.[0] || "non rilevato")
+            ].join("\\n");
+
+            ENCLAVE_FCM_DIAGNOSTICS.update(report);
+            console.warn("Diagnostica dettagliata supporto FCM:", { checks, indexedDBTest, failedChecks });
+
             if (requestPermission) {
-                alert("Le notifiche push non sono supportate su questo dispositivo.");
+                alert("Firebase Messaging risulta non supportato. Apri il pannello diagnostico per vedere quale controllo fallisce.");
             }
             return false;
         }
