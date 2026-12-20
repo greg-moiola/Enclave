@@ -7177,3 +7177,6 @@ button > svg {
 #activeChat .voice-call-button.hidden {
     display: none !important;
 }
+
+/* Icone SVG UI: dimensionamento uniforme. */
+.enclave-icon{display:inline-block;width:1.2em;height:1.2em;flex:0 0 auto;vertical-align:middle;overflow:visible}.settings-feature-icon .enclave-icon,.settings-option-icon .enclave-icon,.new-group-menu-icon .enclave-icon,.conversation-avatar .enclave-icon,#chatUserAvatar .enclave-icon{width:1.15em;height:1.15em}
