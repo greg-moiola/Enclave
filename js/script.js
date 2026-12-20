@@ -502,55 +502,11 @@ async function removeThisDeviceFcmToken() {
     currentFcmToken = null;
 }
 
-// Diagnostica temporanea FCM: visibile solo su iPhone/iPad, senza esporre il token.
-const ENCLAVE_FCM_DIAGNOSTICS = (() => {
-    const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-    let panel = null;
-    let status = null;
-
-    function ensurePanel() {
-        if (!isAppleMobile || panel || !document.body) return;
-        panel = document.createElement("section");
-        panel.id = "enclave-fcm-diagnostic-panel";
-        panel.style.cssText = "position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:2147483647;background:#111827;color:#fff;border:1px solid #60a5fa;border-radius:14px;padding:12px 14px;font:14px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 6px 24px #0008;max-height:38vh;overflow:auto;";
-        const header = document.createElement("div");
-        header.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700;margin-bottom:6px;";
-        header.textContent = "Diagnostica temporanea notifiche";
-        const close = document.createElement("button");
-        close.type = "button";
-        close.textContent = "Chiudi";
-        close.style.cssText = "background:#374151;color:white;border:0;border-radius:8px;padding:6px 10px;font:inherit;";
-        close.addEventListener("click", () => panel?.remove());
-        header.appendChild(close);
-        status = document.createElement("pre");
-        status.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:12px/1.45 ui-monospace,SFMono-Regular,monospace;";
-        status.textContent = "In attesa della registrazione FCM…";
-        panel.append(header, status);
-        document.body.appendChild(panel);
-    }
-
-    return {
-        update(message) {
-            if (!isAppleMobile) return;
-            ensurePanel();
-            if (status) status.textContent = message;
-        },
-        error(error, stage) {
-            const detail = error instanceof Error
-                ? error.name + ": " + error.message
-                : String(error);
-            this.update("FASE: " + stage + "\nERRORE: " + detail);
-        }
-    };
-})();
-
 async function enableEnclaveNotifications(requestPermission = true) {
     try {
-        ENCLAVE_FCM_DIAGNOSTICS.update("Avvio registrazione FCM…");
         const currentUser = auth.currentUser;
 
         if (!currentUser || !currentUser.emailVerified) {
-            ENCLAVE_FCM_DIAGNOSTICS.update("INTERROTTO: utente assente o email non verificata.");
             return false;
         }
 
@@ -563,76 +519,20 @@ async function enableEnclaveNotifications(requestPermission = true) {
             }
             return false;
         }
-
-        ENCLAVE_FCM_DIAGNOSTICS.update("Controllo supporto Firebase Messaging…");
         if (!(await isSupported())) {
-            // Replica i controlli interni di Firebase Messaging per individuare
-            // quale API manca o non è accessibile su questo browser.
-            const checks = {
-                window: typeof window !== "undefined",
-                indexedDB: typeof indexedDB === "object",
-                cookiesEnabled: navigator.cookieEnabled === true,
-                serviceWorker: "serviceWorker" in navigator,
-                PushManager: "PushManager" in window,
-                Notification: "Notification" in window,
-                fetch: "fetch" in window,
-                showNotification: typeof ServiceWorkerRegistration !== "undefined" &&
-                    ServiceWorkerRegistration.prototype.hasOwnProperty("showNotification"),
-                pushSubscriptionGetKey: typeof PushSubscription !== "undefined" &&
-                    PushSubscription.prototype.hasOwnProperty("getKey")
-            };
-
-            let indexedDBTest = "non eseguito";
-            if (checks.indexedDB) {
-                try {
-                    const testName = "enclave-fcm-diagnostic-" + Date.now();
-                    indexedDBTest = await new Promise((resolve, reject) => {
-                        const request = indexedDB.open(testName);
-                        request.onsuccess = () => {
-                            request.result.close();
-                            const deletion = indexedDB.deleteDatabase(testName);
-                            deletion.onsuccess = () => resolve("OK");
-                            deletion.onerror = () => resolve("apertura OK, eliminazione test fallita");
-                            deletion.onblocked = () => resolve("apertura OK, eliminazione test bloccata");
-                        };
-                        request.onerror = () => reject(request.error || new Error("IndexedDB open fallito"));
-                        request.onblocked = () => reject(new Error("IndexedDB open bloccato"));
-                    });
-                } catch (error) {
-                    indexedDBTest = "ERRORE: " + (error?.name || "Error") + " - " + (error?.message || String(error));
-                }
-            }
-
-            const failedChecks = Object.entries(checks)
-                .filter(([, value]) => value !== true)
-                .map(([name]) => name);
-
-            const report = [
-                "FIREBASE MESSAGING: NON SUPPORTATO",
-                ...Object.entries(checks).map(([name, value]) => name + ": " + (value ? "OK" : "NO")),
-                "indexedDB.open: " + indexedDBTest,
-                "Controlli non superati: " + (failedChecks.length ? failedChecks.join(", ") : "nessuno"),
-                "iOS: " + (navigator.userAgent.match(/OS [0-9_]+/)?.[0] || "non rilevato")
-            ].join("\n");
-
-            ENCLAVE_FCM_DIAGNOSTICS.update(report);
-            console.warn("Diagnostica dettagliata supporto FCM:", { checks, indexedDBTest, failedChecks });
-
             if (requestPermission) {
-                alert("Firebase Messaging risulta non supportato. Apri il pannello diagnostico per vedere quale controllo fallisce.");
+                alert("Questo browser non supporta le notifiche push.");
             }
             return false;
         }
 
         let permission = Notification.permission;
-        ENCLAVE_FCM_DIAGNOSTICS.update("Supporto FCM OK. Permesso notifiche: " + permission);
 
         if (permission === "default" && requestPermission) {
             permission = await Notification.requestPermission();
         }
 
         if (permission !== "granted") {
-            ENCLAVE_FCM_DIAGNOSTICS.update("INTERROTTO: permesso notifiche = " + permission);
             if (requestPermission) {
                 alert("Permesso per le notifiche non concesso.");
             }
@@ -640,7 +540,6 @@ async function enableEnclaveNotifications(requestPermission = true) {
         }
 
         // Registra il Service Worker e aspetta che sia attivo.
-        ENCLAVE_FCM_DIAGNOSTICS.update("Permesso OK. Registrazione Service Worker…");
         await navigator.serviceWorker.register(
             "/Enclave/firebase-messaging-sw.js",
             { scope: "/Enclave/" }
@@ -648,7 +547,6 @@ async function enableEnclaveNotifications(requestPermission = true) {
 
         const serviceWorkerRegistration =
             await navigator.serviceWorker.ready;
-        ENCLAVE_FCM_DIAGNOSTICS.update("Service Worker attivo: " + (serviceWorkerRegistration.active?.state || "stato non disponibile") + ". Inizializzazione Firebase Messaging…");
 
         // All'apertura di Enclave elimina le vecchie notifiche rimaste nel centro notifiche.
         await clearEnclaveNotifications();
@@ -697,14 +595,12 @@ async function enableEnclaveNotifications(requestPermission = true) {
             `enclaveFcmTokenMigration_v1_${currentUser.uid}`;
         const tokenNeedsMigration =
             localStorage.getItem(tokenMigrationKey) !== "done";
-        ENCLAVE_FCM_DIAGNOSTICS.update("Firebase Messaging pronto. Migrazione necessaria: " + (tokenNeedsMigration ? "sì" : "no") + ". Recupero token…");
 
         let token;
 
         if (tokenNeedsMigration) {
             // Recupera il token attualmente associato a questo Service Worker,
             // lo rimuove dal profilo e invalida la vecchia registrazione FCM.
-            ENCLAVE_FCM_DIAGNOSTICS.update("Migrazione: recupero token precedente…");
             const previousToken = await getToken(messaging, {
                 vapidKey: ENCLAVE_VAPID_KEY,
                 serviceWorkerRegistration
@@ -719,10 +615,7 @@ async function enableEnclaveNotifications(requestPermission = true) {
                     }
                 );
             }
-
-            ENCLAVE_FCM_DIAGNOSTICS.update("Migrazione: invalidazione token precedente…");
             await deleteToken(messaging);
-            ENCLAVE_FCM_DIAGNOSTICS.update("Token precedente invalidato. Generazione nuovo token…");
 
             token = await getToken(messaging, {
                 vapidKey: ENCLAVE_VAPID_KEY,
@@ -739,7 +632,6 @@ async function enableEnclaveNotifications(requestPermission = true) {
         if (!token) {
             throw new Error("Token FCM non generato.");
         }
-        ENCLAVE_FCM_DIAGNOSTICS.update("Token FCM generato correttamente. Salvataggio su Firestore…");
 
         currentFcmToken = token;
 
@@ -752,8 +644,6 @@ async function enableEnclaveNotifications(requestPermission = true) {
                 updatedAt: serverTimestamp()
             }
         );
-
-        ENCLAVE_FCM_DIAGNOSTICS.update("SUCCESSO: token FCM salvato su Firestore. Migrazione " + (tokenNeedsMigration ? "completata." : "non necessaria.") );
 
         // La migrazione è completata solo dopo la conferma di Firestore.
         if (tokenNeedsMigration) {
@@ -774,7 +664,6 @@ async function enableEnclaveNotifications(requestPermission = true) {
         return true;
 
     } catch (error) {
-        ENCLAVE_FCM_DIAGNOSTICS.error(error, "registrazione FCM");
         console.error(
             "Errore durante la registrazione delle notifiche:",
             error
