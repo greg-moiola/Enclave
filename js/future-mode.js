@@ -660,31 +660,46 @@
       document.getElementById("chatSearch")?.focus({ preventScroll: true });
       return;
     }
+
     restoreSearch();
     hub.classList.remove("is-searching");
-    // Each destination exits the hub before opening its existing Enclave view.
-    if (target === "settings") {
-      futureDestination = "settings";
-      hub.classList.remove("is-active"); hub.classList.add("is-routing");
-      startAnimation("routing");
-      window.setTimeout(() => { returnButton.classList.add("is-visible"); document.getElementById("settingsButton")?.click(); }, 180);
-      return;
-    }
+
+    // FUTURE is only the navigation layer: every destination is opened through
+    // Enclave's existing native control, without rebuilding its screens.
     futureDestination = target;
     hub.classList.remove("is-active");
     hub.classList.add("is-routing");
     startAnimation("routing");
+
     window.setTimeout(() => {
       returnButton.classList.add("is-visible");
-      if (target === "search") {
-        document.getElementById("chatSearch")?.focus({ preventScroll: true });
-      } else if (target === "chat") {
+
+      if (target === "settings") {
+        document.getElementById("settingsButton")?.click();
+        return;
+      }
+
+      if (target === "chat") {
         const activeChat = document.getElementById("activeChat");
-        if (activeChat && !activeChat.classList.contains("hidden")) document.getElementById("chatBackButton")?.click();
-        document.querySelector(".conversation-section")?.scrollIntoView({ block: "nearest" });
-      } else if (target === "ai") {
-        const ai = document.getElementById("enclaveAIQuickButton");
-        if (ai) ai.click();
+        const homeMain = document.querySelector(".home-main");
+        const chatIsOpen = activeChat && !activeChat.classList.contains("hidden");
+        if (chatIsOpen || homeMain?.classList.contains("chat-open")) {
+          document.getElementById("chatBackButton")?.click();
+        }
+
+        // On mobile the native back handler restores the sidebar; wait one
+        // frame before bringing the conversation list into view.
+        requestAnimationFrame(() => {
+          const conversationList = document.querySelector(".conversation-section");
+          conversationList?.scrollIntoView({ block: "nearest" });
+        });
+        return;
+      }
+
+      if (target === "ai") {
+        // This native trigger is intentionally hidden in the classic layout,
+        // but .click() still dispatches its registered EnclaveAI open handler.
+        document.getElementById("enclaveAIQuickButton")?.click();
       }
     }, 180);
   }
