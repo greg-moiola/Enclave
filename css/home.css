@@ -7142,6 +7142,7 @@ button > svg {
     justify-content: flex-start !important;
     gap: 11px !important;
     box-sizing: border-box;
+    border-radius: 999px !important;
 }
 #activeChat .chat-user-avatar {
     display: flex !important;
