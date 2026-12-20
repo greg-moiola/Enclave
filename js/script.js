@@ -63,7 +63,9 @@ function enclaveIconSvg(name) {
  microphone:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>',
  microphoneOff:'<path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9V5a3 3 0 0 0-5.8-1M5 10v2a7 7 0 0 0 11.6 5.3M19 10v2a7 7 0 0 1-.5 2.6M12 19v3M8 22h8M2 2l20 20"/>',
  bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
- lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>'
+ lock:'<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/>',
+ trash:'<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/>',
+ door:'<path d="M4 21h16M6 21V3h12v18M10 12h.01"/>'
  };
  return paths[name]?'<svg class="enclave-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[name]+'</svg>':'';
 }
@@ -4268,8 +4270,7 @@ function createGroupInfoPanel() {
     leaveButton.className =
         "group-leave-button";
 
-    leaveButton.textContent =
-        "🚪 Abbandona gruppo";
+    leaveButton.innerHTML = enclaveIconSvg("door") + '<span>Abbandona gruppo</span>';
 
 
     leaveSection.appendChild(
@@ -9221,7 +9222,7 @@ async function toggleScheduledChatPopover() {
             const remove = document.createElement("button");
             remove.type = "button";
             remove.className = "scheduled-chat-delete";
-            remove.textContent = "🗑️";
+            remove.innerHTML = enclaveIconSvg("trash");
             remove.title = "Elimina messaggio programmato";
             remove.setAttribute("aria-label", "Elimina messaggio programmato");
             remove.addEventListener("click", async () => {
