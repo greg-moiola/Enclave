@@ -1,7 +1,7 @@
 // Enclave Agent Engine
 // Coordinates bounded tool execution for EnclaveAI.
-// Actions returned together by the model are independent and can run concurrently;
-// actions requested in later reasoning rounds are executed after their dependencies.
+// Execute one tool at a time. After each verified result, ask the model to
+// reassess the original goal before choosing the next operation.
 
 const DEFAULT_MAX_ACTIONS = 8;
 const MAX_ACTIONS_HARD_LIMIT = 12;
@@ -104,7 +104,11 @@ export async function runEnclaveAgent({
             uniqueBatch.push(action);
         }
 
-        if (executed.length + uniqueBatch.length > actionLimit) {
+        // Even if a provider returns multiple tool calls, execute only the first.
+        // The next model turn must observe its result and consciously choose what follows.
+        const nextAction = uniqueBatch[0];
+
+        if (executed.length + 1 > actionLimit) {
             const finalMessages = buildReasoningContext(conversationContext, originalRequest, executed);
             finalMessages.push({
                 role: "user",
@@ -120,10 +124,10 @@ export async function runEnclaveAgent({
             };
         }
 
-        uniqueBatch.forEach(action => seenActions.add(actionFingerprint(action)));
-        const outcomes = await Promise.allSettled(uniqueBatch.map(action => execute(action)));
+        seenActions.add(actionFingerprint(nextAction));
+        const outcomes = await Promise.allSettled([execute(nextAction)]);
         const batchResults = outcomes.map((outcome, index) => {
-            const action = uniqueBatch[index];
+            const action = nextAction;
             if (outcome.status === "rejected") {
                 return {
                     type: action.type,
