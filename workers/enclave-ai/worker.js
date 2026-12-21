@@ -479,7 +479,7 @@ async function handleChat(body, env, origin) {
           : []),
         ...body.messages.map(message => ({
           role: message.role,
-          content: [{ type: message.role === "assistant" ? "output_text" : "input_text", text: message.content.trim() }]
+          content: message.content.trim()
         }))
       ];
 
