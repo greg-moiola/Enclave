@@ -15,19 +15,28 @@ function shouldStopAfterResult(result) {
     return /^(?:va bene, non ho|va bene, la memoria personale resta|non ho trovato|non ho salvato nulla|non ho cancellato|la memoria personale non è attiva|non risultano|nessuna modifica)/i.test(text);
 }
 
-function appendActionResults(messages, results) {
-    const context = messages.slice(-8);
-    for (const item of results) {
+function buildReasoningContext(conversationContext, originalRequest, executed) {
+    // Keep the user's actual goal stable across every reasoning round.
+    const context = conversationContext.slice(-9);
+    const hasOriginalRequest = context.some(message =>
+        message.role === "user" && message.content === originalRequest.content
+    );
+    if (!hasOriginalRequest) context.unshift(originalRequest);
+
+    if (executed.length) {
+        const outcomes = executed.map((item, index) =>
+            `${index + 1}. ${item.type}: ${String(item.result).slice(0, 900)}`
+        ).join("\n");
         context.push({
             role: "assistant",
-            content: `[RISULTATO STRUMENTO ENCLAVE — ${item.type}]\n${String(item.result).slice(0, 1800)}`
+            content: `[STATO VERIFICATO DEL PIANO — non ripetere le operazioni già completate]\nObiettivo originale: ${originalRequest.content}\nRisultati effettivi:\n${outcomes}`
+        });
+        context.push({
+            role: "user",
+            content: "Riprendi dall'obiettivo originale tenendo conto di tutti i risultati verificati. Le operazioni già completate non vanno ripetute. Valuta se l'obiettivo è già raggiunto; se restano passaggi necessari, considera dipendenze e ambiguità prima di procedere. Se non serve altro, rispondi in modo naturale."
         });
     }
-    context.push({
-        role: "user",
-        content: "Continua a soddisfare la richiesta iniziale. Le operazioni restituite insieme sono già state eseguite; non ripeterle. Se restano attività indipendenti, puoi richiederle insieme. Se un'operazione dipende dal risultato di un'altra, attendi il risultato prima di richiederla. Se l'obiettivo è raggiunto, rispondi con un riepilogo."
-    });
-    return context.slice(-12);
+    return context;
 }
 
 /**
@@ -52,7 +61,12 @@ export async function runEnclaveAgent({
         1,
         Math.min(MAX_ACTIONS_HARD_LIMIT, Number(maxActions) || DEFAULT_MAX_ACTIONS)
     );
-    let workingMessages = messages.slice(-12);
+    const conversationContext = messages.slice(-9);
+    const originalRequest = [...messages].reverse().find(message =>
+        message?.role === "user" && typeof message.content === "string" && message.content.trim()
+    );
+    if (!originalRequest) throw new Error("La richiesta originale di EnclaveAI non è disponibile.");
+    let workingMessages = buildReasoningContext(conversationContext, originalRequest, []);
     const executed = [];
     const seenActions = new Set();
 
@@ -150,6 +164,6 @@ export async function runEnclaveAgent({
             };
         }
 
-        workingMessages = appendActionResults(workingMessages, batchResults);
+        workingMessages = buildReasoningContext(conversationContext, originalRequest, executed);
     }
 }
