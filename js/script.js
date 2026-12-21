@@ -10830,8 +10830,8 @@ async function executeEnclaveAIAction(action) {
         const requested = String(name || "").trim();
         if (!requested) throw new Error("Indica il nome del gruppo.");
         const normalizeName = value => String(value || "").normalize("NFD")
-            .replace(/[\\u0300-\\u036f]/g, "")
-            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+            .replace(/[\u0300-\\u036f]/g, "")
+            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
         const target = normalizeName(requested);
         const matches = (await listGroups()).filter(group => normalizeName(group.name) === target);
         if (matches.length > 1) throw new Error("Ho trovato più gruppi con quel nome. Specifica meglio.");
@@ -10914,10 +10914,10 @@ async function executeEnclaveAIAction(action) {
     if (action.type === "list_groups") {
         const groups = await listGroups();
         if (!groups.length) return "Non fai ancora parte di gruppi Enclave.";
-        return "Ecco i tuoi gruppi Enclave:\\n" + groups.map(group =>
+        return "Ecco i tuoi gruppi Enclave:\n" + groups.map(group =>
             "- " + group.name + " (" + (Array.isArray(group.participants) ? group.participants.length : 0) +
-            " partecipanti)" + (group.lastMessage ? "\\n  Ultimo messaggio: " + String(group.lastMessage).slice(0, 240) : "")
-        ).join("\\n");
+            " partecipanti)" + (group.lastMessage ? "\n  Ultimo messaggio: " + String(group.lastMessage).slice(0, 240) : "")
+        ).join("\n");
     }
 
     if (action.type === "open_group_chat") {
