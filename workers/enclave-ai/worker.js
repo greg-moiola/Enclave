@@ -123,6 +123,38 @@ const ENCLAVE_AI_TOOLS = [
   {
     type: "function",
     function: {
+      name: "list_groups",
+      description: "Consulta i gruppi Enclave di cui l'utente fa parte. Usalo quando chiede quali gruppi ha, in quali gruppi è presente o vuole un riepilogo dei gruppi; non inventare gruppi o partecipanti.",
+      parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "open_group_chat",
+      description: "Apre una chat di gruppo Enclave già esistente identificata in modo univoco dal nome. Non confonderla con una chat privata.",
+      parameters: {
+        type: "object",
+        properties: { groupName: { type: "string", description: "Nome del gruppo da aprire." } },
+        required: ["groupName"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "summarize_group_chat",
+      description: "Legge e riassume i messaggi recenti di un gruppo Enclave identificato in modo univoco. Distingui i messaggi effettivi dalle interpretazioni e non attribuire un messaggio a una persona se il mittente non è identificabile.",
+      parameters: {
+        type: "object",
+        properties: { groupName: { type: "string", description: "Nome del gruppo da riassumere." } },
+        required: ["groupName"], additionalProperties: false
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
       name: "schedule_message",
       description: "Programma un messaggio da inviare a un contatto in una data e ora future. Il client chiederà conferma prima di salvarlo.",
       parameters: {
