@@ -425,17 +425,7 @@ async function verifyFirebaseUser(idToken, firebaseApiKey) {
 }
 
 async function handleChat(body, env, origin) {
-  const configuredProvider = String(env.ENCLAVE_AI_PROVIDER || "").trim().toLowerCase();
-  const useOpenAI = configuredProvider === "openai" || (!configuredProvider && !!env.OPENAI_API_KEY);
-  const provider = useOpenAI ? "openai" : "groq";
-  const model = useOpenAI
-    ? (typeof env.OPENAI_MODEL === "string" && env.OPENAI_MODEL.trim() ? env.OPENAI_MODEL.trim() : "gpt-6.1-sol")
-    : "openai/gpt-oss-120b";
-
-  if (useOpenAI && !env.OPENAI_API_KEY) {
-    return jsonResponse({ code: "OPENAI_API_KEY_MISSING", error: "EnclaveAI è configurata per OpenAI, ma manca la chiave API OpenAI nel Worker." }, 503, origin);
-  }
-  if (!useOpenAI && !env.GROQ_API_KEY) {
+  if (!env.GROQ_API_KEY) {
     return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave Groq." }, 503, origin);
   }
 
@@ -456,138 +446,51 @@ async function handleChat(body, env, origin) {
   }
 
   try {
-    let assistantMessage = null;
-    let providerErrorResponse = null;
-
-    if (useOpenAI) {
-      const openAITools = ENCLAVE_AI_TOOLS.map(tool => ({
-        type: "function",
-        name: tool.function.name,
-        description: tool.function.description,
-        parameters: tool.function.parameters,
-        strict: false
-      }));
-      const input = [
-        ...(body.clientContext && typeof body.clientContext.now === "string"
-          ? [{
-              role: "developer",
-              content: [{
-                type: "input_text",
-                text: `Ora corrente UTC: ${body.clientContext.now}. Fuso orario locale dell'utente: ${typeof body.clientContext.timeZone === "string" ? body.clientContext.timeZone : "UTC"}. Usa questi dati per calcolare gli orari dei promemoria.`
+    const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${env.GROQ_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-oss-120b",
+        messages: [
+          { role: "system", content: ENCLAVE_AI_SYSTEM_PROMPT },
+          ...(body.clientContext && typeof body.clientContext.now === "string"
+            ? [{
+                role: "system",
+                content: `Ora corrente UTC: ${body.clientContext.now}. Fuso orario locale dell'utente: ${typeof body.clientContext.timeZone === "string" ? body.clientContext.timeZone : "UTC"}. Usa questi dati per calcolare gli orari dei promemoria.`
               }]
-            }]
-          : []),
-        ...body.messages.map(message => ({
-          role: message.role,
-          content: message.content.trim()
-        }))
-      ];
+            : []),
+          ...body.messages.map(message => ({ role: message.role, content: message.content.trim() }))
+        ],
+        tools: ENCLAVE_AI_TOOLS,
+        tool_choice: "auto",
+        parallel_tool_calls: true,
+        temperature: 0.45,
+        max_completion_tokens: 2000,
+        reasoning_effort: "medium"
+      })
+    });
 
-      const response = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${env.OPENAI_API_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model,
-          instructions: ENCLAVE_AI_SYSTEM_PROMPT,
-          input,
-          tools: openAITools,
-          tool_choice: "auto",
-          parallel_tool_calls: true,
-          reasoning: { effort: "medium" },
-          max_output_tokens: 2000,
-          store: false
-        })
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const errorCode = String(data?.error?.code || data?.error?.type || "").toLowerCase();
-        console.error("OpenAI EnclaveAI error:", response.status, errorCode || "unknown");
-        providerErrorResponse = jsonResponse({
-          code: response.status === 429 ? "OPENAI_RATE_LIMIT" :
-            response.status === 401 ? "OPENAI_API_KEY_INVALID" :
-            response.status === 403 ? "OPENAI_API_ACCESS_DENIED" : "OPENAI_API_UNAVAILABLE",
-          error: response.status === 429
-            ? "OpenAI sta limitando temporaneamente le richieste di EnclaveAI. Riprova tra poco."
-            : response.status === 401
-              ? "La chiave API OpenAI configurata per EnclaveAI non è stata accettata."
-              : response.status === 403
-                ? "Il progetto OpenAI non dispone dell'accesso necessario al modello configurato."
-                : "Il servizio OpenAI non è momentaneamente disponibile."
-        }, response.status === 429 ? 429 : 502, origin);
-      } else {
-        const output = Array.isArray(data.output) ? data.output : [];
-        const toolCalls = output
-          .filter(item => item?.type === "function_call" && typeof item.name === "string")
-          .map(item => ({
-            type: "function",
-            function: { name: item.name, arguments: item.arguments || "{}" }
-          }));
-        const textOutput = typeof data.output_text === "string"
-          ? data.output_text
-          : output
-              .filter(item => item?.type === "message")
-              .flatMap(item => Array.isArray(item.content) ? item.content : [])
-              .filter(item => item?.type === "output_text" && typeof item.text === "string")
-              .map(item => item.text)
-              .join("\n");
-        assistantMessage = {
-          content: textOutput,
-          tool_calls: toolCalls
-        };
-      }
-    } else {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${env.GROQ_API_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: ENCLAVE_AI_SYSTEM_PROMPT },
-            ...(body.clientContext && typeof body.clientContext.now === "string"
-              ? [{
-                  role: "system",
-                  content: `Ora corrente UTC: ${body.clientContext.now}. Fuso orario locale dell'utente: ${typeof body.clientContext.timeZone === "string" ? body.clientContext.timeZone : "UTC"}. Usa questi dati per calcolare gli orari dei promemoria.`
-                }]
-              : []),
-            ...body.messages.map(message => ({ role: message.role, content: message.content.trim() }))
-          ],
-          tools: ENCLAVE_AI_TOOLS,
-          tool_choice: "auto",
-          parallel_tool_calls: true,
-          temperature: 0.45,
-          max_completion_tokens: 2000,
-          reasoning_effort: "medium"
-        })
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        console.error("Groq chat error:", response.status, data?.error?.code || data?.error?.type || "unknown");
-        const providerReason = String(data?.error?.code || data?.error?.type || data?.error?.message || "").toLowerCase();
-        const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
-        providerErrorResponse = jsonResponse({
-          code: quotaExhausted ? "GROQ_CREDITS_EXHAUSTED" :
-            response.status === 429 ? "GROQ_RATE_LIMIT" : "GROQ_CHAT_UNAVAILABLE",
-          error: quotaExhausted
-            ? "La quota Groq è esaurita o non è disponibile. Verifica il piano e i crediti API."
-            : response.status === 429
-              ? "EnclaveAI è momentaneamente limitata da Groq. Riprova tra poco."
-              : "Il servizio AI non è momentaneamente disponibile."
-        }, response.status === 429 ? 429 : 502, origin);
-      } else {
-        assistantMessage = data.choices?.[0]?.message || null;
-      }
+    const data = await groqResponse.json().catch(() => ({}));
+    if (!groqResponse.ok) {
+      console.error("Groq chat error:", groqResponse.status, data);
+      const providerError = data?.error || {};
+      const providerReason = String(providerError.code || providerError.type || providerError.message || "").toLowerCase();
+      const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
+      return jsonResponse({
+        code: quotaExhausted ? "GROQ_CREDITS_EXHAUSTED" :
+          groqResponse.status === 429 ? "GROQ_RATE_LIMIT" : "GROQ_CHAT_UNAVAILABLE",
+        error: quotaExhausted
+          ? "La quota Groq è esaurita o non è disponibile. Verifica il piano e i crediti API."
+          : groqResponse.status === 429
+            ? "EnclaveAI è momentaneamente limitata da Groq. Riprova tra poco."
+            : "Il servizio AI non è momentaneamente disponibile."
+      }, groqResponse.status === 429 ? 429 : 502, origin);
     }
 
-    if (providerErrorResponse) return providerErrorResponse;
-
+    const assistantMessage = data.choices?.[0]?.message;
     const toolCalls = Array.isArray(assistantMessage?.tool_calls)
       ? assistantMessage.tool_calls.filter(
           call => call?.type === "function" && typeof call.function?.name === "string"
@@ -618,7 +521,7 @@ async function handleChat(body, env, origin) {
         actions.push({ ...argumentsData, type: toolCall.function.name });
       }
 
-      return jsonResponse({ success: true, actions, provider, model }, 200, origin);
+      return jsonResponse({ success: true, actions }, 200, origin);
     }
 
     const answer = assistantMessage?.content;
@@ -626,12 +529,13 @@ async function handleChat(body, env, origin) {
       return jsonResponse({ error: "EnclaveAI non ha restituito una risposta." }, 502, origin);
     }
 
-    return jsonResponse({ success: true, answer: answer.trim(), provider, model }, 200, origin);
+    return jsonResponse({ success: true, answer: answer.trim() }, 200, origin);
   } catch (error) {
-    console.error("EnclaveAI chat exception:", error?.name || "Error");
+    console.error("EnclaveAI chat exception:", error);
     return jsonResponse({ error: "Errore durante la richiesta a EnclaveAI." }, 502, origin);
   }
 }
+
 async function handleImageAnalysis(body, env, origin) {
   if (!env.GROQ_API_KEY) {
     return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave Groq." }, 503, origin);
