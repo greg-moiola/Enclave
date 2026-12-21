@@ -10830,7 +10830,7 @@ async function executeEnclaveAIAction(action) {
         const requested = String(name || "").trim();
         if (!requested) throw new Error("Indica il nome del gruppo.");
         const normalizeName = value => String(value || "").normalize("NFD")
-            .replace(/[\u0300-\\u036f]/g, "")
+            .replace(/[\u0300-\u036f]/g, "")
             .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
         const target = normalizeName(requested);
         const matches = (await listGroups()).filter(group => normalizeName(group.name) === target);
