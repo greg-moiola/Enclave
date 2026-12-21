@@ -1011,7 +1011,14 @@
 
   // Frase breve che inizia come un comando ma non è stata capita: meglio chiedere di
   // ripetere che girarla all'IA (che risponderebbe a caso).
+  // Una chat con destinatario è una richiesta contestuale, non una semplice
+  // apertura dell'elenco: deve arrivare a EnclaveAI per risolvere il contatto.
+  function hasSpecificChatTarget(value) {
+    return /\b(?:chat|conversazion\w*)\s+(?:con|di|da)\s+\S+/.test(normalize(value));
+  }
+
   function looksLikeFailedCommand(value) {
+    if (hasSpecificChatTarget(value)) return false;
     const words = canonicalizeCommand(normalize(value)).split(" ").filter(Boolean);
     return words.length > 0 && words.length <= 4 && /^(?:apri|chiudi|torna|vai|mostra|passa)$/.test(words[0]);
   }
@@ -1785,7 +1792,8 @@
     if (closesView || goesToOrb || /^(?:torna indietro|indietro)$/.test(value)) return goToOrb();
 
     // Chat/conversazioni: riconosce anche «puoi aprirmi la chat?» e «vai alle chat».
-    if (wantsNavigation && /\b(chat|chats|conversazioni?|messaggi)\b/.test(value)) {
+    if (wantsNavigation && !hasSpecificChatTarget(plainValue) &&
+        /\b(chat|chats|conversazioni?|messaggi)\b/.test(value)) {
       if (route("chat")) return true;
       return openConversationList();
     }
