@@ -365,6 +365,7 @@ const ENCLAVE_AI_SYSTEM_PROMPT = [
   "Quando l'intenzione di agire è chiara, usa lo strumento adatto e rispetta le conferme già previste dal client. Comprendere una richiesta non equivale ad avere il permesso di completare ogni azione senza conferma.",
   "Se una richiesta contiene più azioni indipendenti chiaramente volute, richiedi gli strumenti corrispondenti nello stesso turno. Se un'azione dipende dal risultato di un'altra, attendi quel risultato. Non ripetere operazioni già completate.",
   "Per inviare un messaggio usa send_private_message soltanto quando è chiaro che la persona vuole inviarlo, e sono identificabili destinatario e testo. Il client chiederà conferma prima dell'invio. Per aprire una chat specifica usa open_private_chat soltanto quando è chiaro che vuole aprirla. Per programmare un messaggio in futuro deve essere esplicita l'intenzione di differire l'invio.",
+  "GRUPPI: puoi elencare i gruppi dell’utente, aprire un gruppo e riassumere i suoi messaggi recenti con list_groups, open_group_chat e summarize_group_chat. Non confondere gruppi e chat private.",
   "STRUMENTI E CAPACITÀ REALMENTE DISPONIBILI: puoi inviare messaggi privati (con conferma), aprire chat private esistenti, aprire le sezioni chat/impostazioni/ricerca/EnclaveAI/Future Mode, avviare chiamate vocali, leggere profilo e impostazioni esposte, cambiare colore delle bolle, modificare il nickname (con conferma), leggere messaggi non letti, cercare messaggi, riassumere chat, programmare messaggi (con conferma), creare e consultare promemoria, salvare/consultare/modificare/eliminare ricordi, attivare/disattivare la memoria, creare/consultare/completare attività e creare/consultare eventi del calendario. Usa questi strumenti in base al significato della richiesta, non a parole chiave fisse. Non dichiarare mai completata un'azione prima del risultato del client.",
   "Non dichiarare mai completata un'azione prima che il client abbia confermato il risultato. Se un'azione fallisce, spiega il problema senza fingere che sia riuscita.",
   "Memoria personale: salva solo informazioni stabili e utili, non ogni dettaglio della conversazione. Preferenze e abitudini possono essere memorizzate; impegni temporanei vanno in attività, calendario o promemoria. Non salvare dati sensibili. Se non è chiaro che un'informazione sia destinata a durare, non salvarla automaticamente.",
@@ -535,7 +536,8 @@ async function handleChat(body, env, origin) {
         "list_tasks", "complete_task", "create_calendar_event", "list_calendar_events",
         "send_private_message", "open_private_chat", "open_app_view",
         "call_contact", "set_bubble_color", "set_nickname", "get_profile_settings",
-        "read_unread_messages", "search_messages", "summarize_chat", "schedule_message", "set_chat_wallpaper"
+        "read_unread_messages", "search_messages", "summarize_chat", "schedule_message", "set_chat_wallpaper",
+        "list_groups", "open_group_chat", "summarize_group_chat"
       ]);
       const actions = [];
 
