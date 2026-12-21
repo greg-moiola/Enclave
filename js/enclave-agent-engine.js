@@ -105,12 +105,12 @@ export async function runEnclaveAgent({
         }
 
         if (executed.length + uniqueBatch.length > actionLimit) {
-            const finalMessages = workingMessages.slice(-10);
+            const finalMessages = buildReasoningContext(conversationContext, originalRequest, executed);
             finalMessages.push({
                 role: "user",
-                content: "Non eseguire altre operazioni. Riassumi soltanto ciò che è stato completato finora e indica chiaramente cosa resta da fare."
+                content: "Non eseguire altre operazioni. Riassumi soltanto ciò che è stato completato finora e indica chiaramente cosa resta da fare, mantenendo come riferimento l'obiettivo originale."
             });
-            const finalResponse = await request(finalMessages.slice(-12));
+            const finalResponse = await request(finalMessages);
             return {
                 answer: typeof finalResponse?.answer === "string" && finalResponse.answer.trim()
                     ? finalResponse.answer.trim()
