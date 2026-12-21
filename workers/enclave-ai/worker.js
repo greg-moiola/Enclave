@@ -509,7 +509,7 @@ async function handleChat(body, env, origin) {
         ],
         tools: ENCLAVE_AI_TOOLS,
         tool_choice: "auto",
-        parallel_tool_calls: true,
+        parallel_tool_calls: false,
         temperature: 0.45,
         max_completion_tokens: 2000,
         reasoning_effort: "medium"
