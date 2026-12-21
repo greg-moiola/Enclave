@@ -10814,6 +10814,31 @@ async function executeEnclaveAIAction(action) {
         return matches[0];
     };
 
+    const listGroups = async () => {
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave per consultare i gruppi.");
+        const snapshot = await getDocs(query(
+            collection(db, "chats"),
+            where("participants", "array-contains", user.uid)
+        ));
+        return snapshot.docs
+            .map(item => ({ chatId: item.id, ...item.data() }))
+            .filter(item => item.type === "group" && typeof item.name === "string");
+    };
+
+    const resolveGroup = async name => {
+        const requested = String(name || "").trim();
+        if (!requested) throw new Error("Indica il nome del gruppo.");
+        const normalizeName = value => String(value || "").normalize("NFD")
+            .replace(/[\\u0300-\\u036f]/g, "")
+            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+        const target = normalizeName(requested);
+        const matches = (await listGroups()).filter(group => normalizeName(group.name) === target);
+        if (matches.length > 1) throw new Error("Ho trovato più gruppi con quel nome. Specifica meglio.");
+        if (!matches.length) throw new Error("Non ho trovato un gruppo Enclave chiamato " + requested + ".");
+        return matches[0];
+    };
+
     if (action.type === "call_contact") {
         const contact = await resolveContact(action.contactName);
         if (!window.EnclaveAssistant?.callContact) throw new Error("La funzione chiamate non è disponibile.");
@@ -10884,6 +10909,49 @@ async function executeEnclaveAIAction(action) {
         }));
         const summary = await window.EnclaveInbox.summarize(lines);
         return summary || "Non sono riuscito a creare un riassunto della chat.";
+    }
+
+    if (action.type === "list_groups") {
+        const groups = await listGroups();
+        if (!groups.length) return "Non fai ancora parte di gruppi Enclave.";
+        return "Ecco i tuoi gruppi Enclave:\\n" + groups.map(group =>
+            "- " + group.name + " (" + (Array.isArray(group.participants) ? group.participants.length : 0) +
+            " partecipanti)" + (group.lastMessage ? "\\n  Ultimo messaggio: " + String(group.lastMessage).slice(0, 240) : "")
+        ).join("\\n");
+    }
+
+    if (action.type === "open_group_chat") {
+        const group = await resolveGroup(action.groupName);
+        const row = Array.from(document.querySelectorAll(".conversation-item"))
+            .find(item => item.dataset.chatId === group.chatId);
+        if (!row) throw new Error("Il gruppo " + group.name + " non è presente nell'elenco delle conversazioni.");
+        row.click();
+        return "Ho aperto il gruppo " + group.name + ".";
+    }
+
+    if (action.type === "summarize_group_chat") {
+        const group = await resolveGroup(action.groupName);
+        const snapshot = await getDocs(query(
+            collection(db, "chats", group.chatId, "messages"),
+            orderBy("createdAt", "desc"),
+            limit(60)
+        ));
+        if (snapshot.empty) return "Non ci sono ancora messaggi da riassumere nel gruppo " + group.name + ".";
+        const lines = snapshot.docs.slice().reverse().map(item => {
+            const message = item.data();
+            const createdAt = message.createdAt?.toDate?.();
+            const timestamp = createdAt instanceof Date && !Number.isNaN(createdAt.getTime())
+                ? createdAt.toLocaleString("it-IT")
+                : "";
+            return {
+                role: message.senderId === auth.currentUser?.uid ? "user" : "assistant",
+                text: (message.senderId === auth.currentUser?.uid ? "Tu: " : "Membro del gruppo: ") +
+                    String(message.text || "[contenuto non testuale]") +
+                    (timestamp ? " (" + timestamp + ")" : "")
+            };
+        });
+        const summary = await window.EnclaveInbox?.summarize?.(lines);
+        return summary || "Non sono riuscito a creare un riassunto del gruppo " + group.name + ".";
     }
 
     if (action.type === "schedule_message") {
