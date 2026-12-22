@@ -133,16 +133,26 @@ export async function runEnclaveAgent({
         try {
             result = await execute(nextAction);
         } catch (error) {
+            const completed = executed.map(item => item.result).filter(Boolean);
             return {
-                answer: `Operazione non riuscita: ${error?.message || "errore sconosciuto"}. Mi sono fermato per non proseguire su uno stato incompleto.`,
+                answer: [
+                    ...completed,
+                    `Operazione non riuscita: ${error?.message || "errore sconosciuto"}.`,
+                    "Mi sono fermato per non proseguire su uno stato incompleto."
+                ].join("\\n"),
                 actionsExecuted: executed.length,
                 partialFailure: true
             };
         }
 
         if (typeof result !== "string" || !result.trim()) {
+            const completed = executed.map(item => item.result).filter(Boolean);
             return {
-                answer: "Operazione non riuscita: il client non ha restituito una conferma verificabile. Mi sono fermato per sicurezza.",
+                answer: [
+                    ...completed,
+                    "Operazione non riuscita: il client non ha restituito una conferma verificabile.",
+                    "Mi sono fermato per sicurezza."
+                ].join("\\n"),
                 actionsExecuted: executed.length,
                 partialFailure: true
             };
