@@ -11157,17 +11157,25 @@ async function executeEnclaveAIDataAction(action) {
                 const data = item.data();
                 const normalizedText = normalize(data.text);
                 const memoryTerms = normalizedText.split(" ");
-                let score = 0;
+                let matchedTerms = 0;
                 for (const term of queryTerms) {
                     if (memoryTerms.some(memoryTerm =>
                         memoryTerm === term ||
                         (term.length >= 5 && memoryTerm.length >= 5 && memoryTerm.slice(0, 5) === term.slice(0, 5))
-                    )) score += 1;
+                    )) matchedTerms += 1;
                 }
-                if (normalize(searchText).length >= 8 && normalizedText.includes(normalize(searchText))) score += 1.5;
-                return { text: clean(data.text, 800), category: data.category || "altro", score };
+                const phraseMatch = normalize(searchText).length >= 8 && normalizedText.includes(normalize(searchText));
+                return {
+                    text: clean(data.text, 800),
+                    category: data.category || "altro",
+                    score: matchedTerms + (phraseMatch ? 1.5 : 0),
+                    matchedTerms,
+                    phraseMatch
+                };
             })
-            .filter(item => item.text && item.score > 0)
+            .filter(item => item.text && (
+                item.phraseMatch || item.matchedTerms >= (queryTerms.length >= 3 ? 2 : 1)
+            ))
             .sort((a, b) => b.score - a.score)
             .slice(0, 8);
 
