@@ -139,7 +139,7 @@ export async function runEnclaveAgent({
                     ...completed,
                     `Operazione non riuscita: ${error?.message || "errore sconosciuto"}.`,
                     "Mi sono fermato per non proseguire su uno stato incompleto."
-                ].join("\\n"),
+                ].join("\n"),
                 actionsExecuted: executed.length,
                 partialFailure: true
             };
@@ -152,7 +152,7 @@ export async function runEnclaveAgent({
                     ...completed,
                     "Operazione non riuscita: il client non ha restituito una conferma verificabile.",
                     "Mi sono fermato per sicurezza."
-                ].join("\\n"),
+                ].join("\n"),
                 actionsExecuted: executed.length,
                 partialFailure: true
             };
