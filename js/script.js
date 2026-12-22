@@ -11122,6 +11122,59 @@ async function executeEnclaveAIDataAction(action) {
             if (snapshot.empty) return "La tua Memoria personale non contiene ancora informazioni salvate.";
             return "Ecco cosa ho nella tua Memoria personale:\n" + snapshot.docs.map((item, index) => `${index + 1}. ${item.data().text} (${item.data().category || "altro"})`).join("\n");
         }
+        case "search_memories": {
+            const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+            if (profileSnapshot.data()?.enclaveAIMemoryConsent !== true) {
+                return "La Memoria personale è disattivata: non ho consultato i ricordi salvati.";
+            }
+
+            const searchText = clean(action.query, 500);
+            const normalize = value => String(value || "")
+                .normalize("NFD")
+                .replace(/[\\u0300-\\u036f]/g, "")
+                .toLocaleLowerCase("it")
+                .replace(/[^a-z0-9 ]/g, " ")
+                .replace(/\\s+/g, " ")
+                .trim();
+            const ignoredWords = new Set([
+                "che", "chi", "come", "cosa", "quale", "quali", "quando", "dove", "perche",
+                "per", "con", "senza", "sulla", "sulle", "sullo", "della", "delle", "dello",
+                "degli", "del", "dai", "dalle", "dallo", "alla", "alle", "allo", "agli",
+                "nel", "nella", "nelle", "nello", "negli", "nei", "tra", "fra", "una",
+                "uno", "un", "gli", "le", "la", "lo", "il", "i", "e", "o", "a", "da",
+                "di", "in", "su", "mi", "ti", "si", "mio", "mia", "miei", "mie",
+                "tuo", "tua", "suoi", "sue", "utente", "ricordo", "ricordi", "memoria",
+                "personale", "informazione", "informazioni", "detto", "detta", "raccontato",
+                "raccontata", "passato", "prima", "precedente", "precedenti"
+            ]);
+            const queryTerms = [...new Set(normalize(searchText).split(" ").filter(word => word.length >= 3 && !ignoredWords.has(word)))];
+            if (!queryTerms.length) return "La ricerca non contiene concetti abbastanza specifici per trovare un ricordo pertinente.";
+
+            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), orderBy("createdAt", "desc"), limit(100)));
+            if (snapshot.empty) return "La tua Memoria personale non contiene ancora informazioni salvate.";
+
+            const ranked = snapshot.docs.map(item => {
+                const data = item.data();
+                const normalizedText = normalize(data.text);
+                const memoryTerms = normalizedText.split(" ");
+                let score = 0;
+                for (const term of queryTerms) {
+                    if (memoryTerms.some(memoryTerm =>
+                        memoryTerm === term ||
+                        (term.length >= 5 && memoryTerm.length >= 5 && memoryTerm.slice(0, 5) === term.slice(0, 5))
+                    )) score += 1;
+                }
+                if (normalize(searchText).length >= 8 && normalizedText.includes(normalize(searchText))) score += 1.5;
+                return { text: clean(data.text, 800), category: data.category || "altro", score };
+            })
+            .filter(item => item.text && item.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 8);
+
+            if (!ranked.length) return "Non ho trovato ricordi pertinenti a questa richiesta nella Memoria personale.";
+            return "Ricordi pertinenti (selezione limitata, non memoria completa):\\n" +
+                ranked.map((item, index) => `${index + 1}. ${item.text} (${item.category})`).join("\\n");
+        }
         case "edit_memory": {
             if (!(await ensureEnclaveAIMemoryConsent())) return "La Memoria personale non è attiva.";
             const currentText = clean(action.currentText, 800).toLocaleLowerCase("it");
