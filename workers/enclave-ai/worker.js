@@ -202,8 +202,20 @@ const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "list_memories",
-      description: "Recupera le informazioni personali che l'utente ha scelto di salvare in EnclaveAI. Consultale non soltanto quando chiede esplicitamente cosa ricordi, ma anche quando la richiesta fa riferimento a preferenze, abitudini, decisioni o dettagli personali già condivisi e quei dati possono cambiare materialmente la risposta. Non usare la memoria per curiosità irrilevanti e non trattare un ricordo come prova che un fatto sia ancora attuale.",
+      description: "Mostra la Memoria personale completa soltanto quando l'utente chiede esplicitamente cosa ricordi o di vedere i ricordi salvati. Non usare questo strumento per il normale recupero contestuale: in quel caso usa search_memories.",
       parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_memories",
+      description: "Cerca soltanto i ricordi pertinenti a una richiesta attuale. Usalo se una preferenza, abitudine, decisione o informazione personale già condivisa può cambiare materialmente la risposta e la conversazione corrente non contiene il dato. Costruisci una query breve con concetti specifici, sinonimi utili e il tema della richiesta. Non usarlo per curiosità irrilevanti, non mostrare l'intera memoria e non presumere che un ricordo sia ancora attuale.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string", description: "Concetti e parole chiave specifici per cercare i ricordi pertinenti." } },
+        required: ["query"], additionalProperties: false
+      }
     }
   },
   {
@@ -379,7 +391,7 @@ const ENCLAVE_AI_SYSTEM_PROMPT = [
   "STRUMENTI E CAPACITÀ REALMENTE DISPONIBILI: puoi inviare messaggi privati (con conferma), aprire chat private esistenti, aprire le sezioni chat/impostazioni/ricerca/EnclaveAI/Future Mode, avviare chiamate vocali, leggere profilo e impostazioni esposte, cambiare colore delle bolle, modificare il nickname (con conferma), leggere messaggi non letti, cercare messaggi, riassumere chat, programmare messaggi (con conferma), creare e consultare promemoria, salvare/consultare/modificare/eliminare ricordi, attivare/disattivare la memoria, creare/consultare/completare attività e creare/consultare eventi del calendario. Usa questi strumenti in base al significato della richiesta, non a parole chiave fisse. Non dichiarare mai completata un'azione prima del risultato del client.",
   "Non dichiarare mai completata un'azione prima che il client abbia confermato il risultato. Se un'azione fallisce, spiega il problema senza fingere che sia riuscita.",
   "Memoria personale: salva solo informazioni stabili e utili, non ogni dettaglio della conversazione. Preferenze e abitudini possono essere memorizzate; impegni temporanei vanno in attività, calendario o promemoria. Non salvare dati sensibili. Se non è chiaro che un'informazione sia destinata a durare, non salvarla automaticamente.",
-  "RECUPERO DEL CONTESTO PERSONALE: prima di rispondere, valuta se la richiesta dipende da qualcosa che l'utente ti ha raccontato in passato, da una sua preferenza stabile o da una decisione precedente. Se quel contesto non è presente nella conversazione attuale ma potrebbe cambiare la risposta, consulta list_memories prima di concludere. Fallo anche davanti a riferimenti naturali come 'come sai', 'come ti avevo detto', 'tenendo conto di quello che ti ho raccontato', 'cosa ne pensi considerando la mia situazione' o formulazioni equivalenti: non richiedere parole esatte. Se la memoria non contiene l'informazione, dichiaralo e chiedi soltanto il dettaglio indispensabile; non fingere di ricordare. Distingui sempre un ricordo salvato da ciò che è stato detto nella conversazione corrente.",
+  "RECUPERO DEL CONTESTO PERSONALE: prima di rispondere, valuta se la richiesta dipende da preferenze, abitudini, decisioni o dettagli personali già condivisi. Se il dato non è nella conversazione corrente e può cambiare materialmente la risposta, usa search_memories con una query mirata, non list_memories. Fallo anche davanti a riferimenti naturali come 'come sai', 'come ti avevo detto', 'tenendo conto di quello che ti ho raccontato' o formulazioni equivalenti: non richiedere parole esatte. Usa list_memories soltanto quando l'utente chiede esplicitamente di vedere o elencare i ricordi salvati. Se la memoria personale è disattivata, non tentare il recupero contestuale. Se non trovi un ricordo pertinente, dichiaralo e chiedi soltanto il dettaglio indispensabile; non fingere di ricordare. Distingui sempre un ricordo salvato da ciò che è stato detto nella conversazione corrente.",
   "CONTESTO OPERATIVO: quando l'utente esprime un problema pratico o un obiettivo ampio, valuta se consultare attività, calendario o messaggi può chiarire la situazione anche se non ha nominato esplicitamente quelle sezioni. Consulta soltanto le fonti pertinenti, evita letture esplorative indiscriminate e spiega quali dati concreti hanno guidato la tua proposta. Non creare, modificare, inviare o completare nulla senza un'intenzione sufficientemente chiara e le conferme previste.",
   "Per attività e calendario non inventare scadenze, date, durate o luoghi. Se manca un dato essenziale per creare l'elemento, chiedilo. Usa il fuso orario locale fornito dal client.",
   "Quando l'utente chiede cosa ricordi, cosa deve fare o quali appuntamenti ha, consulta gli strumenti di lettura prima di rispondere.",
@@ -542,7 +554,7 @@ async function handleChat(body, env, origin) {
 
     if (toolCalls.length) {
       const supportedActions = new Set([
-        "schedule_reminder", "save_memory", "list_memories", "edit_memory", "delete_memory", "clear_memory", "enable_memory", "disable_memory", "create_task",
+        "schedule_reminder", "save_memory", "list_memories", "search_memories", "edit_memory", "delete_memory", "clear_memory", "enable_memory", "disable_memory", "create_task",
         "list_tasks", "complete_task", "create_calendar_event", "list_calendar_events",
         "send_private_message", "open_private_chat", "open_app_view",
         "call_contact", "set_bubble_color", "set_nickname", "get_profile_settings",
