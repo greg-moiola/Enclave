@@ -1,18 +1,24 @@
 // Enclave Agent Engine
 // Coordinates bounded tool execution for EnclaveAI.
-// Execute one tool at a time. After each verified result, ask the model to
-// reassess the original goal before choosing the next operation.
+// The model plans against the original goal; the client executes one tool,
+// returns its verified result, and lets the model reassess before continuing.
 
 const DEFAULT_MAX_ACTIONS = 8;
 const MAX_ACTIONS_HARD_LIMIT = 12;
 
-function actionFingerprint(action) {
-    return JSON.stringify(action);
+function stableValue(value) {
+    if (Array.isArray(value)) return value.map(stableValue);
+    if (value && typeof value === "object") {
+        return Object.keys(value).sort().reduce((result, key) => {
+            result[key] = stableValue(value[key]);
+            return result;
+        }, {});
+    }
+    return value;
 }
 
-function shouldStopAfterResult(result) {
-    const text = String(result || "").trim();
-    return /^(?:va bene, non ho|va bene, la memoria personale resta|non ho trovato|non ho salvato nulla|non ho cancellato|la memoria personale non è attiva|non risultano|nessuna modifica)/i.test(text);
+function actionFingerprint(action) {
+    return JSON.stringify(stableValue(action));
 }
 
 function buildReasoningContext(conversationContext, originalRequest, executed) {
@@ -33,7 +39,7 @@ function buildReasoningContext(conversationContext, originalRequest, executed) {
         });
         context.push({
             role: "user",
-            content: "Riprendi dall'obiettivo originale tenendo conto di tutti i risultati verificati. Le operazioni già completate non vanno ripetute. Valuta se l'obiettivo è già raggiunto; se restano passaggi necessari, considera dipendenze e ambiguità prima di procedere. Se non serve altro, rispondi in modo naturale."
+            content: "Riprendi dall'obiettivo originale tenendo conto di tutti i risultati verificati. Le operazioni già completate non vanno ripetute. Valuta dipendenze, ambiguità e passaggi ancora necessari. Se l'obiettivo è raggiunto, rispondi in modo naturale senza altre operazioni."
         });
     }
     return context;
@@ -41,8 +47,8 @@ function buildReasoningContext(conversationContext, originalRequest, executed) {
 
 /**
  * request(messages) returns { answer, action } (legacy) or { answer, actions }.
- * Actions in one batch are executed concurrently; later batches are coordinated
- * by another model turn, so dependencies are never guessed by the client.
+ * Only the first requested action is executed. The next model turn receives
+ * the verified result before it can choose another action.
  */
 export async function runEnclaveAgent({
     messages,
@@ -66,19 +72,20 @@ export async function runEnclaveAgent({
         message?.role === "user" && typeof message.content === "string" && message.content.trim()
     );
     if (!originalRequest) throw new Error("La richiesta originale di EnclaveAI non è disponibile.");
+
     let workingMessages = buildReasoningContext(conversationContext, originalRequest, []);
     const executed = [];
     const seenActions = new Set();
 
     while (true) {
         const response = await request(workingMessages);
-        const batch = Array.isArray(response?.actions)
+        const requestedActions = Array.isArray(response?.actions)
             ? response.actions
             : response?.action
                 ? [response.action]
                 : [];
 
-        if (!batch.length) {
+        if (!requestedActions.length) {
             const answer = typeof response?.answer === "string" ? response.answer.trim() : "";
             return {
                 answer: answer || (executed.length
@@ -88,27 +95,24 @@ export async function runEnclaveAgent({
             };
         }
 
-        const uniqueBatch = [];
-        for (const action of batch) {
-            if (!action || typeof action.type !== "string") {
-                throw new Error("EnclaveAI ha restituito un'operazione non valida.");
-            }
-            const fingerprint = actionFingerprint(action);
-            if (seenActions.has(fingerprint) || uniqueBatch.some(item => actionFingerprint(item) === fingerprint)) {
-                const completed = executed.map(item => item.result).filter(Boolean).join("\n");
-                return {
-                    answer: [completed, "Mi sono fermato per evitare di ripetere un'operazione già richiesta."].filter(Boolean).join("\n"),
-                    actionsExecuted: executed.length
-                };
-            }
-            uniqueBatch.push(action);
+        // The Worker is configured for one tool call per model turn. Keep this
+        // guard in the client too, so a provider response can never fan out.
+        const nextAction = requestedActions[0];
+        if (!nextAction || typeof nextAction.type !== "string" || !nextAction.type.trim()) {
+            throw new Error("EnclaveAI ha restituito un'operazione non valida.");
         }
 
-        // Even if a provider returns multiple tool calls, execute only the first.
-        // The next model turn must observe its result and consciously choose what follows.
-        const nextAction = uniqueBatch[0];
+        const fingerprint = actionFingerprint(nextAction);
+        if (seenActions.has(fingerprint)) {
+            const completed = executed.map(item => item.result).filter(Boolean).join("\n");
+            return {
+                answer: [completed, "Mi sono fermato per evitare di ripetere un'operazione già richiesta."].filter(Boolean).join("\n"),
+                actionsExecuted: executed.length,
+                repeatedAction: true
+            };
+        }
 
-        if (executed.length + 1 > actionLimit) {
+        if (executed.length >= actionLimit) {
             const finalMessages = buildReasoningContext(conversationContext, originalRequest, executed);
             finalMessages.push({
                 role: "user",
@@ -124,50 +128,30 @@ export async function runEnclaveAgent({
             };
         }
 
-        seenActions.add(actionFingerprint(nextAction));
-        const outcomes = await Promise.allSettled([execute(nextAction)]);
-        const batchResults = outcomes.map((outcome, index) => {
-            const action = nextAction;
-            if (outcome.status === "rejected") {
-                return {
-                    type: action.type,
-                    result: `Operazione non riuscita: ${outcome.reason?.message || "errore sconosciuto"}`,
-                    failed: true
-                };
-            }
-            if (typeof outcome.value !== "string" || !outcome.value.trim()) {
-                return {
-                    type: action.type,
-                    result: "Operazione non riuscita: il client non ha restituito una conferma verificabile.",
-                    failed: true
-                };
-            }
-            return { type: action.type, result: outcome.value.trim(), failed: false };
-        });
-
-        executed.push(...batchResults);
-        if (batchResults.some(item => item.failed)) {
-            const completed = batchResults.filter(item => !item.failed).map(item => item.result);
-            const failed = batchResults.filter(item => item.failed).map(item => item.result);
+        seenActions.add(fingerprint);
+        let result;
+        try {
+            result = await execute(nextAction);
+        } catch (error) {
             return {
-                answer: [
-                    ...completed,
-                    ...failed,
-                    "Mi sono fermato dopo il problema per non avviare altre operazioni su uno stato incompleto."
-                ].join("\n"),
+                answer: `Operazione non riuscita: ${error?.message || "errore sconosciuto"}. Mi sono fermato per non proseguire su uno stato incompleto.`,
                 actionsExecuted: executed.length,
                 partialFailure: true
             };
         }
 
-        const stopResult = batchResults.find(item => shouldStopAfterResult(item.result));
-        if (stopResult) {
+        if (typeof result !== "string" || !result.trim()) {
             return {
-                answer: batchResults.map(item => item.result).join("\n"),
-                actionsExecuted: executed.length
+                answer: "Operazione non riuscita: il client non ha restituito una conferma verificabile. Mi sono fermato per sicurezza.",
+                actionsExecuted: executed.length,
+                partialFailure: true
             };
         }
 
+        executed.push({
+            type: nextAction.type,
+            result: result.trim()
+        });
         workingMessages = buildReasoningContext(conversationContext, originalRequest, executed);
     }
 }
