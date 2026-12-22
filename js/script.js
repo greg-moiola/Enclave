@@ -11131,10 +11131,10 @@ async function executeEnclaveAIDataAction(action) {
             const searchText = clean(action.query, 500);
             const normalize = value => String(value || "")
                 .normalize("NFD")
-                .replace(/[\\u0300-\\u036f]/g, "")
+                .replace(/[\u0300-\u036f]/g, "")
                 .toLocaleLowerCase("it")
                 .replace(/[^a-z0-9 ]/g, " ")
-                .replace(/\\s+/g, " ")
+                .replace(/\s+/g, " ")
                 .trim();
             const ignoredWords = new Set([
                 "che", "chi", "come", "cosa", "quale", "quali", "quando", "dove", "perche",
@@ -11172,8 +11172,8 @@ async function executeEnclaveAIDataAction(action) {
             .slice(0, 8);
 
             if (!ranked.length) return "Non ho trovato ricordi pertinenti a questa richiesta nella Memoria personale.";
-            return "Ricordi pertinenti (selezione limitata, non memoria completa):\\n" +
-                ranked.map((item, index) => `${index + 1}. ${item.text} (${item.category})`).join("\\n");
+            return "Ricordi pertinenti (selezione limitata, non memoria completa):\n" +
+                ranked.map((item, index) => `${index + 1}. ${item.text} (${item.category})`).join("\n");
         }
         case "edit_memory": {
             if (!(await ensureEnclaveAIMemoryConsent())) return "La Memoria personale non è attiva.";
