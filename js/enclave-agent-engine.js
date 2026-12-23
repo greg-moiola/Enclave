@@ -42,8 +42,8 @@ function resolveGoalAnchor(messages) {
         const assistantText = typeof messages[lastAssistantIndex].content === "string"
             ? messages[lastAssistantIndex].content
             : "";
-        const looksLikeClarification = assistantText.includes("?") ||
-            /(?:quale|quali|chi|che cosa|cosa|quando|a che ora|a chi|intendi|specificare|confermi|vuoi che)/i.test(assistantText);
+        const looksLikeClarification = assistantText.trim().endsWith("?") ||
+            /(?:a chi vuoi|a chi devo|quale contatto|quale orario|che cosa devo|cosa devo|quale dei|quale colore|quale giorno|quale data|quale ora|mi confermi|vuoi che proceda)/i.test(assistantText);
         if (looksLikeClarification) {
             for (let index = lastAssistantIndex - 1; index >= 0; index--) {
                 if (messages[index]?.role === "user" &&
