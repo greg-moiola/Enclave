@@ -1,6 +1,6 @@
 // ENCLAVE VOICE WORKER v1.1 — isolato da notifiche e chiamate.
 // Cloudflare Worker name: enclave-voice
-// Secrets richiesti: GROQ_API_KEY, ELEVENLABS_API_KEY
+// Secrets richiesti: NVIDIA_API_KEY (chat e riassunti), ELEVENLABS_API_KEY (TTS legacy)
 // Variabile richiesta: ELEVENLABS_VOICE_ID
 // Variabili OPZIONALI:
 //   WHISPER_MODEL                         (default "whisper-large-v3"; per più velocità "whisper-large-v3-turbo")
@@ -371,7 +371,7 @@ async function answerVoice(body, env, origin) {
         error: quotaExhausted
           ? "La quota NVIDIA per la risposta vocale è esaurita o non disponibile. Verifica piano e crediti API."
           : response.status === 429
-            ? "Limite temporaneo di richieste Groq raggiunto per la risposta vocale."
+            ? "Limite temporaneo di richieste NVIDIA raggiunto per la risposta vocale."
             : `Errore del servizio AI NVIDIA (${response.status}).`
       }, response.status === 429 ? 429 : 502, origin);
     }
