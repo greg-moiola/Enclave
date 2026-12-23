@@ -196,6 +196,92 @@
   // prosegue come in Future Mode. La bolla sparisce dopo 10 secondi di inattività o al tocco.
   const MINI_IDLE_MS = 10000;
   let miniActive = false, miniTimer = null, standbyDenied = false, standbyRetryAt = 0;
+  let wakeRecognition = null, wakeRecognitionActive = false, wakeRecognitionStarting = false;
+  let wakeRecognitionDisabled = false, wakeRecognitionRestartTimer = null;
+
+  // Riconoscimento della sola wake phrase tramite Web Speech API del browser.
+  // Quando è attivo, lo standby NON registra né invia audio a Whisper.
+  function stopWakeRecognition() {
+    if (wakeRecognitionRestartTimer) clearTimeout(wakeRecognitionRestartTimer);
+    wakeRecognitionRestartTimer = null;
+    wakeRecognitionStarting = false;
+    wakeRecognitionActive = false;
+    const recognition = wakeRecognition;
+    wakeRecognition = null;
+    if (recognition) {
+      recognition.onresult = recognition.onerror = recognition.onend = recognition.onstart = null;
+      try { recognition.stop(); } catch (_) {}
+    }
+  }
+
+  function startWakeRecognition() {
+    if (!state.enabled || !state.standby || miniActive || wakeRecognitionActive || wakeRecognitionStarting || wakeRecognitionDisabled) return false;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) return false;
+    try {
+      const recognition = new Recognition();
+      wakeRecognition = recognition;
+      recognition.lang = "it-IT";
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 3;
+      recognition.onstart = () => {
+        if (wakeRecognition !== recognition) return;
+        wakeRecognitionStarting = false;
+        wakeRecognitionActive = true;
+        diagnostic("Wake phrase locale attiva", "In attesa di «Ehi Enclave» · Whisper non viene chiamato.");
+      };
+      recognition.onresult = event => {
+        if (wakeRecognition !== recognition || !state.enabled || !state.standby || miniActive) return;
+        for (let i = event.resultIndex || 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const alternatives = Array.from(result || []).map(item => item.transcript || "");
+          for (const phrase of alternatives) {
+            const normalized = normalize(repairTranscript(phrase));
+            if (!normalized || !locateWake(normalized)) continue;
+            diagnostic("Wake phrase riconosciuta", "Mini-orb attivata dal riconoscimento del browser.");
+            showMini();
+            state.inConversation = true;
+            state.awaitingWakeWord = false;
+            refreshConversationIdleTimer();
+            return;
+          }
+        }
+      };
+      recognition.onerror = event => {
+        if (wakeRecognition !== recognition) return;
+        wakeRecognitionActive = false;
+        wakeRecognitionStarting = false;
+        wakeRecognitionDisabled = true;
+        diagnostic("Wake phrase browser non disponibile", event?.error || "fallback-Whisper");
+        wakeRecognition = null;
+        if (state.enabled && state.standby && !miniActive) startCaptureLoop();
+      };
+      recognition.onend = () => {
+        if (wakeRecognition !== recognition) return;
+        wakeRecognition = null;
+        wakeRecognitionActive = false;
+        wakeRecognitionStarting = false;
+        if (state.enabled && state.standby && !miniActive && !wakeRecognitionDisabled) {
+          wakeRecognitionRestartTimer = setTimeout(() => {
+            wakeRecognitionRestartTimer = null;
+            startWakeRecognition();
+          }, 300);
+        } else if (state.enabled && state.standby && !miniActive && wakeRecognitionDisabled) {
+          startCaptureLoop();
+        }
+      };
+      wakeRecognitionStarting = true;
+      recognition.start();
+      return true;
+    } catch (error) {
+      wakeRecognitionStarting = false;
+      wakeRecognitionDisabled = true;
+      wakeRecognition = null;
+      diagnostic("Wake phrase browser non disponibile", error?.message || "fallback-Whisper");
+      return false;
+    }
+  }
 
   function miniState() { return state.speaking ? "speaking" : (state.busy ? "thinking" : "listening"); }
   function miniSync() {
@@ -215,6 +301,7 @@
   }
   function showMini() {
     if (miniActive) { miniTouch(); return; }
+    stopWakeRecognition();
     miniActive = true;
     document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: true } }));
     miniSync();
@@ -232,6 +319,9 @@
     clearPendingWake();
     clearConversationIdleTimer();
     document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
+    if (state.enabled && state.standby) {
+      if (!startWakeRecognition()) startCaptureLoop();
+    }
   }
 
   function standbyWanted() {
@@ -267,6 +357,7 @@
       diagnostic("Standby: avvio non riuscito", state.lastError || "Motivo non specificato");
     } else {
       diagnostic("Standby: microfono avviato", `AudioContext: ${state.audioContext?.state || "non disponibile"}`);
+      if (!startWakeRecognition()) diagnostic("Wake phrase browser non supportata", "Uso il percorso di compatibilità esistente.");
     }
   }
 
@@ -2220,6 +2311,14 @@
     const rms = Math.sqrt(sum / data.length);
     const now = performance.now();
 
+    // Durante lo standby il browser riconosce la wake phrase: non creare registrazioni
+    // e non inviare frammenti di parlato a Whisper prima dell'attivazione.
+    if (state.standby && !miniActive && wakeRecognitionActive) {
+      state.speechStartedAt = 0;
+      state.raf = requestAnimationFrame(captureFrame);
+      return;
+    }
+
     if (!state.recorder) {
       state.noiseFloor = state.noiseFloor * 0.96 + Math.min(rms, 0.04) * 0.04;
       // In attesa di «Ehi Enclave» si carica solo parlato chiaro (meno rumore inviato).
@@ -2340,6 +2439,8 @@
   }
 
   function stopVoice(reason = "manual") {
+    stopWakeRecognition();
+    wakeRecognitionDisabled = false;
     hideMini();
     state.standby = false;
     state.enabled = false;
