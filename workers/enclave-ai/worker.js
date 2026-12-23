@@ -2,8 +2,8 @@
  * ENCLAVE AI — Worker indipendente
  *
  * Responsabilità:
- * - chat e strumenti EnclaveAI (Groq)
- * - analisi immagini (Groq Vision)
+ * - chat e strumenti EnclaveAI (NVIDIA NIM)
+ * - analisi immagini multimodale (NVIDIA Nemotron)
  * - generazione immagini (Cloudflare Workers AI / FLUX.1 schnell)
  *
  * Questo Worker NON contiene codice per notifiche, chiamate o credenziali TURN.
@@ -482,8 +482,8 @@ async function verifyFirebaseUser(idToken, firebaseApiKey) {
 }
 
 async function handleChat(body, env, origin) {
-  if (!env.GROQ_API_KEY) {
-    return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave Groq." }, 503, origin);
+  if (!env.NVIDIA_API_KEY) {
+    return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave NVIDIA_API_KEY." }, 503, origin);
   }
 
   if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 12) {
@@ -503,14 +503,14 @@ async function handleChat(body, env, origin) {
   }
 
   try {
-    const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const nvidiaResponse = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${env.GROQ_API_KEY}`,
+        "Authorization": `Bearer ${env.NVIDIA_API_KEY}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: "openai/gpt-oss-120b",
+        model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
         messages: [
           { role: "system", content: ENCLAVE_AI_SYSTEM_PROMPT },
           ...(body.clientContext && typeof body.clientContext.now === "string"
@@ -525,26 +525,27 @@ async function handleChat(body, env, origin) {
         tool_choice: "auto",
         parallel_tool_calls: false,
         temperature: 0.45,
-        max_completion_tokens: 2000,
-        reasoning_effort: "medium"
+        max_tokens: 2000,
+        top_p: 0.95,
+        chat_template_kwargs: { enable_thinking: true }
       })
     });
 
-    const data = await groqResponse.json().catch(() => ({}));
-    if (!groqResponse.ok) {
-      console.error("Groq chat error:", groqResponse.status, data);
+    const data = await nvidiaResponse.json().catch(() => ({}));
+    if (!nvidiaResponse.ok) {
+      console.error("NVIDIA chat error:", nvidiaResponse.status, data);
       const providerError = data?.error || {};
       const providerReason = String(providerError.code || providerError.type || providerError.message || "").toLowerCase();
       const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
       return jsonResponse({
-        code: quotaExhausted ? "GROQ_CREDITS_EXHAUSTED" :
-          groqResponse.status === 429 ? "GROQ_RATE_LIMIT" : "GROQ_CHAT_UNAVAILABLE",
+        code: quotaExhausted ? "NVIDIA_QUOTA_OR_ACCESS_LIMIT" :
+          nvidiaResponse.status === 429 ? "NVIDIA_RATE_LIMIT" : "NVIDIA_CHAT_UNAVAILABLE",
         error: quotaExhausted
           ? "La quota Groq è esaurita o non è disponibile. Verifica il piano e i crediti API."
-          : groqResponse.status === 429
+          : nvidiaResponse.status === 429
             ? "EnclaveAI è momentaneamente limitata da Groq. Riprova tra poco."
             : "Il servizio AI non è momentaneamente disponibile."
-      }, groqResponse.status === 429 ? 429 : 502, origin);
+      }, nvidiaResponse.status === 429 ? 429 : 502, origin);
     }
 
     const assistantMessage = data.choices?.[0]?.message;
@@ -595,8 +596,8 @@ async function handleChat(body, env, origin) {
 }
 
 async function handleImageAnalysis(body, env, origin) {
-  if (!env.GROQ_API_KEY) {
-    return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave Groq." }, 503, origin);
+  if (!env.NVIDIA_API_KEY) {
+    return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave NVIDIA_API_KEY." }, 503, origin);
   }
   const image = typeof body.image === "string" ? body.image : "";
   if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(image) || image.length > 9_000_000) {
@@ -616,18 +617,19 @@ async function handleImageAnalysis(body, env, origin) {
   ].filter(Boolean).join("\n\n");
 
   try {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
       method: "POST",
-      headers: { "Authorization": `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" },
+      headers: { "Authorization": `Bearer ${env.NVIDIA_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "qwen/qwen3.8-27b",
+        model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
         messages: [{ role: "user", content: [
           { type: "text", text: analysisPrompt },
           { type: "image_url", image_url: { url: image } }
         ] }],
         temperature: 0.2,
-        max_completion_tokens: 1800,
-        reasoning_effort: "medium"
+        max_tokens: 1800,
+        top_p: 0.95,
+        chat_template_kwargs: { enable_thinking: true }
       })
     });
     const result = await response.json().catch(() => ({}));
@@ -641,7 +643,7 @@ async function handleImageAnalysis(body, env, origin) {
     if (typeof analysis !== "string" || !analysis.trim()) {
       return jsonResponse({ error: "Il modello visivo non ha restituito un'analisi valida." }, 502, origin);
     }
-    return jsonResponse({ success: true, analysis: analysis.trim(), model: "qwen/qwen3.8-27b" }, 200, origin);
+    return jsonResponse({ success: true, analysis: analysis.trim(), model: "nvidia/nemotron-3.5-super-vl-120b-a12b" }, 200, origin);
   } catch (error) {
     console.error("EnclaveAI image analysis exception:", error);
     return jsonResponse({ error: "Errore durante l'analisi dell'immagine." }, 502, origin);
