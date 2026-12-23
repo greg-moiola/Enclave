@@ -246,6 +246,7 @@
 
   async function startStandby({ fromUserGesture = false } = {}) {
     if (state.enabled || (!fromUserGesture && Date.now() < standbyRetryAt)) return;
+    diagnostic("Standby: avvio richiesto", fromUserGesture ? "Gesto utente" : "Avvio automatico");
     if (fromUserGesture) {
       // Un tentativo automatico può essere rifiutato dal browser perché manca
       // un gesto utente. Al primo tocco nella Home riproviamo dentro il gesto,
@@ -263,6 +264,9 @@
       state.standby = false;
       if (["NotAllowedError", "SecurityError"].includes(state.lastError)) standbyDenied = true;
       else standbyRetryAt = Date.now() + 15000;
+      diagnostic("Standby: avvio non riuscito", state.lastError || "Motivo non specificato");
+    } else {
+      diagnostic("Standby: microfono avviato", `AudioContext: ${state.audioContext?.state || "non disponibile"}`);
     }
   }
 
@@ -407,6 +411,10 @@
   // Diagnostic events remain available for debugging, but no status panel is shown.
   function diagnostic(stage, detail = "") {
     emit("diagnostic", { stage, detail: String(detail || "") });
+    // Diagnostica tecnica essenziale: non registra né stampa trascrizioni o contenuti vocali.
+    if (/^(?:Standby:|Microfono attivo|Microfono pronto|Audio in attesa|In ascolto|Registrazione avviata|Registrazione conclusa|Invio audio a Whisper|Trascrizione completata|ERRORE MICROFONO|ERRORE AVVIO REGISTRAZIONE|ERRORE REGISTRATORE|ERRORE TRASCRIZIONE|Registrazione non valida)/.test(stage)) {
+      console.info("[ENCLAVE VOICE][STANDBY]", stage);
+    }
   }
 
   function setOrbState() {
