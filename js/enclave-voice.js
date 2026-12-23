@@ -2313,7 +2313,8 @@
 
     // Durante lo standby il browser riconosce la wake phrase: non creare registrazioni
     // e non inviare frammenti di parlato a Whisper prima dell'attivazione.
-    if (state.standby && !miniActive && wakeRecognitionActive) {
+    if (state.standby && !miniActive && !wakeRecognitionDisabled &&
+        (wakeRecognitionActive || wakeRecognitionStarting || wakeRecognitionRestartTimer)) {
       state.speechStartedAt = 0;
       state.raf = requestAnimationFrame(captureFrame);
       return;
