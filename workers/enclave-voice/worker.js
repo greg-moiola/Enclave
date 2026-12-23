@@ -1,10 +1,10 @@
 // ENCLAVE VOICE WORKER v1.1 — isolato da notifiche e chiamate.
 // Cloudflare Worker name: enclave-voice
-// Secrets richiesti: ELEVENLABS_API_KEY (solo TTS legacy)
+// Secrets richiesti: GROQ_API_KEY, ELEVENLABS_API_KEY
 // Variabile richiesta: ELEVENLABS_VOICE_ID
 // Variabili OPZIONALI:
-//   WHISPER_MODEL                         (Workers AI @cf/openai/whisper-large-v3-turbo)
-//   VOICE_CHAT_MODEL                      (Cloudflare Workers AI @cf/google/gemma-4-26b-a4b-it)
+//   WHISPER_MODEL                         (default "whisper-large-v3"; per più velocità "whisper-large-v3-turbo")
+//   VOICE_CHAT_MODEL                      (default "openai/gpt-oss-120b"; per più velocità "openai/gpt-oss-20b")
 //   ELEVENLABS_PRONUNCIATION_DICT_ID      + ELEVENLABS_PRONUNCIATION_DICT_VERSION  (dizionario di pronuncia)
 const PROJECT_ID = "enclave-v2";
 const FIREBASE_API_KEY = "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI";
@@ -451,7 +451,29 @@ export default {
     try {
       uid = await verifyFirebaseUser(idToken);
     } catch (error) {
-      console.error(
+      console.error("VOICE_FIREBASE_VERIFY", error);
+      return json({ error: "Verifica Firebase temporaneamente non disponibile." }, 502, origin);
+    }
+    if (!uid) {
+      return json({ error: "Sessione Firebase non valida o email non verificata." }, 401, origin);
+    }
 
---- TRUNCATED ---
-Response was ~6,254 tokens (limit: 6,000). Use more specific queries to reduce response size
+    const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
+    if (contentType.includes("multipart/form-data")) {
+      return transcribeAudio(request, env, origin);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "JSON della richiesta non valido." }, 400, origin);
+    }
+
+    if (body?.action === "voice-chat") return answerVoice(body, env, origin);
+    if (body?.action === "voice-summarize") return summarizeMessages(body, env, origin);
+    if (body?.action === "voice-tts") return synthesizeVoice(body, env, origin);
+
+    return json({ error: "Azione Voice non riconosciuta." }, 400, origin);
+  }
+};
