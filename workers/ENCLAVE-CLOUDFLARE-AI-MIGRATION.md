@@ -1,7 +1,7 @@
 # EnclaveAI — Cloudflare Workers AI migration
 
 ## Status
-This is an isolated implementation branch: `enclaveai-nvidia-migration`. It is not deployed to Cloudflare Workers or the production Pages site.
+This is an isolated implementation branch: `enclaveai-cloudflare-ai`. It is not deployed to Cloudflare Workers or the production Pages site.
 
 The original working state is preserved unchanged in `backup-before-nvidia-migration-2026-12-23`, based on commit `fc1ddf0bc34868bbb506e5c77ab732f74ba23b02`.
 
@@ -29,7 +29,7 @@ Whisper's published per-minute price is a metering rate, not proof that all use 
 1. The main `enclave-ai` Worker already has a Workers AI binding named `AI`; no new API key is required.
 2. The `enclave-voice` Worker must also receive a Workers AI binding named `AI` in Cloudflare Dashboard before deploying its updated source.
 3. Deploy only the two test Workers after explicit approval. Do not change secrets: NVIDIA and Groq are no longer required by these two source files. Keep existing Firebase and any dormant legacy TTS secrets untouched until the full path is verified.
-4. The Pages site must point to `enclaveai-nvidia-migration` to test the front-end upload-size adjustment; production stays on `main_1`.
+4. The Pages site must point to `enclaveai-cloudflare-ai` to test the front-end upload-size adjustment; production stays on `main_1`.
 
 ## Verification still required
 - Spoken Italian transcription from an actual iPhone/desktop recording.
