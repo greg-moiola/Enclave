@@ -119,8 +119,8 @@ function audioExtension(mime, filename) {
 const WHISPER_HALLUCINATIONS = /amara\.org|sottotitoli (?:creati|a cura|e revisione)|iscriviti al (?:canale|nostro)|grazie (?:per la visione|per aver guardato|a tutti per)|alla prossima puntata|musica di sottofondo|\[musica\]/i;
 
 async function transcribeAudio(request, env, origin) {
-  if (!env.GROQ_API_KEY) {
-    return json({ code: "GROQ_API_KEY_MISSING", error: "Worker Voice: manca il secret GROQ_API_KEY." }, 503, origin);
+  if (!env.AI) {
+    return json({ code: "CLOUDFLARE_AI_BINDING_MISSING", error: "Worker Voice: il binding Workers AI (AI) non è ancora collegato." }, 503, origin);
   }
 
   let form;
@@ -137,8 +137,9 @@ async function transcribeAudio(request, env, origin) {
   if (audio.size < 256) {
     return json({ error: `Audio troppo piccolo (${audio.size} byte).` }, 400, origin);
   }
-  if (audio.size > 20 * 1024 * 1024) {
-    return json({ error: "Audio superiore al limite di 20 MB." }, 413, origin);
+  // Limite conservativo per evitare array audio eccessivi nella memoria del Worker.
+  if (audio.size > 8 * 1024 * 1024) {
+    return json({ error: "Audio superiore al limite di 8 MB. Prova con una registrazione più breve." }, 413, origin);
   }
 
   const mime = String(audio.type || "").toLowerCase().split(";")[0].trim();
@@ -151,67 +152,44 @@ async function transcribeAudio(request, env, origin) {
     return json({ error: `Formato audio non supportato: ${mime}.` }, 415, origin);
   }
 
-  // Vocabolario dell'app suggerito da client: aiuta Whisper sui nomi e sui comandi.
-  const clientPrompt = String(form.get("prompt") || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 450);
+  const clientPrompt = String(form.get("prompt") || "").replace(/[\\u0000-\\u001f]/g, " ").trim().slice(0, 450);
   const basePrompt = "Conversazione in italiano con l'assistente vocale Enclave. Il nome del prodotto si scrive Enclave (Ehi Enclave, EnclaveAI).";
-  const prompt = clientPrompt ? `${basePrompt} ${clientPrompt}` : basePrompt;
+  const initialPrompt = clientPrompt ? `${basePrompt} ${clientPrompt}` : basePrompt;
 
-  const extension = audioExtension(mime, audio.name);
-  const groqForm = new FormData();
-  groqForm.append("file", audio, `enclave-voice.${extension}`);
-  groqForm.append("model", env.WHISPER_MODEL || "whisper-large-v3");
-  groqForm.append("language", "it");
-  groqForm.append("response_format", "verbose_json");
-  groqForm.append("temperature", "0");
-  groqForm.append("prompt", prompt);
-
-  let response;
   try {
-    response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
-      body: groqForm
+    const bytes = new Uint8Array(await audio.arrayBuffer());
+    const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+      audio: Array.from(bytes),
+      task: "transcribe",
+      language: "it",
+      vad_filter: true,
+      initial_prompt: initialPrompt,
+      condition_on_previous_text: false,
+      no_speech_threshold: 0.6
     });
+
+    const transcript = typeof result?.text === "string" ? result.text.trim() : "";
+    const segments = Array.isArray(result?.segments) ? result.segments : [];
+    const allSilent = segments.length > 0 && segments.every(segment =>
+      segment.no_speech_prob > 0.6 || (segment.avg_logprob < -1.3 && segment.compression_ratio > 2.2)
+    );
+
+    if (!transcript || allSilent || WHISPER_HALLUCINATIONS.test(transcript)) {
+      return json({ error: "La trascrizione è vuota: non sono state riconosciute parole." }, 422, origin);
+    }
+
+    return json({ success: true, transcript, provider: "cloudflare-workers-ai", model: "@cf/openai/whisper-large-v3-turbo" }, 200, origin);
   } catch (error) {
-    console.error("VOICE_TRANSCRIPTION_NETWORK", error);
-    return json({ error: "Worker Voice non riesce a raggiungere il servizio di trascrizione." }, 502, origin);
-  }
-
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const providerError = result?.error || {};
-    const providerReason = String(providerError.code || providerError.type || providerError.message || "").toLowerCase();
-    const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
-    const rateLimited = response.status === 429;
-    const code = quotaExhausted ? "GROQ_CREDITS_EXHAUSTED" :
-      rateLimited ? "GROQ_RATE_LIMIT" : "GROQ_TRANSCRIPTION_FAILED";
-    console.error("[ENCLAVE VOICE][WHISPER_GROQ_PROVIDER]", {
-      code, httpStatus: response.status, providerCode: providerError.code || providerError.type || null,
-      message: String(providerError.message || "unknown").slice(0, 300)
-    });
+    const message = String(error?.message || error || "unknown");
+    console.error("[ENCLAVE VOICE][CLOUDFLARE_WHISPER]", { message: message.slice(0, 350) });
+    const quotaOrCapacity = /quota|limit|capacity|429|3040|neurons/i.test(message);
     return json({
-      code,
-      error: quotaExhausted
-        ? "La quota Groq per la trascrizione Whisper è esaurita o non disponibile. Verifica piano e crediti API."
-        : rateLimited
-          ? "Limite temporaneo di richieste Groq raggiunto per Whisper. Riprova tra poco."
-          : `Errore del servizio di trascrizione Groq (${response.status}).`
-    }, rateLimited ? 429 : 502, origin);
+      code: quotaOrCapacity ? "CLOUDFLARE_AI_QUOTA_OR_CAPACITY" : "CLOUDFLARE_WHISPER_FAILED",
+      error: quotaOrCapacity
+        ? "La quota gratuita o la capacità temporanea di Workers AI è stata raggiunta. Riprova dopo il ripristino della quota."
+        : "Workers AI non è riuscito a trascrivere l'audio. Riprova."
+    }, quotaOrCapacity ? 429 : 502, origin);
   }
-
-  const transcript = typeof result.text === "string" ? result.text.trim() : "";
-
-  // Scarta il "parlato" che in realtà è silenzio/rumore (ascolto sempre attivo = molto rumore).
-  const segments = Array.isArray(result.segments) ? result.segments : [];
-  const allSilent = segments.length > 0 && segments.every(segment =>
-    segment.no_speech_prob > 0.6 || (segment.avg_logprob < -1.3 && segment.compression_ratio > 2.2)
-  );
-
-  if (!transcript || allSilent || WHISPER_HALLUCINATIONS.test(transcript)) {
-    return json({ error: "La trascrizione è vuota: non sono state riconosciute parole." }, 422, origin);
-  }
-
-  return json({ success: true, transcript }, 200, origin);
 }
 
 async function synthesizeVoice(body, env, origin) {
@@ -335,16 +313,18 @@ async function synthesizeVoice(body, env, origin) {
 }
 
 async function callChatModel(env, systemPrompt, messages, options = {}) {
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
     method: "POST",
-    headers: { Authorization: `Bearer ${env.GROQ_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${env.NVIDIA_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: env.VOICE_CHAT_MODEL || "openai/gpt-oss-120b",
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
       messages: [{ role: "system", content: systemPrompt }, ...messages],
       temperature: options.temperature ?? 0.5,
       // Risposte parlate brevi: poco ragionamento e pochi token = molto meno attesa.
-      max_completion_tokens: options.maxTokens ?? 450,
-      reasoning_effort: options.reasoning ?? "low"
+      max_tokens: options.maxTokens ?? 450,
+      top_p: 0.95,
+      chat_template_kwargs: { enable_thinking: true },
+      
     })
   });
   const result = await response.json().catch(() => ({}));
@@ -363,8 +343,8 @@ function validMessages(messages, max = 12) {
 }
 
 async function answerVoice(body, env, origin) {
-  if (!env.GROQ_API_KEY) {
-    return json({ error: "Worker Voice: manca il secret GROQ_API_KEY." }, 503, origin);
+  if (!env.NVIDIA_API_KEY) {
+    return json({ error: "Worker Voice: manca il secret NVIDIA_API_KEY." }, 503, origin);
   }
   if (!validMessages(body?.messages)) {
     return json({ error: "Messaggi vocali non validi (limite 12 messaggi)." }, 400, origin);
@@ -380,19 +360,19 @@ async function answerVoice(body, env, origin) {
       const providerError = result?.error || {};
       const providerReason = String(providerError.code || providerError.type || providerError.message || "").toLowerCase();
       const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
-      const code = quotaExhausted ? "GROQ_CREDITS_EXHAUSTED" :
-        response.status === 429 ? "GROQ_RATE_LIMIT" : "GROQ_CHAT_UNAVAILABLE";
-      console.error("[ENCLAVE VOICE][GROQ_CHAT_PROVIDER]", {
+      const code = quotaExhausted ? "NVIDIA_QUOTA_OR_ACCESS_LIMIT" :
+        response.status === 429 ? "NVIDIA_RATE_LIMIT" : "NVIDIA_CHAT_UNAVAILABLE";
+      console.error("[ENCLAVE VOICE][NVIDIA_CHAT_PROVIDER]", {
         code, httpStatus: response.status, providerCode: providerError.code || providerError.type || null,
         message: String(providerError.message || "unknown").slice(0, 300)
       });
       return json({
         code,
         error: quotaExhausted
-          ? "La quota Groq per la risposta vocale è esaurita o non disponibile. Verifica piano e crediti API."
+          ? "La quota NVIDIA per la risposta vocale è esaurita o non disponibile. Verifica piano e crediti API."
           : response.status === 429
             ? "Limite temporaneo di richieste Groq raggiunto per la risposta vocale."
-            : `Errore del servizio AI Groq (${response.status}).`
+            : `Errore del servizio AI NVIDIA (${response.status}).`
       }, response.status === 429 ? 429 : 502, origin);
     }
     const answer = result.choices?.[0]?.message?.content;
@@ -408,8 +388,8 @@ async function answerVoice(body, env, origin) {
 
 // Riassunto di messaggi di chat: { action: "voice-summarize", lines: [{ from, text, at }] }
 async function summarizeMessages(body, env, origin) {
-  if (!env.GROQ_API_KEY) {
-    return json({ error: "Worker Voice: manca il secret GROQ_API_KEY." }, 503, origin);
+  if (!env.NVIDIA_API_KEY) {
+    return json({ error: "Worker Voice: manca il secret NVIDIA_API_KEY." }, 503, origin);
   }
   const lines = body?.lines;
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 80 ||
