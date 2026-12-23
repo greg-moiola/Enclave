@@ -1938,7 +1938,7 @@
     const normalized = normalize(transcript);
     if (!normalized) return;
     if (!rewritten) state.lastTranscript = transcript; // la frase originale conserva maiuscole e accenti
-    emit("transcript", { transcript, normalized, source: "groq-whisper" });
+    emit("transcript", { transcript, normalized, source: "cloudflare-whisper" });
 
     // Bozza di messaggio in corso: la frase è il testo (o l'annullamento).
     if (pendingAction && await handlePendingAction(transcript)) return;
@@ -2066,7 +2066,7 @@
       emit("answer", { answer });
       return speak(answer);
     } catch (error) {
-      console.error("[ENCLAVE VOICE][ENCLAVEAI_GROQ]", {
+      console.error("[ENCLAVE VOICE][ENCLAVEAI_NVIDIA]", {
         code: error?.code || "ENCLAVEAI_REQUEST_FAILED",
         httpStatus: error?.status || null,
         message: error?.message || String(error)
@@ -2113,7 +2113,7 @@
       diagnostic("Trascrizione completata", transcript ? transcript.slice(0, 220) : "Whisper ha restituito testo vuoto.");
       if (transcript) await processTranscript(transcript);
     } catch (error) {
-      console.error("[ENCLAVE VOICE][WHISPER_GROQ]", {
+      console.error("[ENCLAVE VOICE][WHISPER_CLOUDFLARE]", {
         code: error?.code || "WHISPER_TRANSCRIPTION_FAILED",
         httpStatus: error?.status || null,
         message: error?.message || String(error)
