@@ -11118,6 +11118,10 @@ async function executeEnclaveAIDataAction(action) {
             return "Ho salvato questa informazione nella tua Memoria personale. Potrò tenerne conto nelle prossime conversazioni.";
         }
         case "list_memories": {
+            const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+            if (profileSnapshot.data()?.enclaveAIMemoryConsent !== true) {
+                return "La Memoria personale è disattivata: non ho consultato i ricordi salvati.";
+            }
             const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), orderBy("createdAt", "desc"), limit(50)));
             if (snapshot.empty) return "La tua Memoria personale non contiene ancora informazioni salvate.";
             return "Ecco cosa ho nella tua Memoria personale:\n" + snapshot.docs.map((item, index) => `${index + 1}. ${item.data().text} (${item.data().category || "altro"})`).join("\n");
