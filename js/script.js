@@ -11419,7 +11419,7 @@ window.EnclaveAI = Object.freeze({
         const form = new FormData();
         form.append("audio", audioBlob, filename);
         // Indicazioni per Whisper: lingua e lessico dell'app (il Worker Voice deve
-        // inoltrarle a Groq; se le ignora, non cambia nulla).
+        // inoltrarle al motore di trascrizione; se le ignora, non cambia nulla).
         form.append("language", "it");
         form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, Ehi Enclave, apri chat, apri impostazioni, apri ricerca utenti, apri EnclaveAI, cosa puoi fare, Future Mode, Enclave ID.");
         const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
