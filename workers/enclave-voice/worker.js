@@ -1,10 +1,10 @@
 // ENCLAVE VOICE WORKER v1.1 — isolato da notifiche e chiamate.
 // Cloudflare Worker name: enclave-voice
-// Secrets richiesti: NVIDIA_API_KEY (chat e riassunti), ELEVENLABS_API_KEY (TTS legacy)
+// Secrets richiesti: ELEVENLABS_API_KEY (solo TTS legacy)
 // Variabile richiesta: ELEVENLABS_VOICE_ID
 // Variabili OPZIONALI:
-//   WHISPER_MODEL                         (default "whisper-large-v3"; per più velocità "whisper-large-v3-turbo")
-//   VOICE_CHAT_MODEL                      (default "openai/gpt-oss-120b"; per più velocità "openai/gpt-oss-20b")
+//   WHISPER_MODEL                         (Workers AI @cf/openai/whisper-large-v3-turbo)
+//   VOICE_CHAT_MODEL                      (Cloudflare Workers AI @cf/google/gemma-4-26b-a4b-it)
 //   ELEVENLABS_PRONUNCIATION_DICT_ID      + ELEVENLABS_PRONUNCIATION_DICT_VERSION  (dizionario di pronuncia)
 const PROJECT_ID = "enclave-v2";
 const FIREBASE_API_KEY = "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI";
@@ -134,10 +134,7 @@ async function transcribeAudio(request, env, origin) {
   if (!(audio instanceof File)) {
     return json({ error: "Campo audio mancante o non valido." }, 400, origin);
   }
-  if (audio.size < 256) {
-    return json({ error: `Audio troppo piccolo (${audio.size} byte).` }, 400, origin);
-  }
-  // Limite conservativo per evitare array audio eccessivi nella memoria del Worker.
+  if (audio.size < 256) return json({ error: `Audio troppo piccolo (${audio.size} byte).` }, 400, origin);
   if (audio.size > 8 * 1024 * 1024) {
     return json({ error: "Audio superiore al limite di 8 MB. Prova con una registrazione più breve." }, 413, origin);
   }
@@ -148,9 +145,7 @@ async function transcribeAudio(request, env, origin) {
     "audio/ogg", "audio/wav", "audio/x-wav", "audio/mpeg",
     "audio/mp3", "application/octet-stream", ""
   ]);
-  if (!allowedMime.has(mime)) {
-    return json({ error: `Formato audio non supportato: ${mime}.` }, 415, origin);
-  }
+  if (!allowedMime.has(mime)) return json({ error: `Formato audio non supportato: ${mime}.` }, 415, origin);
 
   const clientPrompt = String(form.get("prompt") || "").replace(/[\\u0000-\\u001f]/g, " ").trim().slice(0, 450);
   const basePrompt = "Conversazione in italiano con l'assistente vocale Enclave. Il nome del prodotto si scrive Enclave (Ehi Enclave, EnclaveAI).";
@@ -158,8 +153,14 @@ async function transcribeAudio(request, env, origin) {
 
   try {
     const bytes = new Uint8Array(await audio.arrayBuffer());
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    const audioBase64 = btoa(binary);
     const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
-      audio: Array.from(bytes),
+      audio: audioBase64,
       task: "transcribe",
       language: "it",
       vad_filter: true,
@@ -173,11 +174,9 @@ async function transcribeAudio(request, env, origin) {
     const allSilent = segments.length > 0 && segments.every(segment =>
       segment.no_speech_prob > 0.6 || (segment.avg_logprob < -1.3 && segment.compression_ratio > 2.2)
     );
-
     if (!transcript || allSilent || WHISPER_HALLUCINATIONS.test(transcript)) {
       return json({ error: "La trascrizione è vuota: non sono state riconosciute parole." }, 422, origin);
     }
-
     return json({ success: true, transcript, provider: "cloudflare-workers-ai", model: "@cf/openai/whisper-large-v3-turbo" }, 200, origin);
   } catch (error) {
     const message = String(error?.message || error || "unknown");
@@ -313,22 +312,25 @@ async function synthesizeVoice(body, env, origin) {
 }
 
 async function callChatModel(env, systemPrompt, messages, options = {}) {
-  const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.NVIDIA_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  if (!env.AI) {
+    return {
+      response: { ok: false, status: 503 },
+      result: { error: { message: "Workers AI binding AI non collegato al Worker Voice." } }
+    };
+  }
+  try {
+    const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
       messages: [{ role: "system", content: systemPrompt }, ...messages],
       temperature: options.temperature ?? 0.5,
-      // Risposte parlate brevi: poco ragionamento e pochi token = molto meno attesa.
       max_tokens: options.maxTokens ?? 450,
-      top_p: 0.95,
-      chat_template_kwargs: { enable_thinking: true },
-      
-    })
-  });
-  const result = await response.json().catch(() => ({}));
-  return { response, result };
+      chat_template_kwargs: { enable_thinking: false }
+    });
+    return { response: { ok: true, status: 200 }, result };
+  } catch (error) {
+    const message = String(error?.message || error || "unknown");
+    const status = /quota|limit|capacity|429|neurons/i.test(message) ? 429 : 502;
+    return { response: { ok: false, status }, result: { error: { message } } };
+  }
 }
 
 function validMessages(messages, max = 12) {
@@ -343,10 +345,7 @@ function validMessages(messages, max = 12) {
 }
 
 async function answerVoice(body, env, origin) {
-  if (!env.NVIDIA_API_KEY) {
-    return json({ error: "Worker Voice: manca il secret NVIDIA_API_KEY." }, 503, origin);
-  }
-  if (!validMessages(body?.messages)) {
+    if (!validMessages(body?.messages)) {
     return json({ error: "Messaggi vocali non validi (limite 12 messaggi)." }, 400, origin);
   }
 
@@ -360,19 +359,19 @@ async function answerVoice(body, env, origin) {
       const providerError = result?.error || {};
       const providerReason = String(providerError.code || providerError.type || providerError.message || "").toLowerCase();
       const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
-      const code = quotaExhausted ? "NVIDIA_QUOTA_OR_ACCESS_LIMIT" :
-        response.status === 429 ? "NVIDIA_RATE_LIMIT" : "NVIDIA_CHAT_UNAVAILABLE";
-      console.error("[ENCLAVE VOICE][NVIDIA_CHAT_PROVIDER]", {
+      const code = quotaExhausted ? "CLOUDFLARE_AI_QUOTA_OR_CAPACITY" :
+        response.status === 429 ? "CLOUDFLARE_AI_QUOTA_OR_CAPACITY" : "CLOUDFLARE_AI_UNAVAILABLE";
+      console.error("[ENCLAVE VOICE][CLOUDFLARE_AI_PROVIDER]", {
         code, httpStatus: response.status, providerCode: providerError.code || providerError.type || null,
         message: String(providerError.message || "unknown").slice(0, 300)
       });
       return json({
         code,
         error: quotaExhausted
-          ? "La quota NVIDIA per la risposta vocale è esaurita o non disponibile. Verifica piano e crediti API."
+          ? "La quota gratuita Workers AI per la risposta vocale è esaurita o non disponibile. Verifica piano e crediti API."
           : response.status === 429
-            ? "Limite temporaneo di richieste NVIDIA raggiunto per la risposta vocale."
-            : `Errore del servizio AI NVIDIA (${response.status}).`
+            ? "Quota gratuita o capacità temporanea di Workers AI raggiunta per la risposta vocale."
+            : `Errore del servizio Workers AI (${response.status}).`
       }, response.status === 429 ? 429 : 502, origin);
     }
     const answer = result.choices?.[0]?.message?.content;
@@ -388,10 +387,7 @@ async function answerVoice(body, env, origin) {
 
 // Riassunto di messaggi di chat: { action: "voice-summarize", lines: [{ from, text, at }] }
 async function summarizeMessages(body, env, origin) {
-  if (!env.NVIDIA_API_KEY) {
-    return json({ error: "Worker Voice: manca il secret NVIDIA_API_KEY." }, 503, origin);
-  }
-  const lines = body?.lines;
+    const lines = body?.lines;
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 80 ||
       !lines.every(line => line && typeof line.from === "string" && typeof line.text === "string" && line.text.length <= 2000)) {
     return json({ error: "Messaggi da riassumere non validi (massimo 80)." }, 400, origin);
