@@ -11408,8 +11408,8 @@ window.EnclaveAI = Object.freeze({
         if (!(audioBlob instanceof Blob) || audioBlob.size < 256) {
             throw new Error("Registrazione vocale vuota o troppo breve.");
         }
-        if (audioBlob.size > 20 * 1024 * 1024) {
-            throw new Error("Registrazione troppo lunga. Riprova con una frase più breve.");
+        if (audioBlob.size > 8 * 1024 * 1024) {
+            throw new Error("Registrazione troppo lunga (massimo 8 MB). Riprova con una frase più breve.");
         }
         const user = auth.currentUser;
         if (!user || !user.emailVerified) {
