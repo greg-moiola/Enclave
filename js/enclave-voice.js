@@ -233,19 +233,31 @@
       };
       recognition.onresult = event => {
         if (wakeRecognition !== recognition || !state.enabled || !state.standby || miniActive) return;
-        for (let i = event.resultIndex || 0; i < event.results.length; i++) {
+
+        // Web Speech può consegnare «Ehi» ed «Enclave» in risultati distinti.
+        // Valutiamo sia i singoli segmenti sia la frase cumulativa, mantenendo
+        // l'ordine originale: la wake phrase non deve dipendere da un unico result.
+        const candidates = [];
+        const primaryParts = [];
+        for (let i = 0; i < event.results.length; i++) {
           const result = event.results[i];
-          const alternatives = Array.from(result || []).map(item => item.transcript || "");
-          for (const phrase of alternatives) {
-            const normalized = normalize(repairTranscript(phrase));
-            if (!normalized || !locateWake(normalized)) continue;
-            diagnostic("Wake phrase riconosciuta", "Mini-orb attivata dal riconoscimento del browser.");
-            showMini();
-            state.inConversation = true;
-            state.awaitingWakeWord = false;
-            refreshConversationIdleTimer();
-            return;
-          }
+          const alternatives = Array.from(result || [])
+            .map(item => String(item?.transcript || "").trim())
+            .filter(Boolean);
+          if (alternatives.length) primaryParts.push(alternatives[0]);
+          candidates.push(...alternatives);
+        }
+        if (primaryParts.length > 1) candidates.unshift(primaryParts.join(" "));
+
+        for (const phrase of candidates) {
+          const normalized = normalize(repairTranscript(phrase));
+          if (!normalized || !locateWake(normalized)) continue;
+          diagnostic("Wake phrase riconosciuta", "Mini-orb attivata dal riconoscimento del browser.");
+          showMini();
+          state.inConversation = true;
+          state.awaitingWakeWord = false;
+          refreshConversationIdleTimer();
+          return;
         }
       };
       recognition.onerror = event => {
