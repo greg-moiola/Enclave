@@ -2408,14 +2408,32 @@
     if (!state.speechPrimed) primeSpeechSynthesisFromGesture();
   }, { capture: true, passive: true });
 
+  function resumeVoiceAfterForeground(source) {
+    if (document.hidden) return;
+    setTimeout(() => {
+      if (document.hidden) return;
+      if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") !== "true") {
+        diagnostic("Standby: ripresa in primo piano", source);
+        superviseStandby();
+      } else if (!state.enabled) {
+        scheduleAutoStart();
+      }
+    }, 250);
+  }
+
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && state.enabled) {
       // In background fermiamo il microfono per privacy e limiti del browser.
       stopVoice("page-hidden");
       return;
     }
-    if (!document.hidden && !state.enabled) scheduleAutoStart();
+    if (!document.hidden) resumeVoiceAfterForeground("visibilitychange");
   });
+
+  // Safari/iOS può ripristinare una pagina sospesa senza un normale ciclo
+  // visibilitychange. pageshow e focus coprono il ritorno da PWA/app switch.
+  window.addEventListener("pageshow", () => resumeVoiceAfterForeground("pageshow"));
+  window.addEventListener("focus", () => resumeVoiceAfterForeground("focus"));
 
   document.addEventListener("enclave:future-mode-change", event => {
     if (event.detail?.enabled) {
