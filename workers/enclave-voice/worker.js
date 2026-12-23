@@ -1,10 +1,9 @@
 // ENCLAVE VOICE WORKER v1.1 — isolato da notifiche e chiamate.
 // Cloudflare Worker name: enclave-voice
-// Secrets richiesti: GROQ_API_KEY, ELEVENLABS_API_KEY
+// Workers AI: binding richiesto AI. Secret TTS: ELEVENLABS_API_KEY (solo se si usa voice-tts).
 // Variabile richiesta: ELEVENLABS_VOICE_ID
 // Variabili OPZIONALI:
-//   WHISPER_MODEL                         (default "whisper-large-v3"; per più velocità "whisper-large-v3-turbo")
-//   VOICE_CHAT_MODEL                      (default "openai/gpt-oss-120b"; per più velocità "openai/gpt-oss-20b")
+//   Nessun secret Groq o NVIDIA è richiesto per trascrizione e risposta AI.
 //   ELEVENLABS_PRONUNCIATION_DICT_ID      + ELEVENLABS_PRONUNCIATION_DICT_VERSION  (dizionario di pronuncia)
 const PROJECT_ID = "enclave-v2";
 const FIREBASE_API_KEY = "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI";
