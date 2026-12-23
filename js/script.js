@@ -11233,7 +11233,7 @@ async function executeEnclaveAIDataAction(action) {
             const profileRef = doc(db, "users", user.uid);
             if (!window.confirm("Vuoi disattivare la Memoria personale? I ricordi già salvati non verranno cancellati.")) return "Va bene, la Memoria personale resta attiva.";
             await updateDoc(profileRef, { enclaveAIMemoryConsent: false, enclaveAIMemoryDisabledAt: serverTimestamp() });
-            return "Memoria personale disattivata. Non salverò né userò automaticamente altri ricordi. Potrai comunque chiedermi di ispezionare o cancellare quelli già salvati.";
+            return "Memoria personale disattivata. Non salverò né consulterò i ricordi finché non la riattivi. I dati già salvati restano disponibili per essere cancellati su tua richiesta.";
         }
         case "create_task": {
             const title = clean(action.title, 180);
