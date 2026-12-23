@@ -50,7 +50,7 @@
   };
 
   // Allow natural pauses inside long sentences; the hard cap is a safety boundary.
-  const SILENCE_MS = 1200;
+  const SILENCE_MS = 1800;
   // In standby la frase di attivazione è breve: concediamo più margine
   // prima di chiudere la registrazione e inviarla alla trascrizione.
   const STANDBY_SILENCE_MS = 1400;
@@ -560,7 +560,8 @@
 
     const synth = window.speechSynthesis;
     try {
-      if (synth.speaking || synth.pending) synth.cancel();
+      // Non cancellare la frase muta di sblocco: su iOS deve completarsi
+      // nella coda prima della risposta reale, altrimenti Safari può restare muto.
       synth.resume?.();
     } catch (_) {}
 
@@ -639,12 +640,8 @@
       try { state.audioSource.stop(); } catch (_) {}
       state.audioSource = null;
     }
-    if (speechAvailable) {
-      try {
-        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) window.speechSynthesis.cancel();
-      } catch (_) {}
-    }
-
+    // Non cancellare qui il primer silenzioso avviato dal gesto dell'utente:
+    // la risposta viene accodata dietro al primer, requisito importante su iOS.
     state.speaking = true;
     setOrbState();
     diagnostic("Preparazione risposta vocale", message.slice(0, 180) + "\nSintesi locale: voce del browser.");
@@ -2249,7 +2246,7 @@
     state.speechStartedAt = 0;
     if (state.pcm) { state.pcm.ring = []; state.pcm.ringSamples = 0; }
     setOrbState();
-    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 1,2 secondi di silenzio.");
+    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 1,8 secondi di silenzio.");
     emit("listening", { active: true });
     state.raf = requestAnimationFrame(captureFrame);
   }
