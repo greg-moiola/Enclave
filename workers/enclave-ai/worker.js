@@ -541,9 +541,9 @@ async function handleChat(body, env, origin) {
         code: quotaExhausted ? "NVIDIA_QUOTA_OR_ACCESS_LIMIT" :
           nvidiaResponse.status === 429 ? "NVIDIA_RATE_LIMIT" : "NVIDIA_CHAT_UNAVAILABLE",
         error: quotaExhausted
-          ? "La quota Groq è esaurita o non è disponibile. Verifica il piano e i crediti API."
+          ? "La quota o l'accesso NVIDIA non sono disponibili. Verifica il limite dell'endpoint Developer."
           : nvidiaResponse.status === 429
-            ? "EnclaveAI è momentaneamente limitata da Groq. Riprova tra poco."
+            ? "EnclaveAI è momentaneamente limitata dall'endpoint NVIDIA. Riprova tra poco."
             : "Il servizio AI non è momentaneamente disponibile."
       }, nvidiaResponse.status === 429 ? 429 : 502, origin);
     }
@@ -634,7 +634,7 @@ async function handleImageAnalysis(body, env, origin) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      console.error("Groq vision error:", response.status, result?.error?.code || result?.error?.type || "unknown");
+      console.error("NVIDIA vision error:", response.status, result?.error?.code || result?.error?.type || "unknown");
       return jsonResponse({ error: response.status === 429
         ? "Il servizio di analisi immagini è momentaneamente molto richiesto. Riprova tra poco."
         : "Non sono riuscito ad analizzare l'immagine. Riprova con un'immagine più leggera." }, response.status === 429 ? 429 : 502, origin);
