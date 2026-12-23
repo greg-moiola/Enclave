@@ -2,8 +2,8 @@
  * ENCLAVE AI — Worker indipendente
  *
  * Responsabilità:
- * - chat e strumenti EnclaveAI (NVIDIA NIM)
- * - analisi immagini multimodale (NVIDIA Nemotron)
+ * - chat e strumenti EnclaveAI (Cloudflare Workers AI / Gemma 4)
+ * - analisi immagini multimodale (Cloudflare Workers AI / Gemma 4)
  * - generazione immagini (Cloudflare Workers AI / FLUX.1 schnell)
  *
  * Questo Worker NON contiene codice per notifiche, chiamate o credenziali TURN.
@@ -482,8 +482,8 @@ async function verifyFirebaseUser(idToken, firebaseApiKey) {
 }
 
 async function handleChat(body, env, origin) {
-  if (!env.NVIDIA_API_KEY) {
-    return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave NVIDIA_API_KEY." }, 503, origin);
+  if (!env.AI) {
+    return jsonResponse({ error: "Workers AI non è collegato a questo Worker. Attiva il binding AI." }, 503, origin);
   }
 
   if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 12) {
@@ -503,52 +503,26 @@ async function handleChat(body, env, origin) {
   }
 
   try {
-    const nvidiaResponse = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${env.NVIDIA_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
-        messages: [
-          { role: "system", content: ENCLAVE_AI_SYSTEM_PROMPT },
-          ...(body.clientContext && typeof body.clientContext.now === "string"
-            ? [{
-                role: "system",
-                content: `Ora corrente UTC: ${body.clientContext.now}. Fuso orario locale dell'utente: ${typeof body.clientContext.timeZone === "string" ? body.clientContext.timeZone : "UTC"}. Usa questi dati per calcolare gli orari dei promemoria.`
-              }]
-            : []),
-          ...body.messages.map(message => ({ role: message.role, content: message.content.trim() }))
-        ],
-        tools: ENCLAVE_AI_TOOLS,
-        tool_choice: "auto",
-        parallel_tool_calls: false,
-        temperature: 0.45,
-        max_tokens: 2000,
-        top_p: 0.95,
-        chat_template_kwargs: { enable_thinking: true }
-      })
+    const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+      messages: [
+        { role: "system", content: ENCLAVE_AI_SYSTEM_PROMPT },
+        ...(body.clientContext && typeof body.clientContext.now === "string"
+          ? [{
+              role: "system",
+              content: `Ora corrente UTC: ${body.clientContext.now}. Fuso orario locale dell'utente: ${typeof body.clientContext.timeZone === "string" ? body.clientContext.timeZone : "UTC"}. Usa questi dati per calcolare gli orari dei promemoria.`
+            }]
+          : []),
+        ...body.messages.map(message => ({ role: message.role, content: message.content.trim() }))
+      ],
+      tools: ENCLAVE_AI_TOOLS,
+      tool_choice: "auto",
+      parallel_tool_calls: false,
+      temperature: 0.45,
+      max_tokens: 2000,
+      chat_template_kwargs: { enable_thinking: false }
     });
 
-    const data = await nvidiaResponse.json().catch(() => ({}));
-    if (!nvidiaResponse.ok) {
-      console.error("NVIDIA chat error:", nvidiaResponse.status, data);
-      const providerError = data?.error || {};
-      const providerReason = String(providerError.code || providerError.type || providerError.message || "").toLowerCase();
-      const quotaExhausted = /insufficient_quota|quota_exceeded|billing|credits_exhausted/.test(providerReason);
-      return jsonResponse({
-        code: quotaExhausted ? "NVIDIA_QUOTA_OR_ACCESS_LIMIT" :
-          nvidiaResponse.status === 429 ? "NVIDIA_RATE_LIMIT" : "NVIDIA_CHAT_UNAVAILABLE",
-        error: quotaExhausted
-          ? "La quota o l'accesso NVIDIA non sono disponibili. Verifica il limite dell'endpoint Developer."
-          : nvidiaResponse.status === 429
-            ? "EnclaveAI è momentaneamente limitata dall'endpoint NVIDIA. Riprova tra poco."
-            : "Il servizio AI non è momentaneamente disponibile."
-      }, nvidiaResponse.status === 429 ? 429 : 502, origin);
-    }
-
-    const assistantMessage = data.choices?.[0]?.message;
+    const assistantMessage = result?.choices?.[0]?.message;
     const toolCalls = Array.isArray(assistantMessage?.tool_calls)
       ? assistantMessage.tool_calls.filter(
           call => call?.type === "function" && typeof call.function?.name === "string"
@@ -574,33 +548,42 @@ async function handleChat(body, env, origin) {
           return jsonResponse({ error: "Non sono riuscito a interpretare i dati di una delle azioni. Riprova specificando meglio la richiesta." }, 502, origin);
         }
 
-        if (!supportedActions.has(toolCall.function.name) || !argumentsData || typeof argumentsData !== "object" || Array.isArray(argumentsData)) {
-          return jsonResponse({ error: "Una delle azioni EnclaveAI richieste non è valida." }, 502, origin);
+        if (!supportedActions.has(toolCall.function.name)) {
+          console.warn("EnclaveAI rejected unsupported action:", toolCall.function.name);
+          continue;
         }
-        actions.push({ ...argumentsData, type: toolCall.function.name });
+        actions.push({ name: toolCall.function.name, arguments: argumentsData });
       }
 
-      return jsonResponse({ success: true, actions }, 200, origin);
+      if (actions.length) {
+        return jsonResponse({ success: true, actions }, 200, origin);
+      }
     }
 
     const answer = assistantMessage?.content;
     if (typeof answer !== "string" || !answer.trim()) {
-      return jsonResponse({ error: "EnclaveAI non ha restituito una risposta." }, 502, origin);
+      return jsonResponse({ error: "EnclaveAI non ha restituito una risposta valida." }, 502, origin);
     }
-
     return jsonResponse({ success: true, answer: answer.trim() }, 200, origin);
   } catch (error) {
-    console.error("EnclaveAI chat exception:", error);
-    return jsonResponse({ error: "Errore durante la richiesta a EnclaveAI." }, 502, origin);
+    const message = String(error?.message || error || "unknown");
+    console.error("EnclaveAI Workers AI error:", message.slice(0, 400));
+    const limited = /quota|limit|capacity|429|neurons/i.test(message);
+    return jsonResponse({
+      code: limited ? "CLOUDFLARE_AI_QUOTA_OR_CAPACITY" : "CLOUDFLARE_AI_UNAVAILABLE",
+      error: limited
+        ? "La quota gratuita o la capacità temporanea di Workers AI è stata raggiunta. Riprova dopo il ripristino della quota."
+        : "Errore durante la richiesta a EnclaveAI."
+    }, limited ? 429 : 502, origin);
   }
 }
 
 async function handleImageAnalysis(body, env, origin) {
-  if (!env.NVIDIA_API_KEY) {
-    return jsonResponse({ error: "EnclaveAI non è ancora configurata sul server: manca la chiave NVIDIA_API_KEY." }, 503, origin);
+  if (!env.AI) {
+    return jsonResponse({ error: "Workers AI non è collegato a questo Worker. Attiva il binding AI." }, 503, origin);
   }
   const image = typeof body.image === "string" ? body.image : "";
-  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(image) || image.length > 9_000_000) {
+  if (!/^data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(image) || image.length > 9_000_000) {
     return jsonResponse({ error: "Immagine non valida o troppo grande. Prova con una foto più leggera." }, 400, origin);
   }
   const prompt = typeof body.prompt === "string" && body.prompt.trim()
@@ -612,41 +595,35 @@ async function handleImageAnalysis(body, env, origin) {
     "Descrivi gli elementi realmente visibili, la scena, il testo leggibile, le relazioni spaziali e i dettagli utili alla richiesta.",
     "Distingui chiaramente osservazioni certe da ipotesi. Non inventare identità, luoghi, oggetti o testo illeggibile.",
     "Se l'immagine è un documento o contiene testo, trascrivi solo ciò che riesci a leggere con affidabilità.",
-    nexusContext ? `Risultati aggiuntivi NEXUS (indizi, non verità assolute):\n${nexusContext}` : "",
+    nexusContext ? `Risultati aggiuntivi NEXUS (indizi, non verità assolute):\\n${nexusContext}` : "",
     `Richiesta dell'utente: ${prompt}`
-  ].filter(Boolean).join("\n\n");
+  ].filter(Boolean).join("\\n\\n");
 
   try {
-    const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${env.NVIDIA_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
-        messages: [{ role: "user", content: [
+    const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+      messages: [{
+        role: "user",
+        content: [
           { type: "text", text: analysisPrompt },
           { type: "image_url", image_url: { url: image } }
-        ] }],
-        temperature: 0.2,
-        max_tokens: 1800,
-        top_p: 0.95,
-        chat_template_kwargs: { enable_thinking: true }
-      })
+        ]
+      }],
+      temperature: 0.2,
+      max_tokens: 1800,
+      chat_template_kwargs: { enable_thinking: false }
     });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      console.error("NVIDIA vision error:", response.status, result?.error?.code || result?.error?.type || "unknown");
-      return jsonResponse({ error: response.status === 429
-        ? "Il servizio di analisi immagini è momentaneamente molto richiesto. Riprova tra poco."
-        : "Non sono riuscito ad analizzare l'immagine. Riprova con un'immagine più leggera." }, response.status === 429 ? 429 : 502, origin);
-    }
-    const analysis = result.choices?.[0]?.message?.content;
+    const analysis = result?.choices?.[0]?.message?.content;
     if (typeof analysis !== "string" || !analysis.trim()) {
       return jsonResponse({ error: "Il modello visivo non ha restituito un'analisi valida." }, 502, origin);
     }
-    return jsonResponse({ success: true, analysis: analysis.trim(), model: "nvidia/nemotron-3.5-super-vl-120b-a12b" }, 200, origin);
+    return jsonResponse({ success: true, analysis: analysis.trim(), model: "@cf/google/gemma-4-26b-a4b-it" }, 200, origin);
   } catch (error) {
-    console.error("EnclaveAI image analysis exception:", error);
-    return jsonResponse({ error: "Errore durante l'analisi dell'immagine." }, 502, origin);
+    const message = String(error?.message || error || "unknown");
+    console.error("EnclaveAI image analysis Workers AI error:", message.slice(0, 400));
+    const limited = /quota|limit|capacity|429|neurons/i.test(message);
+    return jsonResponse({ error: limited
+      ? "La quota gratuita o la capacità temporanea di analisi immagini è stata raggiunta. Riprova dopo il ripristino."
+      : "Non sono riuscito ad analizzare l'immagine. Riprova con un'immagine più leggera." }, limited ? 429 : 502, origin);
   }
 }
 
