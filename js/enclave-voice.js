@@ -2440,10 +2440,10 @@
   }
 
   function stopVoice(reason = "manual") {
+    state.standby = false;
     stopWakeRecognition();
     wakeRecognitionDisabled = false;
     hideMini();
-    state.standby = false;
     state.enabled = false;
     state.starting = false;
     state.inConversation = false;
