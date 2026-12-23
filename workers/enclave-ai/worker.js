@@ -583,7 +583,7 @@ async function handleImageAnalysis(body, env, origin) {
     return jsonResponse({ error: "Workers AI non è collegato a questo Worker. Attiva il binding AI." }, 503, origin);
   }
   const image = typeof body.image === "string" ? body.image : "";
-  if (!/^data:image\\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(image) || image.length > 9_000_000) {
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(image) || image.length > 9_000_000) {
     return jsonResponse({ error: "Immagine non valida o troppo grande. Prova con una foto più leggera." }, 400, origin);
   }
   const prompt = typeof body.prompt === "string" && body.prompt.trim()
@@ -595,9 +595,9 @@ async function handleImageAnalysis(body, env, origin) {
     "Descrivi gli elementi realmente visibili, la scena, il testo leggibile, le relazioni spaziali e i dettagli utili alla richiesta.",
     "Distingui chiaramente osservazioni certe da ipotesi. Non inventare identità, luoghi, oggetti o testo illeggibile.",
     "Se l'immagine è un documento o contiene testo, trascrivi solo ciò che riesci a leggere con affidabilità.",
-    nexusContext ? `Risultati aggiuntivi NEXUS (indizi, non verità assolute):\\n${nexusContext}` : "",
+    nexusContext ? `Risultati aggiuntivi NEXUS (indizi, non verità assolute)\n${nexusContext}` : "",
     `Richiesta dell'utente: ${prompt}`
-  ].filter(Boolean).join("\\n\\n");
+  ].filter(Boolean).join("\n\n");
 
   try {
     const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
