@@ -50,7 +50,7 @@
   };
 
   // Allow natural pauses inside long sentences; the hard cap is a safety boundary.
-  const SILENCE_MS = 700;
+  const SILENCE_MS = 1200;
   // In standby la frase di attivazione è breve: concediamo più margine
   // prima di chiudere la registrazione e inviarla alla trascrizione.
   const STANDBY_SILENCE_MS = 1400;
@@ -2249,7 +2249,7 @@
     state.speechStartedAt = 0;
     if (state.pcm) { state.pcm.ring = []; state.pcm.ringSamples = 0; }
     setOrbState();
-    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 0,7 secondi di silenzio.");
+    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 1,2 secondi di silenzio.");
     emit("listening", { active: true });
     state.raf = requestAnimationFrame(captureFrame);
   }
