@@ -6,6 +6,8 @@ on:
       - enclaveai-total-rebuild
     paths:
       - "js/enclave-ai-client.js"
+      - "js/script.js"
+      - "js/enclave-voice-ui.js"
       - "js/enclave-voice-client.js"
       - "js/enclave-ai-agent.js"
       - "tests/enclave-ai-agent.test.mjs"
@@ -28,8 +30,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Check EnclaveAI application module
+        run: node --input-type=module --check < js/script.js
       - name: Check EnclaveAI client module
         run: node --input-type=module --check < js/enclave-ai-client.js
+      - name: Check Voice UI adapter
+        run: node --input-type=module --check < js/enclave-voice-ui.js
       - name: Check Enclave Voice client module
         run: node --input-type=module --check < js/enclave-voice-client.js
       - name: Check Agent Engine module
