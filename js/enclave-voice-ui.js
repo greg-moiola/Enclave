@@ -18,6 +18,10 @@
   let restartTimer = 0;
 
   const autoStandbyAllowed = () => window.EnclaveLegal?.voiceAutoListenAllowed === true;
+  const isFutureMode = () => {
+    try { return localStorage.getItem("enclaveFutureMode") === "true"; }
+    catch (_) { return false; }
+  };
   const busyStates = new Set(["requesting-permission", "listening", "transcribing", "thinking", "speaking"]);
 
   function isCallActive() {
@@ -26,7 +30,10 @@
   }
 
   function showStandbyOrb() {
-    if (!autoStandbyAllowed() || document.hidden || isCallActive()) return;
+    if (!autoStandbyAllowed() || document.hidden || isCallActive() || isFutureMode()) {
+      document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
+      return;
+    }
     document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: true } }));
     document.dispatchEvent(new CustomEvent("enclave:mini-orb-state", { detail: { state: "listening" } }));
   }
@@ -81,7 +88,17 @@
           const result = event.results[index];
           if (!result?.isFinal) continue;
           const transcript = String(result[0]?.transcript || "").trim();
-          const match = transcript.match(/(?:ehi|hey)\s+enclave\b[\s,.:;!?-]*(.*)$/i);
+          if (!transcript) continue;
+
+          // In Future Mode the active orb is the wake surface: natural speech
+          // is interpreted directly, without requiring "Ehi Enclave".
+          if (isFutureMode()) {
+            suspendWakeRecognition();
+            void voice.acceptTranscript(transcript).catch(reportError);
+            break;
+          }
+
+          const match = transcript.match(/(?:ehi|hey)[\s,.:;!?-]+en[\s-]?clave\b[\s,.:;!?-]*(.*)$/i);
           if (!match) continue;
 
           suspendWakeRecognition();
@@ -190,6 +207,9 @@
       button.setAttribute("aria-pressed", recording ? "true" : "false");
     }
 
+    const futureHub = document.getElementById("futureHub");
+    futureHub?.classList.toggle("is-speaking", state === "speaking");
+
     if (state === "idle") {
       wakeSuspended = false;
       if (autoStandbyAllowed() && !isCallActive()) {
@@ -201,6 +221,16 @@
 
   document.addEventListener("enclave:voice-state", event => {
     syncControls(event.detail?.state || "idle");
+  });
+
+  document.addEventListener("enclave:future-mode-change", event => {
+    if (!autoStandbyAllowed()) return;
+    if (event.detail?.enabled) {
+      document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
+    } else {
+      showStandbyOrb();
+    }
+    resumeWakeRecognition();
   });
 
   document.addEventListener("enclave:voice-consent-change", event => {
