@@ -29,6 +29,18 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(PlanError):
             parse_plan(json.dumps(plan))
 
+    def test_unknown_tool_argument_is_rejected(self):
+        plan = self.plan()
+        plan["steps"][0]["arguments"]["execute"] = "true"
+        with self.assertRaises(PlanError):
+            parse_plan(json.dumps(plan))
+
+    def test_missing_required_tool_argument_is_rejected(self):
+        plan = self.plan()
+        plan["steps"][0]["arguments"] = {}
+        with self.assertRaises(PlanError):
+            parse_plan(json.dumps(plan))
+
     def test_model_cannot_add_extra_top_level_fields(self):
         plan = self.plan()
         plan["execute_now"] = True
