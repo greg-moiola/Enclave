@@ -145,6 +145,51 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["actions"][0]["output"], {"matches": 1})
         self.assertEqual(calls[0][1], "req-agent-1:0")
 
+    def test_adapter_is_not_called_without_permission(self):
+        steps = [{
+            "tool": "search_users",
+            "arguments": {"query": "Luca"},
+            "reason": "Cercare il contatto richiesto.",
+        }]
+        ai = FakeAI(self.model_plan("action_plan", "Cerco Luca.", steps))
+        calls = []
+
+        async def adapter(arguments, idempotency_key):
+            calls.append(idempotency_key)
+            return ToolResult(True, {"matches": 1}, True)
+
+        result = asyncio.run(Agent(ai, tool_adapters={"search_users": adapter}).handle(
+            self.request("Cerca Luca.")
+        ))
+        self.assertEqual(result["status"], "permission_required")
+        self.assertEqual(calls, [])
+        self.assertEqual(result["engine"]["tools_executed"], 0)
+
+    def test_confirmed_send_runs_only_with_server_grant_and_confirmation(self):
+        steps = [{
+            "tool": "send_message",
+            "arguments": {"recipient_name": "Luca Rossi", "message": "Arrivo."},
+            "reason": "Inviare il messaggio richiesto.",
+        }]
+        ai = FakeAI(self.model_plan("action_plan", "Invio il messaggio.", steps))
+        calls = []
+
+        async def adapter(arguments, idempotency_key):
+            calls.append((arguments, idempotency_key))
+            return ToolResult(True, {"message_id": "msg-1"}, True)
+
+        request = self.request("Invia un messaggio a Luca Rossi.")
+        request["directory_candidates"] = [{
+            "uid": "uid-luca", "nickname": "Luca Rossi", "enclave_id": "AB-1234"
+        }]
+        request["granted_permissions"] = ["messages.send"]
+        request["confirmed_step_ids"] = ["0"]
+        result = asyncio.run(Agent(ai, tool_adapters={"send_message": adapter}).handle(request))
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["engine"]["tools_executed"], 1)
+        self.assertEqual(calls[0][0]["recipient_uid"], "uid-luca")
+        self.assertEqual(calls[0][1], "req-agent-1:0")
+
     def test_agent_resolves_recipient_from_trusted_directory(self):
         steps = [{
             "tool": "open_chat",
