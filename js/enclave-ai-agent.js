@@ -55,7 +55,9 @@ export class EnclaveAIAgent {
           const answer = typeof message.content === "string" ? message.content.trim() : "";
           if (!answer) throw this.error("EMPTY_CORE_RESPONSE", "EnclaveAI non ha generato una risposta.");
           messages.push({ role: "assistant", content: answer });
-          this.client.history = messages.slice(-this.client.maxHistory);
+          this.client.history = messages
+            .filter(item => (item.role === "user" || item.role === "assistant") && typeof item.content === "string" && item.content.trim())
+            .slice(-this.client.maxHistory);
           return { answer, ...lastMeta, actionsExecuted: executedActions };
         }
 
