@@ -12,6 +12,7 @@ function makeStore(seed = {}) {
     async transaction(callback) { return callback({
       get: async (key) => values.get(key),
       put: async (key, value) => values.set(key, structuredClone(value)),
+      delete: async (key) => values.delete(key),
     }); },
   };
   return { instance: new EnclaveConversationStore({ storage }, {}), values };
