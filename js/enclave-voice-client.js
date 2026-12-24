@@ -138,7 +138,7 @@ export class EnclaveVoiceClient extends EventTarget {
         for (let i = 0; i < this.vadData.length; i++) energy += this.vadData[i] * this.vadData[i];
         const rms = Math.sqrt(energy / this.vadData.length);
         const now = Date.now();
-        if (rms > 0.018) {
+        if (rms > 0.012) {
           if (!this.vadSpeechStartedAt) this.vadSpeechStartedAt = now;
           this.vadSilenceStartedAt = 0;
         } else if (this.vadSpeechStartedAt) {
