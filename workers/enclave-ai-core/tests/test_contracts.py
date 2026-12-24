@@ -43,3 +43,13 @@ def test_rejects_missing_user_message():
     ok, reason = validate_request({"messages": [], "mode": "text"})
     assert ok is False
     assert reason == "INVALID_MESSAGES"
+
+
+def test_accepts_single_server_defined_tool():
+    assert validate_tools([{
+        "type": "function",
+        "function": {
+            "name": "open_section",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    }])
