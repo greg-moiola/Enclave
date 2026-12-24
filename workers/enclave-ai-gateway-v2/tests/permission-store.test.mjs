@@ -214,6 +214,10 @@ test("client action ticket requires verified terminal report and rejects replay"
     ticket_id: actionTicketId, outcome: "succeeded", verified: false,
   });
   assert.equal(unverified.status, 400);
+  const missingEvidence = await callPath(instance, "/actions/report", "POST", {
+    ticket_id: actionTicketId, outcome: "succeeded", verified: true,
+  });
+  assert.equal(missingEvidence.status, 400);
   const reported = await callPath(instance, "/actions/report", "POST", {
     ticket_id: actionTicketId, outcome: "succeeded", verified: true, verification_ref: "chat:conversation-1",
   });
