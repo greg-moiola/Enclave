@@ -3,6 +3,8 @@
  * The orb is the only entry point. Audio is transcribed by the Enclave Worker;
  * every utterance captured after explicit activation is transcribed and sent to EnclaveAI.
  */
+import { parseEnclaveWakePrefix, shouldPromptForWake } from "./enclave-voice-wake.js";
+
 (() => {
   "use strict";
 
@@ -763,17 +765,7 @@
   }
 
   function parseWakePrefix(value) {
-    const words = normalize(value).split(" ").filter(Boolean);
-    if (!words.length) return { matched: false, remainder: "" };
-    const greetings = new Set(["ehi", "ei", "hey", "hei", "e"]);
-    const nameIndex = greetings.has(words[0]) ? 1 : 0;
-    const candidate = words[nameIndex] || "";
-    const aliases = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave", "enclava"]);
-    const remainder = words.slice(nameIndex + 1).join(" ");
-    // «Enclave AI» da solo è il nome del pannello, non «Ehi Enclave» + «ai».
-    const isProductName = /^(?:ai|ia|a i|ei ai)$/.test(remainder);
-    const matched = isWakeToken(candidate, aliases) && !isProductName;
-    return { matched, remainder };
+    return parseEnclaveWakePrefix(normalize(value));
   }
 
   function armWakePrompt() {
@@ -1991,7 +1983,9 @@
       refreshConversationIdleTimer();
       if (wake.matched) {
         command = wake.remainder;
-        if (!command) return;
+        // In standby, the mini-orb can appear before this branch runs. The wake-only
+        // utterance must still get an audible prompt instead of being silently dropped.
+        if (shouldPromptForWake(wake)) { armWakePrompt(); return; }
       }
     }
 
