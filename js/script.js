@@ -51,6 +51,7 @@ import {
 } from "./legal-consent.js";
 
 import { runEnclaveAgent } from "./enclave-agent-engine.js";
+import { createEnclavePwaActionAdapters } from "./enclave-ai-pwa-adapters.js";
 
 
 console.log("Enclave avviato correttamente.");
@@ -8979,6 +8980,30 @@ async function sendPrivateMessageByUid(contactUid, text) {
 window.EnclaveMessaging = Object.freeze({
     listContacts: listVoiceContacts,
     sendPrivateMessage: sendPrivateMessageByUid
+});
+
+// Adapter DOM ristretto: il Gateway può richiamare soltanto chat private già esistenti
+// e bozze non inviate. Il percorso AI attivo resta invariato finché il preview non è pronto.
+const enclaveAIPwaActions = createEnclavePwaActionAdapters({
+    listContacts: () => window.EnclaveMessaging.listContacts(),
+    openChatByUid: async uid => {
+        const row = Array.from(document.querySelectorAll(".conversation-item"))
+            .find(item => item.dataset.contactUid === uid);
+        if (!row) throw new Error("La conversazione richiesta non è presente nell'elenco chat.");
+        row.click();
+    },
+    getActiveChatUid: () => currentChatUserUid,
+    setDraft: async value => {
+        if (!messageInput) throw new Error("Il campo messaggio non è disponibile.");
+        messageInput.value = value;
+        messageInput.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    getDraft: () => messageInput?.value || ""
+});
+
+window.EnclaveAIClientAdapters = Object.freeze({
+    dispatch: (tool, args) => enclaveAIPwaActions.dispatch(tool, args),
+    verify: (tool, args) => enclaveAIPwaActions.verify(tool, args)
 });
 
 // =========================
