@@ -12,7 +12,7 @@ The gateway never calls a JavaScript LLM fallback. If the Python Core is unavail
 
 ## Not yet implemented
 
-Tool catalogue/execution, explicit action confirmations, calendar/reminder adapters, NEXUS/image routes, durable memory policy, voice playback/TTS provider selection and frontend adapters are intentionally separate follow-up phases. Do not point the live frontend at this Worker yet.
+Server-owned tool catalogue is now included in the Gateway and passed to Python Core; the browser cannot inject new tool definitions. The new `js/enclave-ai-agent.js` validates proposed tool names and delegates side effects to the app action adapter (with its existing confirmations and Firebase rules). Calendar/reminder/memory execution is still being audited and reconnected; NEXUS/image routes, durable memory retrieval, the UI adapters and full Voice integration are not yet wired. Do not point the live frontend at this Worker yet.
 
 ## Configuration
 
