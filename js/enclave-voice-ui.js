@@ -29,13 +29,10 @@
     return !!overlay && !overlay.classList.contains("hidden");
   }
 
+  // In modalità normale la mini-orb NON resta visibile durante lo standby.
+  // Compare soltanto quando una richiesta vocale è stata effettivamente attivata.
   function showStandbyOrb() {
-    if (!autoStandbyAllowed() || document.hidden || isCallActive() || isFutureMode()) {
-      document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
-      return;
-    }
-    document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: true } }));
-    document.dispatchEvent(new CustomEvent("enclave:mini-orb-state", { detail: { state: "listening" } }));
+    document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
   }
 
   function reportError(error) {
@@ -98,7 +95,7 @@
             break;
           }
 
-          const match = transcript.match(/(?:ehi|hey)[\s,.:;!?-]+en[\s-]?clave\b[\s,.:;!?-]*(.*)$/i);
+          const match = transcript.match(/\b(?:ehi|ei|hey|hei)[\s,.:;!?-]*(?:en[\s-]?clave|enclave)\b[\s,.:;!?-]*(.*)$/i);
           if (!match) continue;
 
           suspendWakeRecognition();
