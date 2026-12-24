@@ -81,7 +81,20 @@ class Agent:
                     prepared["arguments"]["recipient_uid"] = match.uid
                 resolved_steps.append(prepared)
             else:
-                authorization = authorize_plan(resolved_steps, set(permissions))
+                confirmed = request.get("confirmed_step_ids", [])
+                if not isinstance(confirmed, (list, tuple, set, frozenset)) or not all(
+                    isinstance(value, str) for value in confirmed
+                ):
+                    return agent_response(
+                        request["request_id"],
+                        "failed",
+                        error={"code": "INVALID_CONFIRMATION_CONTEXT", "retryable": False},
+                    )
+                authorization = authorize_plan(
+                    resolved_steps,
+                    set(permissions),
+                    confirmed_step_ids=set(confirmed),
+                )
                 status = "plan_ready" if authorization.status == "authorized" else authorization.status
                 steps = resolved_steps if status in {
                     "plan_ready", "permission_required", "awaiting_confirmation"
