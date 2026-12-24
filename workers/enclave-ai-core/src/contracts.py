@@ -1,7 +1,7 @@
 """Pure request/response contracts for the isolated EnclaveAI Python Core."""
 
 MAX_BODY_BYTES = 1_000_000
-MAX_MESSAGES = 20
+MAX_MESSAGES = 40
 MAX_MESSAGE_CHARS = 40_000
 MAX_TOOLS = 48
 MAX_TOOL_NAME_CHARS = 100
