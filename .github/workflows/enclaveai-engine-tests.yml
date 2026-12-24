@@ -32,7 +32,9 @@ jobs:
       - name: Check Durable Object JavaScript syntax
         run: node --input-type=module --check < workers/enclave-ai-gateway-v2/conversation-store.js
       - name: Check Enclave frontend JavaScript syntax
-        run: node --input-type=module --check < js/script.js\n      - name: Check frontend Agent Engine syntax
-        run: node --input-type=module --check < js/enclave-agent-engine.js\n      - name: Validate Wrangler JSON configuration
+        run: node --input-type=module --check < js/script.js
+      - name: Check frontend Agent Engine syntax
+        run: node --input-type=module --check < js/enclave-agent-engine.js
+      - name: Validate Wrangler JSON configuration
         run: |
           python -c "import json; json.load(open('workers/enclave-ai-engine/wrangler.jsonc')); json.load(open('workers/enclave-ai-gateway-v2/wrangler.jsonc'))"
