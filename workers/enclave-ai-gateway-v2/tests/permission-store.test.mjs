@@ -87,6 +87,7 @@ test("confirmation record requires a bounded, allowlisted plan", async () => {
   const invalid = await callPath(instance, "/confirmations", "POST", {
     confirmation_id: confirmationId,
     steps: [{ tool: "system.exec", arguments: {}, reason: "bad" }],
+    content: "Invia il messaggio a Luca.",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(invalid.status, 400);
