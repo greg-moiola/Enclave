@@ -11,7 +11,8 @@ const ALLOWED_TOOLS = new Set([
   "search_messages", "summarize_chat", "list_groups", "open_group_chat",
   "summarize_group_chat", "schedule_message", "schedule_reminder", "save_memory",
   "list_memories", "search_memories", "edit_memory", "delete_memory",
-  "clear_memory", "enable_memory", "disable_memory", "create_calendar_event",
+  "clear_memory", "enable_memory", "disable_memory", "create_task", "list_tasks",
+  "complete_task", "create_calendar_event",
   "set_chat_wallpaper", "list_calendar_events"
 ]);
 
