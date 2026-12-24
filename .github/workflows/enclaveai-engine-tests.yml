@@ -9,6 +9,8 @@ on:
       - "workers/enclave-ai-gateway-v2/**"
       - "js/script.js"
       - "js/enclave-agent-engine.js"
+      - "js/enclave-ai-client-actions.js"
+      - "js/tests/enclave-ai-client-actions.test.mjs"
       - "js/enclave-voice.js"
       - "js/enclave-voice-wake.js"
       - "js/tests/enclave-voice-wake.test.mjs"
@@ -38,6 +40,8 @@ jobs:
         run: node --experimental-default-type=module --test workers/enclave-ai-gateway-v2/tests/permission-store.test.mjs
       - name: Test Gateway confirmation handoff
         run: node --experimental-default-type=module --test workers/enclave-ai-gateway-v2/tests/gateway-confirmation.test.mjs
+      - name: Test Gateway client action adapter
+        run: node --experimental-default-type=module --test js/tests/enclave-ai-client-actions.test.mjs
       - name: Test Enclave Voice wake phrase
         run: node --experimental-default-type=module --test js/tests/enclave-voice-wake.test.mjs
       - name: Check Gateway JavaScript syntax
