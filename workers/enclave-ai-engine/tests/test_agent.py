@@ -89,6 +89,40 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["engine"]["tools_executed"], 0)
 
 
+    def test_send_message_requires_explicit_server_confirmation(self):
+        steps = [{
+            "tool": "send_message",
+            "arguments": {"recipient_name": "Luca Rossi", "message": "Arrivo."},
+            "reason": "Inviare il messaggio richiesto.",
+        }]
+        ai = FakeAI(self.model_plan("action_plan", "Invio il messaggio.", steps))
+        request = self.request("Invia un messaggio a Luca Rossi.")
+        request["directory_candidates"] = [{
+            "uid": "uid-luca", "nickname": "Luca Rossi", "enclave_id": "AB-1234"
+        }]
+        request["granted_permissions"] = ["messages.send"]
+        result = asyncio.run(Agent(ai).handle(request))
+        self.assertEqual(result["status"], "awaiting_confirmation")
+        self.assertEqual(result["plan"]["steps"][0]["arguments"]["recipient_uid"], "uid-luca")
+        self.assertEqual(result["engine"]["tools_executed"], 0)
+
+    def test_server_confirmation_satisfies_confirmation_gate_but_does_not_execute(self):
+        steps = [{
+            "tool": "send_message",
+            "arguments": {"recipient_name": "Luca Rossi", "message": "Arrivo."},
+            "reason": "Inviare il messaggio richiesto.",
+        }]
+        ai = FakeAI(self.model_plan("action_plan", "Piano pronto.", steps))
+        request = self.request("Invia un messaggio a Luca Rossi.")
+        request["directory_candidates"] = [{
+            "uid": "uid-luca", "nickname": "Luca Rossi", "enclave_id": "AB-1234"
+        }]
+        request["granted_permissions"] = ["messages.send"]
+        request["confirmed_step_ids"] = ["0"]
+        result = asyncio.run(Agent(ai).handle(request))
+        self.assertEqual(result["status"], "plan_ready")
+        self.assertEqual(result["engine"]["tools_executed"], 0)
+
     def test_agent_resolves_recipient_from_trusted_directory(self):
         steps = [{
             "tool": "open_chat",
