@@ -10,8 +10,11 @@
   // evaluated first, otherwise the old early-return silently disabled Voice.
   function initializeEnclaveVoice() {
     const orbButton = document.getElementById("futureVoiceButton");
-    const hub = document.getElementById("futureHub");
-    if (!hub) return;
+    // Enclave Voice normale non deve dipendere dalla creazione della schermata FUTURE.
+    // In assenza dell'hub usiamo un contenitore neutro; quando FUTURE viene creato,
+    // bindFutureHub() collega la stessa sessione al vero elemento senza riavviare Voice.
+    let hub = document.getElementById("futureHub") || document.createElement("div");
+    let boundFutureHub = null;
 
   const speechAvailable = "speechSynthesis" in window && !!window.SpeechSynthesisUtterance;
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -2501,10 +2504,9 @@
 
   // Qualsiasi primo tocco dentro FUTURE sblocca AudioContext e sintesi vocale
   // sui browser mobili che richiedono un'interazione esplicita.
-  hub.addEventListener("pointerdown", event => {
+  function handleFutureHubPointerDown(event) {
     if (!state.enabled) {
-      // Se il browser ha bloccato l'avvio automatico, il primo tocco su FUTURE
-      // avvia Voice con un gesto utente. Il tap sull'orb resta il suo toggle.
+      // Solo FUTURE può avviare la propria sessione con un tocco sullo sfondo.
       if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" &&
           hub.classList.contains("is-voice-ready") &&
           !(orbButton && (event.target === orbButton || orbButton.contains(event.target)))) {
@@ -2520,7 +2522,7 @@
         .catch(error => diagnostic("AudioContext sospeso", error?.message || error));
     }
     if (!state.speechPrimed) primeSpeechSynthesisFromGesture();
-  }, { capture: true, passive: true });
+  }
 
   function resumeVoiceAfterForeground(source) {
     if (document.hidden) return;
@@ -2561,15 +2563,36 @@
     }
   });
 
+  // FUTURE è opzionale per la modalità normale: colleghiamo il suo hub solo quando
+  // esiste. La sessione mini-orb e lo standby funzionano anche senza questo elemento.
+  let futureHubClassObserver = null;
+  function bindFutureHub(nextHub) {
+    if (!nextHub || boundFutureHub === nextHub) return;
+    hub = nextHub;
+    boundFutureHub = nextHub;
+    hub.addEventListener("pointerdown", handleFutureHubPointerDown, { capture: true, passive: true });
+    if (futureHubClassObserver) futureHubClassObserver.disconnect();
+    futureHubClassObserver = new MutationObserver(() => {
+      if (!state.enabled && hub.classList.contains("is-voice-ready")) scheduleAutoStart();
+    });
+    futureHubClassObserver.observe(hub, { attributes: true, attributeFilter: ["class"] });
+    scheduleAutoStart();
+  }
+
+  if (document.getElementById("futureHub")) {
+    bindFutureHub(document.getElementById("futureHub"));
+  } else {
+    const futureHubCreationObserver = new MutationObserver(() => {
+      const futureHub = document.getElementById("futureHub");
+      if (!futureHub) return;
+      futureHubCreationObserver.disconnect();
+      bindFutureHub(futureHub);
+    });
+    futureHubCreationObserver.observe(document.documentElement || document, { childList: true, subtree: true });
+  }
+
   // Se l'app viene aperta con FUTURE già selezionata, avvia Voice all'ingresso.
   scheduleAutoStart();
-
-  // Copre anche il caso in cui la schermata Home diventi visibile dopo il login
-  // e FUTURE completi la propria animazione qualche istante più tardi.
-  const futureHubObserver = new MutationObserver(() => {
-    if (!state.enabled && hub.classList.contains("is-voice-ready")) scheduleAutoStart();
-  });
-  futureHubObserver.observe(hub, { attributes: true, attributeFilter: ["class"] });
 
   // Il consenso viene letto dal profilo dopo il login o confermato nella schermata
   // informativa: se Future Mode è già aperto, tenta ora l'avvio automatico.
@@ -2594,14 +2617,7 @@
   });
   }
 
-  if (document.getElementById("futureHub")) {
-    initializeEnclaveVoice();
-  } else {
-    const hubObserver = new MutationObserver(() => {
-      if (!document.getElementById("futureHub")) return;
-      hubObserver.disconnect();
-      initializeEnclaveVoice();
-    });
-    hubObserver.observe(document.documentElement || document, { childList: true, subtree: true });
-  }
+  // Inizializza subito Enclave Voice: la modalità normale non aspetta FUTURE.
+  // L'eventuale hub FUTURE viene collegato in modo indipendente più avanti.
+  initializeEnclaveVoice();
 })();
