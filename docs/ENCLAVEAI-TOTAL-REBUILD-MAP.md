@@ -75,4 +75,4 @@ Important naming distinction: the WebRTC call implementation in `js/script.js` a
 
 ## Current phase outcome
 
-This file records the inventory and isolation plan only. No existing runtime code, Worker deployment, Firebase data, secrets, production branch, or public deployment has been changed by this document.
+The inventory and first isolated foundations are now in the rebuild branch: a stateless Python Core, an authenticated Gateway with Python-only routing and a server-owned tool catalogue, a new Agent Engine orchestrator, a transport-only AI client, and a push-to-talk Voice transport foundation. Contract tests and syntax checks are being run in GitHub Actions. These new files are additive only: no existing runtime file, Worker deployment, Firebase data, secrets, production branch, or public deployment has been changed.
