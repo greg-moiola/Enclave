@@ -66,16 +66,28 @@ const enclaveAIAgent = new EnclaveAIAgent({
     executeTool: executeEnclaveAIAction,
     onAction: detail => document.dispatchEvent(new CustomEvent("enclave:agent-action", { detail }))
 });
+
+// Voice owns a separate history and request lock: a slow/broken voice turn
+// cannot block typed EnclaveAI messages, and vice versa.
+const enclaveVoiceAIClient = new EnclaveAIClient({
+    auth,
+    endpoint: `${ENCLAVE_AI_GATEWAY_URL}/v1/chat`
+});
+const enclaveVoiceAgent = new EnclaveAIAgent({
+    client: enclaveVoiceAIClient,
+    executeTool: executeEnclaveAIAction,
+    onAction: detail => document.dispatchEvent(new CustomEvent("enclave:voice-agent-action", { detail }))
+});
 const enclaveVoiceClient = new EnclaveVoiceClient({
     auth,
-    agent: enclaveAIAgent,
+    agent: enclaveVoiceAgent,
     endpoint: ENCLAVE_AI_GATEWAY_URL
 });
 
 window.EnclaveVoiceV2 = enclaveVoiceClient;
 window.EnclaveAI = Object.freeze({
     async askFromVoice(text) {
-        const result = await enclaveAIAgent.run(text, { mode: "voice" });
+        const result = await enclaveVoiceAgent.run(text, { mode: "voice" });
         return result.answer;
     },
     resetConversation() {
