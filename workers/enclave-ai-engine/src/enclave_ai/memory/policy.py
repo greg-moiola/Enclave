@@ -27,15 +27,25 @@ def evaluate_memory_candidate(candidate: dict, consent: dict) -> MemoryDecision:
     if consent.get("enabled") is not True:
         return MemoryDecision(False, "MEMORY_DISABLED")
 
+    allowed_categories = consent.get("allowed_categories")
+    allowed_purposes = consent.get("allowed_purposes")
+    if not isinstance(allowed_categories, (list, tuple, set)):
+        return MemoryDecision(False, "INVALID_MEMORY_CONSENT")
+    if not isinstance(allowed_purposes, (list, tuple, set)):
+        return MemoryDecision(False, "INVALID_MEMORY_CONSENT")
+
+    if candidate.get("sensitivity_reviewed") is not True:
+        return MemoryDecision(False, "SENSITIVITY_REVIEW_REQUIRED")
+
     category = candidate.get("category")
     if category not in ALLOWED_CATEGORIES:
         return MemoryDecision(False, "CATEGORY_NOT_ALLOWED")
 
-    if category not in set(consent.get("allowed_categories") or []):
+    if category not in set(allowed_categories):
         return MemoryDecision(False, "CATEGORY_CONSENT_MISSING")
 
     purpose = candidate.get("purpose")
-    if not isinstance(purpose, str) or purpose not in set(consent.get("allowed_purposes") or []):
+    if not isinstance(purpose, str) or purpose not in set(allowed_purposes):
         return MemoryDecision(False, "PURPOSE_CONSENT_MISSING")
 
     scope = candidate.get("scope")
@@ -49,6 +59,9 @@ def evaluate_memory_candidate(candidate: dict, consent: dict) -> MemoryDecision:
     if category in {"preferences", "habits", "user_designated_facts"}:
         if origin not in {"user_stated", "user_confirmed"}:
             return MemoryDecision(False, "USER_CONFIRMATION_REQUIRED")
+
+    if not isinstance(candidate.get("sensitive"), bool):
+        return MemoryDecision(False, "SENSITIVITY_REVIEW_REQUIRED")
 
     if candidate.get("sensitive") is True:
         if consent.get("sensitive_memory_explicitly_authorized") is not True:
