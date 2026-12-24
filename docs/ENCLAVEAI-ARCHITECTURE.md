@@ -2,7 +2,6 @@
 
 Status: approved design baseline (2026-12-24)
 Branch: `enclaveai-architecture`
-Production branch `main_1` is not modified.
 
 ## Product principles
 
@@ -10,7 +9,7 @@ Production branch `main_1` is not modified.
 - Guiding principle: "NON VOGLIO CHE ESEGUA, VOGLIO CHE MI CAPISCA."
 - Natural-language understanding, references, corrections, multi-step planning and contextual reasoning are first-class requirements.
 - The model proposes and reasons; deterministic application code enforces identity, permissions, tool schemas, confirmations and execution results.
-- Existing Enclave messaging, calls, notifications, profiles, groups, media and UI must be preserved.
+- Rebuild EnclaveAI as a new subsystem; retain the Enclave PWA shell and its existing messaging, calls, notifications, profiles, groups and media integrations.
 
 ## Technology decisions
 
@@ -137,12 +136,32 @@ Never expose Firebase secrets, provider credentials or internal authorization ma
 
 ## Deployment and preservation rules
 
-- `main_1` remains production and is not modified during development.
-- Build the new Agent Engine on `enclaveai-architecture`.
-- Keep the currently published Enclave deployment and legacy production Workers until replacement functionality passes acceptance tests.
+- This branch is the sole development workspace for the EnclaveAI rebuild.
+- Keep the existing Enclave PWA shell and legacy AI runtime available only as a temporary compatibility/fallback layer until the replacement passes acceptance tests.
 - Do not rotate Firebase or Cloudflare credentials as part of cleanup.
 - Do not delete Firebase data, R2 media, notification, scheduler, storage or proactivity services without verified dependency analysis.
 - Use isolated test resources and explicit rollback checkpoints.
+
+## Rebuild boundary and migration status
+
+This is a rebuild of **EnclaveAI**, not a rewrite of the Enclave messaging product. The PWA shell and its authenticated Firebase-backed application services remain integration dependencies; they are not the target of this rebuild.
+
+The following old AI path is still present and active in the frontend at this checkpoint:
+- `js/script.js` imports and calls `runEnclaveAgent` from `js/enclave-agent-engine.js`.
+- The new Python Core and Gateway are not yet the active request path from the UI.
+- `window.EnclaveAIEngineBridge` is a compatibility adapter only; it is not proof that the new Core can execute Enclave actions.
+- The legacy Worker source remains as rollback material until the replacement is proven.
+
+Therefore the rebuild is **not complete and not yet cut over**. The next migration sequence is explicit:
+1. Complete authenticated server-side conversation context and confirmation state.
+2. Connect the Gateway to the Python Core with real request/response contract tests.
+3. Add trusted Enclave tool adapters and verified execution results.
+4. Replace the active frontend request path with the Gateway client while preserving the UI and existing Enclave services.
+5. Connect consent UI, memory persistence, and the shared voice pipeline.
+6. Run acceptance tests on a separate preview deployment.
+7. Only after verified acceptance, retire old AI-only frontend logic and legacy AI runtime resources. Never remove unrelated Enclave services as part of this AI rebuild.
+
+Commit counts or ancestry are not acceptance criteria. Completion is measured by replacement of the active AI runtime, passing tests, and verified end-to-end behavior.
 
 ## Acceptance gates
 
