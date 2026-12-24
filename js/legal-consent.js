@@ -9,9 +9,9 @@
  * Le scelte sono salvate nel documento già esistente users/{uid}, nel solo campo
  * `legalConsent` (updateDoc: non crea profili e non tocca gli altri campi).
  *
- * Il consenso vocale salvato qui NON sostituisce il permesso del microfono del
- * browser: autorizza soltanto il tentativo di avvio automatico all'apertura di
- * Future Mode. Enclave Voice (js/enclave-voice.js) legge lo stato tramite
+ * Il consenso vocale salvato qui abilita l'ascolto automatico in modalità normale
+ * e Future Mode. Il permesso tecnico del microfono resta separato ed è richiesto
+ * dal browser/sistema operativo. Enclave Voice legge lo stato tramite
  * window.EnclaveLegal.voiceAutoListenAllowed.
  */
 import {
