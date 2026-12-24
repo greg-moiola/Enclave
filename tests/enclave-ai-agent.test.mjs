@@ -7,10 +7,12 @@ function makeClient(responses) {
     history: [],
     maxHistory: 20,
     pending: false,
+    requests: [],
     getHistory() { return this.history.map(item => ({ ...item })); },
     async request(messages, options) {
       this.lastMessages = messages;
       this.lastOptions = options;
+      this.requests.push(messages.map(item => ({ ...item })));
       return responses.shift();
     },
     reset() { this.history = []; }
@@ -83,7 +85,7 @@ test("Agent never executes a tool outside the allowlist", async () => {
 
   assert.equal(executed, false);
   assert.equal(result.actionsExecuted, 1);
-  assert.match(client.lastMessages.at(-1).content, /non autorizzato/i);
+  assert.match(client.requests[1].at(-1).content, /non autorizzato/i);
 });
 
 test("Failed model request does not pollute saved history", async () => {
