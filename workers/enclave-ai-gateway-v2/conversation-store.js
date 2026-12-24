@@ -3,6 +3,11 @@ const MAX_MESSAGE_CHARS = 8_000;
 const MAX_TOTAL_CHARS = 16_000;
 const MAX_REQUEST_IDS = 64;
 const HISTORY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const PERMISSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const ALLOWED_PERMISSIONS = new Set([
+  "users.read", "chats.open", "messages.draft",
+  "messages.send", "reminders.write", "conversations.delete",
+]);
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -25,6 +30,49 @@ export class EnclaveConversationStore {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/permissions" && request.method === "GET") {
+      const now = Date.now();
+      const stored = await this.state.storage.get("permission_grants") || {};
+      const active = {};
+      let changed = false;
+      for (const [permission, grant] of Object.entries(stored)) {
+        if (!ALLOWED_PERMISSIONS.has(permission) || !grant || typeof grant.expires_at !== "number" || grant.expires_at <= now) {
+          changed = true;
+          continue;
+        }
+        active[permission] = { granted_at: grant.granted_at, expires_at: grant.expires_at };
+      }
+      if (changed) await this.state.storage.put("permission_grants", active);
+      return json({ permissions: active });
+    }
+
+    if (url.pathname === "/permissions" && request.method === "POST") {
+      let payload;
+      try { payload = await request.json(); }
+      catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
+      if (!payload || payload.consent !== true || typeof payload.permission !== "string" ||
+          !ALLOWED_PERMISSIONS.has(payload.permission) ||
+          Object.keys(payload).some((key) => !["permission", "consent"].includes(key))) {
+        return json({ error: { code: "EXPLICIT_PERMISSION_CONSENT_REQUIRED" } }, 400);
+      }
+      const now = Date.now();
+      const grants = await this.state.storage.get("permission_grants") || {};
+      grants[payload.permission] = { granted_at: now, expires_at: now + PERMISSION_TTL_MS };
+      await this.state.storage.put("permission_grants", grants);
+      return json({ ok: true, permission: payload.permission, expires_at: now + PERMISSION_TTL_MS });
+    }
+
+    if (url.pathname === "/permissions" && request.method === "DELETE") {
+      const permission = url.searchParams.get("permission");
+      if (typeof permission !== "string" || !ALLOWED_PERMISSIONS.has(permission)) {
+        return json({ error: { code: "INVALID_PERMISSION" } }, 400);
+      }
+      const grants = await this.state.storage.get("permission_grants") || {};
+      delete grants[permission];
+      await this.state.storage.put("permission_grants", grants);
+      return json({ ok: true, revoked: permission });
+    }
+
     if (request.method === "GET" && url.pathname === "/history") {
       const expiresAt = await this.state.storage.get("expires_at");
       if (typeof expiresAt === "number" && expiresAt <= Date.now()) {
