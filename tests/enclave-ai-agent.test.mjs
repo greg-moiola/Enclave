@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EnclaveAIAgent } from "../js/enclave-ai-agent.js";
+import { EnclaveAIClient } from "../js/enclave-ai-client.js";
 
 function makeClient(responses) {
   return {
@@ -100,4 +101,25 @@ test("Failed model request does not pollute saved history", async () => {
 
   await assert.rejects(agent.run("Ciao"), /provider unavailable/);
   assert.deepEqual(client.history, []);
+});
+
+
+test("Typed and Voice clients keep independent history and request locks", () => {
+  const auth = { currentUser: null };
+  const typed = new EnclaveAIClient({ auth });
+  const voice = new EnclaveAIClient({ auth });
+
+  typed.history.push({ role: "user", content: "messaggio scritto" });
+  voice.history.push({ role: "user", content: "richiesta vocale" });
+  typed.pending = true;
+
+  assert.notEqual(typed, voice);
+  assert.equal(typed.pending, true);
+  assert.equal(voice.pending, false);
+  assert.deepEqual(typed.getHistory().map(item => item.content), ["messaggio scritto"]);
+  assert.deepEqual(voice.getHistory().map(item => item.content), ["richiesta vocale"]);
+
+  typed.reset();
+  assert.deepEqual(typed.getHistory(), []);
+  assert.equal(voice.getHistory().length, 1);
 });
