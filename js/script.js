@@ -10762,6 +10762,32 @@ function messagesForEnclaveAI(messages) {
         }));
 }
 
+function normalizeEnclaveAIAction(action) {
+    if (!action || typeof action !== "object" || Array.isArray(action)) return null;
+
+    // Il Worker restituisce le function call nel formato OpenAI:
+    // { name, arguments }. L'Agent Engine e l'esecutore client usano invece:
+    // { type, ...parametri }. Normalizziamo qui per chat e voce, mantenendo
+    // compatibilità anche con le risposte legacy già nel formato client.
+    const type = typeof action.type === "string" && action.type.trim()
+        ? action.type.trim()
+        : typeof action.name === "string" ? action.name.trim() : "";
+    if (!type) return null;
+
+    const nestedArgs = action.args && typeof action.args === "object" && !Array.isArray(action.args)
+        ? action.args
+        : action.arguments && typeof action.arguments === "object" && !Array.isArray(action.arguments)
+            ? action.arguments
+            : {};
+    const directArgs = { ...action };
+    delete directArgs.type;
+    delete directArgs.name;
+    delete directArgs.args;
+    delete directArgs.arguments;
+
+    return { ...nestedArgs, ...directArgs, type };
+}
+
 async function requestEnclaveAIAnswer(idToken, messages) {
     const response = await fetch(ENCLAVE_AI_WORKER_URL, {
         method: "POST",
@@ -10782,9 +10808,10 @@ async function requestEnclaveAIAnswer(idToken, messages) {
         error.status = response.status;
         throw error;
     }
-    const actions = Array.isArray(result.actions)
-        ? result.actions.filter(action => action && typeof action === "object")
+    const rawActions = Array.isArray(result.actions)
+        ? result.actions
         : result.action && typeof result.action === "object" ? [result.action] : [];
+    const actions = rawActions.map(normalizeEnclaveAIAction).filter(Boolean);
     return {
         answer: typeof result.answer === "string" ? result.answer.trim() : "",
         action: actions.length === 1 ? actions[0] : null,
@@ -11118,9 +11145,74 @@ async function executeEnclaveAIDataAction(action) {
             return "Ho salvato questa informazione nella tua Memoria personale. Potrò tenerne conto nelle prossime conversazioni.";
         }
         case "list_memories": {
+            const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+            if (profileSnapshot.data()?.enclaveAIMemoryConsent !== true) {
+                return "La Memoria personale è disattivata: non ho consultato i ricordi salvati.";
+            }
             const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), orderBy("createdAt", "desc"), limit(50)));
             if (snapshot.empty) return "La tua Memoria personale non contiene ancora informazioni salvate.";
             return "Ecco cosa ho nella tua Memoria personale:\n" + snapshot.docs.map((item, index) => `${index + 1}. ${item.data().text} (${item.data().category || "altro"})`).join("\n");
+        }
+        case "search_memories": {
+            const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+            if (profileSnapshot.data()?.enclaveAIMemoryConsent !== true) {
+                return "La Memoria personale è disattivata: non ho consultato i ricordi salvati.";
+            }
+
+            const searchText = clean(action.query, 500);
+            const normalize = value => String(value || "")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLocaleLowerCase("it")
+                .replace(/[^a-z0-9 ]/g, " ")
+                .replace(/\s+/g, " ")
+                .trim();
+            const ignoredWords = new Set([
+                "che", "chi", "come", "cosa", "quale", "quali", "quando", "dove", "perche",
+                "per", "con", "senza", "sulla", "sulle", "sullo", "della", "delle", "dello",
+                "degli", "del", "dai", "dalle", "dallo", "alla", "alle", "allo", "agli",
+                "nel", "nella", "nelle", "nello", "negli", "nei", "tra", "fra", "una",
+                "uno", "un", "gli", "le", "la", "lo", "il", "i", "e", "o", "a", "da",
+                "di", "in", "su", "mi", "ti", "si", "mio", "mia", "miei", "mie",
+                "tuo", "tua", "suoi", "sue", "utente", "ricordo", "ricordi", "memoria",
+                "personale", "informazione", "informazioni", "detto", "detta", "raccontato",
+                "raccontata", "passato", "prima", "precedente", "precedenti"
+            ]);
+            const queryTerms = [...new Set(normalize(searchText).split(" ").filter(word => word.length >= 3 && !ignoredWords.has(word)))];
+            if (!queryTerms.length) return "La ricerca non contiene concetti abbastanza specifici per trovare un ricordo pertinente.";
+
+            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), orderBy("createdAt", "desc"), limit(100)));
+            if (snapshot.empty) return "La tua Memoria personale non contiene ancora informazioni salvate.";
+
+            const ranked = snapshot.docs.map(item => {
+                const data = item.data();
+                const normalizedText = normalize(data.text);
+                const memoryTerms = normalizedText.split(" ");
+                let matchedTerms = 0;
+                for (const term of queryTerms) {
+                    if (memoryTerms.some(memoryTerm =>
+                        memoryTerm === term ||
+                        (term.length >= 5 && memoryTerm.length >= 5 && memoryTerm.slice(0, 5) === term.slice(0, 5))
+                    )) matchedTerms += 1;
+                }
+                const phraseMatch = normalize(searchText).length >= 8 && normalizedText.includes(normalize(searchText));
+                return {
+                    text: clean(data.text, 800),
+                    category: data.category || "altro",
+                    score: matchedTerms + (phraseMatch ? 1.5 : 0),
+                    matchedTerms,
+                    phraseMatch
+                };
+            })
+            .filter(item => item.text && (
+                item.phraseMatch || item.matchedTerms >= (queryTerms.length >= 3 ? 2 : 1)
+            ))
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 8);
+
+            if (!ranked.length) return "Non ho trovato ricordi pertinenti a questa richiesta nella Memoria personale.";
+            return "Ricordi pertinenti (selezione limitata, non memoria completa):\n" +
+                ranked.map((item, index) => `${index + 1}. ${item.text} (${item.category})`).join("\n");
         }
         case "edit_memory": {
             if (!(await ensureEnclaveAIMemoryConsent())) return "La Memoria personale non è attiva.";
@@ -11168,7 +11260,7 @@ async function executeEnclaveAIDataAction(action) {
             const profileRef = doc(db, "users", user.uid);
             if (!window.confirm("Vuoi disattivare la Memoria personale? I ricordi già salvati non verranno cancellati.")) return "Va bene, la Memoria personale resta attiva.";
             await updateDoc(profileRef, { enclaveAIMemoryConsent: false, enclaveAIMemoryDisabledAt: serverTimestamp() });
-            return "Memoria personale disattivata. Non salverò né userò automaticamente altri ricordi. Potrai comunque chiedermi di ispezionare o cancellare quelli già salvati.";
+            return "Memoria personale disattivata. Non salverò né consulterò i ricordi finché non la riattivi. I dati già salvati restano disponibili per essere cancellati su tua richiesta.";
         }
         case "create_task": {
             const title = clean(action.title, 180);
@@ -11343,8 +11435,8 @@ window.EnclaveAI = Object.freeze({
         if (!(audioBlob instanceof Blob) || audioBlob.size < 256) {
             throw new Error("Registrazione vocale vuota o troppo breve.");
         }
-        if (audioBlob.size > 20 * 1024 * 1024) {
-            throw new Error("Registrazione troppo lunga. Riprova con una frase più breve.");
+        if (audioBlob.size > 8 * 1024 * 1024) {
+            throw new Error("Registrazione troppo lunga (massimo 8 MB). Riprova con una frase più breve.");
         }
         const user = auth.currentUser;
         if (!user || !user.emailVerified) {
@@ -11354,7 +11446,7 @@ window.EnclaveAI = Object.freeze({
         const form = new FormData();
         form.append("audio", audioBlob, filename);
         // Indicazioni per Whisper: lingua e lessico dell'app (il Worker Voice deve
-        // inoltrarle a Groq; se le ignora, non cambia nulla).
+        // inoltrarle al motore di trascrizione; se le ignora, non cambia nulla).
         form.append("language", "it");
         form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, Ehi Enclave, apri chat, apri impostazioni, apri ricerca utenti, apri EnclaveAI, cosa puoi fare, Future Mode, Enclave ID.");
         const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {

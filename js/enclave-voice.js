@@ -10,8 +10,11 @@
   // evaluated first, otherwise the old early-return silently disabled Voice.
   function initializeEnclaveVoice() {
     const orbButton = document.getElementById("futureVoiceButton");
-    const hub = document.getElementById("futureHub");
-    if (!hub) return;
+    // Enclave Voice normale non deve dipendere dalla creazione della schermata FUTURE.
+    // In assenza dell'hub usiamo un contenitore neutro; quando FUTURE viene creato,
+    // bindFutureHub() collega la stessa sessione al vero elemento senza riavviare Voice.
+    let hub = document.getElementById("futureHub") || document.createElement("div");
+    let boundFutureHub = null;
 
   const speechAvailable = "speechSynthesis" in window && !!window.SpeechSynthesisUtterance;
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -50,7 +53,7 @@
   };
 
   // Allow natural pauses inside long sentences; the hard cap is a safety boundary.
-  const SILENCE_MS = 700;
+  const SILENCE_MS = 1800;
   // In standby la frase di attivazione è breve: concediamo più margine
   // prima di chiudere la registrazione e inviarla alla trascrizione.
   const STANDBY_SILENCE_MS = 1400;
@@ -196,6 +199,104 @@
   // prosegue come in Future Mode. La bolla sparisce dopo 10 secondi di inattività o al tocco.
   const MINI_IDLE_MS = 10000;
   let miniActive = false, miniTimer = null, standbyDenied = false, standbyRetryAt = 0;
+  let wakeRecognition = null, wakeRecognitionActive = false, wakeRecognitionStarting = false;
+  let wakeRecognitionDisabled = false, wakeRecognitionRestartTimer = null;
+
+  // Riconoscimento della sola wake phrase tramite Web Speech API del browser.
+  // Quando è attivo, lo standby NON registra né invia audio a Whisper.
+  function stopWakeRecognition() {
+    if (wakeRecognitionRestartTimer) clearTimeout(wakeRecognitionRestartTimer);
+    wakeRecognitionRestartTimer = null;
+    wakeRecognitionStarting = false;
+    wakeRecognitionActive = false;
+    const recognition = wakeRecognition;
+    wakeRecognition = null;
+    if (recognition) {
+      recognition.onresult = recognition.onerror = recognition.onend = recognition.onstart = null;
+      try { recognition.stop(); } catch (_) {}
+    }
+  }
+
+  function startWakeRecognition() {
+    if (!state.enabled || !state.standby || miniActive || wakeRecognitionActive || wakeRecognitionStarting || wakeRecognitionDisabled) return false;
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) return false;
+    try {
+      const recognition = new Recognition();
+      wakeRecognition = recognition;
+      recognition.lang = "it-IT";
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 3;
+      recognition.onstart = () => {
+        if (wakeRecognition !== recognition) return;
+        wakeRecognitionStarting = false;
+        wakeRecognitionActive = true;
+        diagnostic("Wake phrase locale attiva", "In attesa di «Ehi Enclave» · Whisper non viene chiamato.");
+      };
+      recognition.onresult = event => {
+        if (wakeRecognition !== recognition || !state.enabled || !state.standby || miniActive) return;
+
+        // Web Speech può consegnare «Ehi» ed «Enclave» in risultati distinti.
+        // Valutiamo sia i singoli segmenti sia la frase cumulativa, mantenendo
+        // l'ordine originale: la wake phrase non deve dipendere da un unico result.
+        const candidates = [];
+        const primaryParts = [];
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const alternatives = Array.from(result || [])
+            .map(item => String(item?.transcript || "").trim())
+            .filter(Boolean);
+          if (alternatives.length) primaryParts.push(alternatives[0]);
+          candidates.push(...alternatives);
+        }
+        if (primaryParts.length > 1) candidates.unshift(primaryParts.join(" "));
+
+        for (const phrase of candidates) {
+          const normalized = normalize(repairTranscript(phrase));
+          if (!normalized || !locateWake(normalized)) continue;
+          diagnostic("Wake phrase riconosciuta", "Mini-orb attivata dal riconoscimento del browser.");
+          showMini();
+          state.inConversation = true;
+          state.awaitingWakeWord = false;
+          refreshConversationIdleTimer();
+          return;
+        }
+      };
+      recognition.onerror = event => {
+        if (wakeRecognition !== recognition) return;
+        wakeRecognitionActive = false;
+        wakeRecognitionStarting = false;
+        wakeRecognitionDisabled = true;
+        diagnostic("Wake phrase browser non disponibile", event?.error || "fallback-Whisper");
+        wakeRecognition = null;
+        if (state.enabled && state.standby && !miniActive) startCaptureLoop();
+      };
+      recognition.onend = () => {
+        if (wakeRecognition !== recognition) return;
+        wakeRecognition = null;
+        wakeRecognitionActive = false;
+        wakeRecognitionStarting = false;
+        if (state.enabled && state.standby && !miniActive && !wakeRecognitionDisabled) {
+          wakeRecognitionRestartTimer = setTimeout(() => {
+            wakeRecognitionRestartTimer = null;
+            startWakeRecognition();
+          }, 300);
+        } else if (state.enabled && state.standby && !miniActive && wakeRecognitionDisabled) {
+          startCaptureLoop();
+        }
+      };
+      wakeRecognitionStarting = true;
+      recognition.start();
+      return true;
+    } catch (error) {
+      wakeRecognitionStarting = false;
+      wakeRecognitionDisabled = true;
+      wakeRecognition = null;
+      diagnostic("Wake phrase browser non disponibile", error?.message || "fallback-Whisper");
+      return false;
+    }
+  }
 
   function miniState() { return state.speaking ? "speaking" : (state.busy ? "thinking" : "listening"); }
   function miniSync() {
@@ -215,6 +316,7 @@
   }
   function showMini() {
     if (miniActive) { miniTouch(); return; }
+    stopWakeRecognition();
     miniActive = true;
     document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: true } }));
     miniSync();
@@ -232,6 +334,9 @@
     clearPendingWake();
     clearConversationIdleTimer();
     document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
+    if (state.enabled && state.standby) {
+      if (!startWakeRecognition()) startCaptureLoop();
+    }
   }
 
   function standbyWanted() {
@@ -245,7 +350,9 @@
   }
 
   async function startStandby({ fromUserGesture = false } = {}) {
-    if (state.enabled || (!fromUserGesture && Date.now() < standbyRetryAt)) return;
+    if (state.enabled) return true;
+    if (!fromUserGesture && Date.now() < standbyRetryAt) return false;
+    diagnostic("Standby: avvio richiesto", fromUserGesture ? "Gesto utente" : "Avvio automatico");
     if (fromUserGesture) {
       // Un tentativo automatico può essere rifiutato dal browser perché manca
       // un gesto utente. Al primo tocco nella Home riproviamo dentro il gesto,
@@ -263,6 +370,12 @@
       state.standby = false;
       if (["NotAllowedError", "SecurityError"].includes(state.lastError)) standbyDenied = true;
       else standbyRetryAt = Date.now() + 15000;
+      diagnostic("Standby: avvio non riuscito", state.lastError || "Motivo non specificato");
+      return false;
+    } else {
+      diagnostic("Standby: microfono avviato", `AudioContext: ${state.audioContext?.state || "non disponibile"}`);
+      if (!startWakeRecognition()) diagnostic("Wake phrase browser non supportata", "Uso il percorso di compatibilità esistente.");
+      return true;
     }
   }
 
@@ -394,9 +507,23 @@
     }
   }
 
+  // iOS Safari può rifiutare la sintesi se il primo tentativo avviene dopo una richiesta
+  // di rete. Sblocchiamo il motore al primo gesto reale dell'utente, prima di ogni await.
+  let speechGesturePrimed = false;
+  document.addEventListener("pointerdown", () => {
+    if (speechGesturePrimed || !speechAvailable) return;
+    speechGesturePrimed = true;
+    primeSpeechSynthesisFromGesture();
+    try { window.speechSynthesis.getVoices?.(); } catch (_) {}
+  }, { capture: true, passive: true });
+
   // Diagnostic events remain available for debugging, but no status panel is shown.
   function diagnostic(stage, detail = "") {
     emit("diagnostic", { stage, detail: String(detail || "") });
+    // Diagnostica tecnica essenziale: non registra né stampa trascrizioni o contenuti vocali.
+    if (/^(?:Standby:|Microfono attivo|Microfono pronto|Audio in attesa|In ascolto|Registrazione avviata|Registrazione conclusa|Invio audio a Whisper|Trascrizione completata|ERRORE MICROFONO|ERRORE AVVIO REGISTRAZIONE|ERRORE REGISTRATORE|ERRORE TRASCRIZIONE|Registrazione non valida)/.test(stage)) {
+      console.info("[ENCLAVE VOICE][STANDBY]", stage);
+    }
   }
 
   function setOrbState() {
@@ -550,7 +677,8 @@
 
     const synth = window.speechSynthesis;
     try {
-      if (synth.speaking || synth.pending) synth.cancel();
+      // Non cancellare la frase muta di sblocco: su iOS deve completarsi
+      // nella coda prima della risposta reale, altrimenti Safari può restare muto.
       synth.resume?.();
     } catch (_) {}
 
@@ -597,97 +725,11 @@
     }
   }
 
-  async function startWorkerSpeech(token, message, options = {}) {
-    const speakFromVoice = window.EnclaveAI?.speakFromVoice;
-    const context = state.audioContext;
-    if (typeof speakFromVoice !== "function" || !context || context.state === "closed") {
-      startBrowserSpeech(token, message, options);
-      return;
-    }
-
-    let fallbackStarted = false;
-    const fallback = error => {
-      if (token !== state.speechToken || fallbackStarted) return;
-      fallbackStarted = true;
-      if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
-      state.speechStartTimer = null;
-      const errorDetail = [error?.code, error?.status ? `HTTP ${error.status}` : "", error?.message || String(error || "Errore TTS")]
-        .filter(Boolean).join(" · ");
-      console.error("[ENCLAVE VOICE][ELEVENLABS_TTS]", {
-        code: error?.code || "ELEVENLABS_TTS_FAILED",
-        httpStatus: error?.status || null,
-        message: error?.message || String(error || "Errore TTS"),
-        fallback: "browser-speech"
-      });
-      diagnostic("Sintesi vocale remota non disponibile", errorDetail + ". Uso la voce del browser.");
-      startBrowserSpeech(token, message, options);
-    };
-
-    // Se il Worker tarda, passiamo alla voce del browser invece di lasciare
-    // l'orbita in stato di riproduzione senza produrre audio.
-    state.speechStartTimer = setTimeout(() => {
-      fallback(new Error("Timeout del servizio vocale."));
-    }, 9000);
-
-    // Risposte lunghe: la prima frase viene sintetizzata a parte e parte subito;
-    // il resto viene richiesto in parallelo e riprodotto di seguito.
-    const chunks = splitSpeechChunks(message);
-    const ttsStart = performance.now();
-    // Una richiesta alla volta (la seconda parte solo quando la prima è tornata):
-    // niente richieste parallele al Worker, che potrebbero essere rifiutate.
-    const synthesize = async chunk => {
-      const audioBytes = await speakFromVoice(chunk);
-      if (!(audioBytes instanceof ArrayBuffer) || audioBytes.byteLength < 128) {
-        throw new Error("Il servizio vocale ha restituito un audio non valido.");
-      }
-      const buffer = await context.decodeAudioData(audioBytes.slice(0));
-      if (!buffer || !buffer.duration) throw new Error("Audio TTS vuoto.");
-      return buffer;
-    };
-    let previousChunk = Promise.resolve();
-    const decoded = chunks.map((chunk, index) => {
-      const promise = index === 0 ? synthesize(chunk) : previousChunk.then(() => synthesize(chunk), () => synthesize(chunk));
-      previousChunk = promise.catch(() => {});
-      return promise;
-    });
-    decoded.forEach(promise => promise.catch(() => {}));
-
-    let started = false;
-    try {
-      for (let i = 0; i < decoded.length; i++) {
-        const audioBuffer = await decoded[i];
-        if (token !== state.speechToken || fallbackStarted) return;
-        if (i === 0) turn.tts = Math.round(performance.now() - ttsStart);
-
-        if (context.state === "suspended") await context.resume();
-        if (token !== state.speechToken || fallbackStarted) return;
-        if (context.state !== "running") throw new Error("Il motore audio è sospeso.");
-
-        if (!started) {
-          started = true;
-          if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
-          state.speechStartTimer = null;
-          state.speechPrimed = true;
-          diagnostic("Voce avviata", "Riproduzione tramite Enclave Voice.");
-          emit("speaking", { active: true });
-          reportTurn("speech-start");
-        }
-        await new Promise(resolve => {
-          const source = context.createBufferSource();
-          source.buffer = audioBuffer;
-          source.connect(context.destination);
-          state.audioSource = source;
-          source.onended = resolve;
-          source.start(0);
-        });
-        if (token !== state.speechToken) return;
-      }
-      finishSpeech(token, options);
-    } catch (error) {
-      // Se la voce era già partita non si ripete tutto con la voce del browser.
-      if (started) { finishSpeech(token, options, error); return; }
-      fallback(error);
-    }
+  // La sintesi non passa più da ElevenLabs: usa direttamente il motore vocale
+  // locale del browser. Kokoro potrà essere innestato qui senza toccare l'Agent Engine.
+  function startWorkerSpeech(token, message, options = {}) {
+    if (token !== state.speechToken) return;
+    startBrowserSpeech(token, message, options);
   }
 
   function splitSpeechChunks(message) {
@@ -715,15 +757,11 @@
       try { state.audioSource.stop(); } catch (_) {}
       state.audioSource = null;
     }
-    if (speechAvailable) {
-      try {
-        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) window.speechSynthesis.cancel();
-      } catch (_) {}
-    }
-
+    // Non cancellare qui il primer silenzioso avviato dal gesto dell'utente:
+    // la risposta viene accodata dietro al primer, requisito importante su iOS.
     state.speaking = true;
     setOrbState();
-    diagnostic("Preparazione risposta vocale", message.slice(0, 180) + "\nSintesi remota: " + (typeof window.EnclaveAI?.speakFromVoice === "function" ? "disponibile" : "non disponibile"));
+    diagnostic("Preparazione risposta vocale", message.slice(0, 180) + "\nSintesi locale: voce del browser.");
     void startWorkerSpeech(token, message, options);
     return true;
   }
@@ -1906,7 +1944,7 @@
     const normalized = normalize(transcript);
     if (!normalized) return;
     if (!rewritten) state.lastTranscript = transcript; // la frase originale conserva maiuscole e accenti
-    emit("transcript", { transcript, normalized, source: "groq-whisper" });
+    emit("transcript", { transcript, normalized, source: "cloudflare-whisper" });
 
     // Bozza di messaggio in corso: la frase è il testo (o l'annullamento).
     if (pendingAction && await handlePendingAction(transcript)) return;
@@ -2034,7 +2072,7 @@
       emit("answer", { answer });
       return speak(answer);
     } catch (error) {
-      console.error("[ENCLAVE VOICE][ENCLAVEAI_GROQ]", {
+      console.error("[ENCLAVE VOICE][ENCLAVEAI_NVIDIA]", {
         code: error?.code || "ENCLAVEAI_REQUEST_FAILED",
         httpStatus: error?.status || null,
         message: error?.message || String(error)
@@ -2081,7 +2119,7 @@
       diagnostic("Trascrizione completata", transcript ? transcript.slice(0, 220) : "Whisper ha restituito testo vuoto.");
       if (transcript) await processTranscript(transcript);
     } catch (error) {
-      console.error("[ENCLAVE VOICE][WHISPER_GROQ]", {
+      console.error("[ENCLAVE VOICE][WHISPER_CLOUDFLARE]", {
         code: error?.code || "WHISPER_TRANSCRIPTION_FAILED",
         httpStatus: error?.status || null,
         message: error?.message || String(error)
@@ -2291,6 +2329,15 @@
     const rms = Math.sqrt(sum / data.length);
     const now = performance.now();
 
+    // Durante lo standby il browser riconosce la wake phrase: non creare registrazioni
+    // e non inviare frammenti di parlato a Whisper prima dell'attivazione.
+    if (state.standby && !miniActive && !wakeRecognitionDisabled &&
+        (wakeRecognitionActive || wakeRecognitionStarting || wakeRecognitionRestartTimer)) {
+      state.speechStartedAt = 0;
+      state.raf = requestAnimationFrame(captureFrame);
+      return;
+    }
+
     if (!state.recorder) {
       state.noiseFloor = state.noiseFloor * 0.96 + Math.min(rms, 0.04) * 0.04;
       // In attesa di «Ehi Enclave» si carica solo parlato chiaro (meno rumore inviato).
@@ -2325,24 +2372,29 @@
     state.speechStartedAt = 0;
     if (state.pcm) { state.pcm.ring = []; state.pcm.ringSamples = 0; }
     setOrbState();
-    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 0,7 secondi di silenzio.");
+    diagnostic("In ascolto", "Parla normalmente. La frase viene inviata dopo circa 1,8 secondi di silenzio.");
     emit("listening", { active: true });
     state.raf = requestAnimationFrame(captureFrame);
   }
 
   async function startVoice(options = {}) {
     if (state.enabled) return true;
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !AudioContextClass || !speechAvailable) {
+    // Input audio e sintesi vocale sono capacità indipendenti: l'assenza di
+    // speechSynthesis non deve impedire di concedere il microfono o trascrivere.
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !AudioContextClass) {
       hub.classList.add("voice-unavailable-pulse");
       setTimeout(() => hub.classList.remove("voice-unavailable-pulse"), 550);
-      const reason = !window.isSecureContext ? "insecure-context" : !navigator.mediaDevices?.getUserMedia ? "microphone-api-unavailable" : !window.MediaRecorder ? "media-recorder-unavailable" : !AudioContextClass ? "audio-context-unavailable" : "unsupported-speech-synthesis";
+      const reason = !window.isSecureContext ? "insecure-context" : !navigator.mediaDevices?.getUserMedia ? "microphone-api-unavailable" : !window.MediaRecorder ? "media-recorder-unavailable" : "audio-context-unavailable";
       emit("unavailable", { reason });
       return false;
     }
 
     // Prime synthesis only when activation came from a real user gesture.
     // FUTURE auto-start may happen during page initialization without a gesture.
-    if (!options.automatic || navigator.userActivation?.isActive === true) {
+    if ((!options.automatic || navigator.userActivation?.isActive === true) && !speechGesturePrimed) {
+      // Il listener pointerdown globale potrebbe aver già inizializzato il motore
+      // durante lo stesso gesto: non cancellare e ricreare il primer su iOS.
+      speechGesturePrimed = true;
       primeSpeechSynthesisFromGesture();
     }
 
@@ -2391,7 +2443,7 @@
       if (context.state === "running") startCaptureLoop();
       else diagnostic("Microfono pronto", "Tocca una volta la schermata FUTURE per attivare l'ascolto su questo browser.");
       state.starting = false;
-      emit("started", { capabilities: { mediaRecorder: true, transcription: true, speechSynthesis: true, mimeType: chooseMimeType() || "browser-default" } });
+      emit("started", { capabilities: { mediaRecorder: true, transcription: true, speechSynthesis: speechAvailable, mimeType: chooseMimeType() || "browser-default" } });
       return true;
     } catch (error) {
       console.error("Enclave Voice microphone:", error);
@@ -2411,8 +2463,10 @@
   }
 
   function stopVoice(reason = "manual") {
-    hideMini();
     state.standby = false;
+    stopWakeRecognition();
+    wakeRecognitionDisabled = false;
+    hideMini();
     state.enabled = false;
     state.starting = false;
     state.inConversation = false;
@@ -2458,10 +2512,9 @@
 
   // Qualsiasi primo tocco dentro FUTURE sblocca AudioContext e sintesi vocale
   // sui browser mobili che richiedono un'interazione esplicita.
-  hub.addEventListener("pointerdown", event => {
+  function handleFutureHubPointerDown(event) {
     if (!state.enabled) {
-      // Se il browser ha bloccato l'avvio automatico, il primo tocco su FUTURE
-      // avvia Voice con un gesto utente. Il tap sull'orb resta il suo toggle.
+      // Solo FUTURE può avviare la propria sessione con un tocco sullo sfondo.
       if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") === "true" &&
           hub.classList.contains("is-voice-ready") &&
           !(orbButton && (event.target === orbButton || orbButton.contains(event.target)))) {
@@ -2477,7 +2530,20 @@
         .catch(error => diagnostic("AudioContext sospeso", error?.message || error));
     }
     if (!state.speechPrimed) primeSpeechSynthesisFromGesture();
-  }, { capture: true, passive: true });
+  }
+
+  function resumeVoiceAfterForeground(source) {
+    if (document.hidden) return;
+    setTimeout(() => {
+      if (document.hidden) return;
+      if (autoListenAllowed() && localStorage.getItem("enclaveFutureMode") !== "true") {
+        diagnostic("Standby: ripresa in primo piano", source);
+        superviseStandby();
+      } else if (!state.enabled) {
+        scheduleAutoStart();
+      }
+    }, 250);
+  }
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && state.enabled) {
@@ -2485,8 +2551,13 @@
       stopVoice("page-hidden");
       return;
     }
-    if (!document.hidden && !state.enabled) scheduleAutoStart();
+    if (!document.hidden) resumeVoiceAfterForeground("visibilitychange");
   });
+
+  // Safari/iOS può ripristinare una pagina sospesa senza un normale ciclo
+  // visibilitychange. pageshow e focus coprono il ritorno da PWA/app switch.
+  window.addEventListener("pageshow", () => resumeVoiceAfterForeground("pageshow"));
+  window.addEventListener("focus", () => resumeVoiceAfterForeground("focus"));
 
   document.addEventListener("enclave:future-mode-change", event => {
     if (event.detail?.enabled) {
@@ -2500,15 +2571,36 @@
     }
   });
 
+  // FUTURE è opzionale per la modalità normale: colleghiamo il suo hub solo quando
+  // esiste. La sessione mini-orb e lo standby funzionano anche senza questo elemento.
+  let futureHubClassObserver = null;
+  function bindFutureHub(nextHub) {
+    if (!nextHub || boundFutureHub === nextHub) return;
+    hub = nextHub;
+    boundFutureHub = nextHub;
+    hub.addEventListener("pointerdown", handleFutureHubPointerDown, { capture: true, passive: true });
+    if (futureHubClassObserver) futureHubClassObserver.disconnect();
+    futureHubClassObserver = new MutationObserver(() => {
+      if (!state.enabled && hub.classList.contains("is-voice-ready")) scheduleAutoStart();
+    });
+    futureHubClassObserver.observe(hub, { attributes: true, attributeFilter: ["class"] });
+    scheduleAutoStart();
+  }
+
+  if (document.getElementById("futureHub")) {
+    bindFutureHub(document.getElementById("futureHub"));
+  } else {
+    const futureHubCreationObserver = new MutationObserver(() => {
+      const futureHub = document.getElementById("futureHub");
+      if (!futureHub) return;
+      futureHubCreationObserver.disconnect();
+      bindFutureHub(futureHub);
+    });
+    futureHubCreationObserver.observe(document.documentElement || document, { childList: true, subtree: true });
+  }
+
   // Se l'app viene aperta con FUTURE già selezionata, avvia Voice all'ingresso.
   scheduleAutoStart();
-
-  // Copre anche il caso in cui la schermata Home diventi visibile dopo il login
-  // e FUTURE completi la propria animazione qualche istante più tardi.
-  const futureHubObserver = new MutationObserver(() => {
-    if (!state.enabled && hub.classList.contains("is-voice-ready")) scheduleAutoStart();
-  });
-  futureHubObserver.observe(hub, { attributes: true, attributeFilter: ["class"] });
 
   // Il consenso viene letto dal profilo dopo il login o confermato nella schermata
   // informativa: se Future Mode è già aperto, tenta ora l'avvio automatico.
@@ -2519,6 +2611,9 @@
   window.EnclaveVoice = Object.freeze({
     speak,
     start: startVoice,
+    // Chiamato sincronicamente dal pulsante di conferma privacy: conserva il gesto utente
+    // necessario a iOS per richiedere il microfono e inizializzare la sintesi vocale.
+    activateFromConsentGesture: () => startStandby({ fromUserGesture: true }),
     stop: stopVoice,
     toggle: toggleVoice,
     get isListening() { return state.listening; },
@@ -2528,19 +2623,12 @@
     get lastTranscript() { return state.lastTranscript; },
     get lastError() { return state.lastError; },
     get capabilities() {
-      return { mediaRecorder: !!window.MediaRecorder, transcription: !!window.EnclaveAI?.transcribeFromVoice, speechSynthesis: speechAvailable, remoteTTS: typeof window.EnclaveAI?.speakFromVoice === "function", secureContext: !!window.isSecureContext };
+      return { mediaRecorder: !!window.MediaRecorder, transcription: !!window.EnclaveAI?.transcribeFromVoice, speechSynthesis: speechAvailable, remoteTTS: false, localBrowserTTS: speechAvailable, secureContext: !!window.isSecureContext };
     }
   });
   }
 
-  if (document.getElementById("futureHub")) {
-    initializeEnclaveVoice();
-  } else {
-    const hubObserver = new MutationObserver(() => {
-      if (!document.getElementById("futureHub")) return;
-      hubObserver.disconnect();
-      initializeEnclaveVoice();
-    });
-    hubObserver.observe(document.documentElement || document, { childList: true, subtree: true });
-  }
+  // Inizializza subito Enclave Voice: la modalità normale non aspetta FUTURE.
+  // L'eventuale hub FUTURE viene collegato in modo indipendente più avanti.
+  initializeEnclaveVoice();
 })();
