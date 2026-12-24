@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createEnclaveAIGatewayClient } from "../enclave-ai-gateway-client.js";
+
+const conversationId = "conversation-preview";
+function makeClient({ response = {}, dispatch = async () => {}, verify = async () => ({ verified: true, reference: "pwa:chat:uid-1" }), statusCode = 200 } = {}) {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+        calls.push({ url, init, body: JSON.parse(init.body) });
+        if (url.endsWith("/v1/chat")) return new Response(JSON.stringify(response), { status: statusCode, headers: { "content-type": "application/json" } });
+        if (url.endsWith("/v1/actions/claim")) {
+            const body = JSON.parse(init.body);
+            return new Response(JSON.stringify({
+                ticket_id: body.ticket_id,
+                conversation_id: conversationId,
+                tool: "open_chat",
+                step_index: 0,
+                arguments: { recipient_uid: "uid-1", recipient_name: "Luca" }
+            }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const client = createEnclaveAIGatewayClient({
+        gatewayUrl: "https://gateway.test",
+        getIdToken: async () => "firebase-token",
+        getConversationId: () => conversationId,
+        getMode: () => "future",
+        dispatch,
+        verify,
+        fetchImpl
+    });
+    return { client, calls };
+}
+
+test("sends authenticated natural-language request to the new Gateway", async () => {
+    const { client, calls } = makeClient({ response: { status: "completed", answer: "Ciao!" } });
+    const result = await client.chat("Ciao Enclave");
+    assert.equal(result.answer, "Ciao!");
+    assert.equal(calls[0].url, "https://gateway.test/v1/chat");
+    assert.equal(calls[0].body.content, "Ciao Enclave");
+    assert.equal(calls[0].body.mode, "future");
+    assert.equal(calls[0].body.conversation_id, conversationId);
+    assert.equal(calls[0].init.headers.Authorization, "Bearer firebase-token");
+});
+
+test("claims and executes only Gateway-issued client tickets", async () => {
+    let dispatched = 0;
+    const { client, calls } = makeClient({
+        response: {
+            status: "plan_ready",
+            answer: "Piano pronto",
+            client_execution: { status: "tickets_issued", count: 1 },
+            client_actions: [{ ticket_id: "123e4567-e89b-42d3-a456-426614174000", tool: "open_chat", step_index: 0 }]
+        },
+        dispatch: async () => { dispatched += 1; }
+    });
+    const result = await client.chat("Apri la chat con Luca");
+    assert.equal(dispatched, 1);
+    assert.equal(result.actionsExecuted, 1);
+    assert.match(result.answer, /Ho aperto la chat/);
+    assert.equal(calls.length, 3);
+    assert.ok(calls.some(call => call.url.endsWith("/v1/actions/claim")));
+    assert.ok(calls.some(call => call.url.endsWith("/v1/actions/report")));
+});
+
+test("does not execute plans when the Gateway has not issued supported tickets", async () => {
+    let dispatched = false;
+    const { client } = makeClient({
+        response: {
+            status: "plan_ready",
+            answer: "Piano pronto",
+            client_execution: { status: "unsupported_plan", message: "Azione non ancora collegata." }
+        },
+        dispatch: async () => { dispatched = true; }
+    });
+    const result = await client.chat("Cancella la conversazione");
+    assert.equal(dispatched, false);
+    assert.equal(result.actionsExecuted, 0);
+    assert.match(result.answer, /non ancora collegata/);
+});
+
+test("never executes an action while explicit confirmation UI is pending", async () => {
+    let dispatched = false;
+    const { client } = makeClient({
+        response: { status: "awaiting_confirmation", answer: "Conferma richiesta." },
+        dispatch: async () => { dispatched = true; }
+    });
+    const result = await client.chat("Elimina la chat");
+    assert.equal(dispatched, false);
+    assert.match(result.answer, /non ho eseguito/);
+});
+
+test("does not silently fall back when the new Gateway is not configured", async () => {
+    const client = createEnclaveAIGatewayClient({
+        gatewayUrl: "",
+        getIdToken: async () => "firebase-token",
+        getConversationId: () => conversationId,
+        dispatch: async () => {},
+        verify: async () => ({ verified: true, reference: "test" }),
+        fetchImpl: async () => { throw new Error("should not fetch"); }
+    });
+    await assert.rejects(() => client.chat("Ciao"), /Gateway EnclaveAI non è ancora configurato/);
+});
+
+test("surfaces Gateway errors without falling back to the legacy Worker", async () => {
+    const { client } = makeClient({
+        response: { error: { code: "AGENT_ENGINE_UNAVAILABLE" } },
+        statusCode: 502
+    });
+    await assert.rejects(() => client.chat("Ciao"), /AGENT_ENGINE_UNAVAILABLE/);
+});
