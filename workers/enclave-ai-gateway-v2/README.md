@@ -7,6 +7,7 @@ Isolated public edge gateway for the new Python Agent Engine. It is not deployed
 - Service Binding: ENCLAVE_AI_ENGINE -> enclave-ai-engine.
 - Durable Object binding: ENCLAVE_AI_CONVERSATIONS -> EnclaveConversationStore (SQLite-backed migration `v1`).
 - FIREBASE_API_KEY: Firebase project's existing Web API key, configured as a Worker variable.
+- FIREBASE_PROJECT_ID: `enclave-v2` (public project identifier, not a secret).
 - GATEWAY_SHARED_SECRET: random secret configured independently as a secret on Gateway and Core; never commit it.
 - ALLOWED_ORIGINS: comma-separated exact browser origins. The initial config includes the Enclave GitHub Pages origin only.
 
