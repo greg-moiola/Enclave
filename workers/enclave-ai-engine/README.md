@@ -10,6 +10,8 @@ Private Python Worker for the EnclaveAI rebuild. This directory is isolated from
 - Agent response envelope with explicit failure states.
 - Server-owned tool policy catalogue; unknown tools and missing permissions are blocked.
 - Shared-secret check intended for the private Gateway-to-Core Service Binding.
+- Consent-first memory admission policy with category, purpose, scope, origin and sensitivity-review checks (no persistence yet).
+- Mode-independent voice state, event and error contracts for Normal Mode and Future Mode.
 - Health endpoint.
 
 ## Not enabled yet
@@ -28,6 +30,7 @@ Workers AI calls may incur usage charges, including during local development. Do
 
 1. Gateway: Firebase ID token verification, origin/account checks, rate limits and Service Binding.
 2. Structured intent and plan schema, followed by deterministic tool dispatch.
-3. Consent-aware memory adapters backed by a durable Cloudflare storage service.
-4. Shared Normal/Future voice bridge and typed diagnostics.
-5. Integration and device acceptance tests before any production promotion.
+3. Durable conversation context and consent-aware memory storage adapters.
+4. Structured planner, verified tool registry and deterministic execution adapters.
+5. Shared Normal/Future voice bridge and typed diagnostics.
+6. Integration and device acceptance tests before any production promotion.
