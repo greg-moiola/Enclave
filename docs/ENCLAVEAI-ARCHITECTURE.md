@@ -137,7 +137,7 @@ Never expose Firebase secrets, provider credentials or internal authorization ma
 ## Deployment and preservation rules
 
 - This branch is the sole development workspace for the EnclaveAI rebuild.
-- Keep the existing Enclave PWA shell and legacy AI runtime available only as a temporary compatibility/fallback layer until the replacement passes acceptance tests.
+- Keep the Enclave PWA shell and its messaging infrastructure. Do not retain the old chat/reasoning runtime as an automatic fallback. The new Gateway is the sole chat and voice reasoning path in this development branch.
 - Do not rotate Firebase or Cloudflare credentials as part of cleanup.
 - Do not delete Firebase data, R2 media, notification, scheduler, storage or proactivity services without verified dependency analysis.
 - Use isolated test resources and explicit rollback checkpoints.
@@ -175,3 +175,14 @@ Commit counts or ancestry are not acceptance criteria. Completion is measured by
 8. PC and supported PWA tests pass.
 9. Existing Enclave functionality remains unchanged.
 10. No release is promoted to production until all relevant gates pass.
+
+
+## Migration execution status — 2026-12-24
+
+- The browser-side multi-round legacy agent (js/enclave-agent-engine.js) has been deleted from this branch.
+- The PWA text-chat and voice-answer paths now call only the new Gateway client. There is no automatic fallback to the old Groq chat Worker.
+- The legacy workers/enclave-ai/worker.js Groq chat/tool-calling handler and its old tool catalogue have been removed from this branch. Its image-analysis and image-generation endpoints remain temporarily isolated as visual services; they are not the EnclaveAI reasoning engine.
+- The existing Cloudflare production Workers have not been changed by these repository edits. The old production enclave-ai and enclave-voice deployments remain untouched until the new preview stack is deployed and verified.
+- The enclave-voice Worker is currently used by the PWA for speech transcription and speech synthesis. Its deployed legacy voice-chat endpoint has not yet been removed; the development PWA no longer calls it for reasoning.
+- The new Gateway URL is configured for the preview Worker name, but the Gateway and Python Core still need a preview deployment and binding/secret validation before the branch can be tested end to end.
+- The new Agent Engine currently supports natural-language conversation and a limited set of client-side chat/draft actions. Confirmation UI, the broader Enclave tool catalog, memory/calendar/reminders, and complete NEXUS integration remain migration work.
