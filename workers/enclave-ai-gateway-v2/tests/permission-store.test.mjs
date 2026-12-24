@@ -93,6 +93,7 @@ test("confirmation record requires a bounded, allowlisted plan", async () => {
   const created = await callPath(instance, "/confirmations", "POST", {
     confirmation_id: confirmationId,
     steps: sampleSteps,
+    content: "Invia il messaggio a Luca.",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(created.status, 201);
@@ -103,6 +104,7 @@ test("confirmation must be explicitly approved and can be consumed only once", a
   const created = await callPath(instance, "/confirmations", "POST", {
     confirmation_id: confirmationId,
     steps: sampleSteps,
+    content: "Invia il messaggio a Luca.",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(created.status, 201);
@@ -123,6 +125,7 @@ test("confirmation must be explicitly approved and can be consumed only once", a
   });
   assert.equal(consumed.status, 200);
   assert.deepEqual((await consumed.json()).steps, sampleSteps);
+  assert.equal((await consumed.clone().json()).content, "Invia il messaggio a Luca.");
 
   const replay = await callPath(instance, "/confirmations/consume", "POST", {
     confirmation_id: confirmationId,
@@ -136,6 +139,7 @@ test("confirmation cannot be approved after expiry or with implicit consent", as
   const created = await callPath(instance, "/confirmations", "POST", {
     confirmation_id: expiredId,
     steps: sampleSteps,
+    content: "Invia il messaggio a Luca.",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(created.status, 201);
