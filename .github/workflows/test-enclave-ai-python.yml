@@ -1,0 +1,34 @@
+name: Test EnclaveAI Python Worker
+
+on:
+  push:
+    branches:
+      - enclaveai-python-engine
+    paths:
+      - "workers/enclave-ai-python/**"
+      - ".github/workflows/test-enclave-ai-python.yml"
+  pull_request:
+    branches:
+      - enclaveai-python-engine
+    paths:
+      - "workers/enclave-ai-python/**"
+      - ".github/workflows/test-enclave-ai-python.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: Check Python syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Compile Python source
+        run: python -m compileall -q workers/enclave-ai-python/src
