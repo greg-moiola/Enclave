@@ -10762,6 +10762,32 @@ function messagesForEnclaveAI(messages) {
         }));
 }
 
+function normalizeEnclaveAIAction(action) {
+    if (!action || typeof action !== "object" || Array.isArray(action)) return null;
+
+    // Il Worker restituisce le function call nel formato OpenAI:
+    // { name, arguments }. L'Agent Engine e l'esecutore client usano invece:
+    // { type, ...parametri }. Normalizziamo qui per chat e voce, mantenendo
+    // compatibilità anche con le risposte legacy già nel formato client.
+    const type = typeof action.type === "string" && action.type.trim()
+        ? action.type.trim()
+        : typeof action.name === "string" ? action.name.trim() : "";
+    if (!type) return null;
+
+    const nestedArgs = action.args && typeof action.args === "object" && !Array.isArray(action.args)
+        ? action.args
+        : action.arguments && typeof action.arguments === "object" && !Array.isArray(action.arguments)
+            ? action.arguments
+            : {};
+    const directArgs = { ...action };
+    delete directArgs.type;
+    delete directArgs.name;
+    delete directArgs.args;
+    delete directArgs.arguments;
+
+    return { ...nestedArgs, ...directArgs, type };
+}
+
 async function requestEnclaveAIAnswer(idToken, messages) {
     const response = await fetch(ENCLAVE_AI_WORKER_URL, {
         method: "POST",
@@ -10782,9 +10808,10 @@ async function requestEnclaveAIAnswer(idToken, messages) {
         error.status = response.status;
         throw error;
     }
-    const actions = Array.isArray(result.actions)
-        ? result.actions.filter(action => action && typeof action === "object")
+    const rawActions = Array.isArray(result.actions)
+        ? result.actions
         : result.action && typeof result.action === "object" ? [result.action] : [];
+    const actions = rawActions.map(normalizeEnclaveAIAction).filter(Boolean);
     return {
         answer: typeof result.answer === "string" ? result.answer.trim() : "",
         action: actions.length === 1 ? actions[0] : null,
