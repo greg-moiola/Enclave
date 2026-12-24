@@ -2,6 +2,7 @@ const MAX_MESSAGES = 8;
 const MAX_MESSAGE_CHARS = 8_000;
 const MAX_TOTAL_CHARS = 16_000;
 const MAX_REQUEST_IDS = 64;
+const HISTORY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -25,6 +26,11 @@ export class EnclaveConversationStore {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/history") {
+      const expiresAt = await this.state.storage.get("expires_at");
+      if (typeof expiresAt === "number" && expiresAt <= Date.now()) {
+        await this.state.storage.deleteAll();
+        return json({ messages: [] });
+      }
       const messages = await this.state.storage.get("messages") || [];
       return json({ messages: messages.slice(-MAX_MESSAGES) });
     }
@@ -51,6 +57,7 @@ export class EnclaveConversationStore {
         next.shift();
       }
       await txn.put("messages", next);
+      await txn.put("expires_at", Date.now() + HISTORY_TTL_MS);
       await txn.put("request_ids", [...recentIds, payload.request_id].slice(-MAX_REQUEST_IDS));
       return { duplicate: false };
     });
