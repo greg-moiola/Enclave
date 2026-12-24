@@ -11,7 +11,8 @@ Private Python Worker for the EnclaveAI rebuild. This directory is isolated from
 - Server-owned tool registry with strict argument schemas; unknown tools and extra or missing arguments are blocked.
 - Structured intent planner that distinguishes normal conversation, clarification requests and multi-step action proposals. Proposed plans are validated but never executed.
 - Bounded context assembler that accepts only server-supplied user/assistant turns and rejects system-role or malformed history.
-- Deterministic authorization gate for every proposed tool: server-granted permissions, unique recipient resolution and explicit confirmation are checked separately.\n- Bounded sequential ActionExecutor primitive: only injected trusted adapters can run; each step receives a server-generated idempotency key, execution stops on first failure, and unverified results are never reported as success. Missing grants fail closed.
+- Deterministic authorization gate for every proposed tool: server-granted permissions, unique recipient resolution and explicit confirmation are checked separately.
+- Bounded sequential ActionExecutor primitive: only injected trusted adapters can run; each step receives a server-generated idempotency key, execution stops on first failure, and unverified results are never reported as success. Missing grants fail closed.
 - Shared-secret check intended for the private Gateway-to-Core Service Binding.
 - Consent-first memory admission policy with category, purpose, scope, origin and sensitivity-review checks (no persistence yet).
 - Mode-independent voice state, event and error contracts for Normal Mode and Future Mode.
