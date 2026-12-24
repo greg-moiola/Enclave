@@ -1,6 +1,12 @@
 name: Deploy EnclaveAI Python Worker
 
 on:
+  push:
+    branches:
+      - enclaveai-python-engine
+    paths:
+      - "workers/enclave-ai-python/**"
+      - ".github/workflows/deploy-enclave-ai-python.yml"
   workflow_dispatch:
 
 permissions:
@@ -8,7 +14,8 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy Python Agent Engine
+    if: ${{ vars.CLOUDFLARE_DEPLOY_ENABLED == 'true' }}
+    name: Validate and deploy Python Agent Engine
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -27,6 +34,17 @@ jobs:
 
       - name: Install Python Worker tooling
         run: uv sync
+
+      - name: Validate Python syntax
+        run: uv run python -m compileall -q src
+
+      - name: Verify Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add the CLOUDFLARE_ACCOUNT_ID repository variable."; exit 1; }
 
       - name: Deploy to Cloudflare
         run: uv run pywrangler deploy
