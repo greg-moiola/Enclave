@@ -10,6 +10,8 @@ Private Python Worker for the EnclaveAI rebuild. This directory is isolated from
 - Agent response envelope with explicit failure states.
 - Server-owned tool registry with strict argument schemas; unknown tools and extra or missing arguments are blocked.
 - Structured intent planner that distinguishes normal conversation, clarification requests and multi-step action proposals. Proposed plans are validated but never executed.
+- Bounded context assembler that accepts only server-supplied user/assistant turns and rejects system-role or malformed history.
+- Deterministic authorization gate for every proposed tool: server-granted permissions, unique recipient resolution and explicit confirmation are checked separately. Missing grants fail closed.
 - Shared-secret check intended for the private Gateway-to-Core Service Binding.
 - Consent-first memory admission policy with category, purpose, scope, origin and sensitivity-review checks (no persistence yet).
 - Mode-independent voice state, event and error contracts for Normal Mode and Future Mode.
@@ -30,7 +32,7 @@ Workers AI calls may incur usage charges, including during local development. Do
 ## Next slices
 
 1. Gateway: Firebase ID token verification, origin/account checks, rate limits and Service Binding.
-2. Structured intent and plan schema, followed by deterministic tool dispatch.
+2. Enclave directory resolver for unique recipient IDs and trusted permission/confirmation storage.
 3. Durable conversation context and consent-aware memory storage adapters.
 4. Structured planner, verified tool registry and deterministic execution adapters.
 5. Shared Normal/Future voice bridge and typed diagnostics.
