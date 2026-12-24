@@ -350,7 +350,8 @@
   }
 
   async function startStandby({ fromUserGesture = false } = {}) {
-    if (state.enabled || (!fromUserGesture && Date.now() < standbyRetryAt)) return;
+    if (state.enabled) return true;
+    if (!fromUserGesture && Date.now() < standbyRetryAt) return false;
     diagnostic("Standby: avvio richiesto", fromUserGesture ? "Gesto utente" : "Avvio automatico");
     if (fromUserGesture) {
       // Un tentativo automatico può essere rifiutato dal browser perché manca
@@ -370,9 +371,11 @@
       if (["NotAllowedError", "SecurityError"].includes(state.lastError)) standbyDenied = true;
       else standbyRetryAt = Date.now() + 15000;
       diagnostic("Standby: avvio non riuscito", state.lastError || "Motivo non specificato");
+      return false;
     } else {
       diagnostic("Standby: microfono avviato", `AudioContext: ${state.audioContext?.state || "non disponibile"}`);
       if (!startWakeRecognition()) diagnostic("Wake phrase browser non supportata", "Uso il percorso di compatibilità esistente.");
+      return true;
     }
   }
 
@@ -2376,10 +2379,12 @@
 
   async function startVoice(options = {}) {
     if (state.enabled) return true;
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !AudioContextClass || !speechAvailable) {
+    // Input audio e sintesi vocale sono capacità indipendenti: l'assenza di
+    // speechSynthesis non deve impedire di concedere il microfono o trascrivere.
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !AudioContextClass) {
       hub.classList.add("voice-unavailable-pulse");
       setTimeout(() => hub.classList.remove("voice-unavailable-pulse"), 550);
-      const reason = !window.isSecureContext ? "insecure-context" : !navigator.mediaDevices?.getUserMedia ? "microphone-api-unavailable" : !window.MediaRecorder ? "media-recorder-unavailable" : !AudioContextClass ? "audio-context-unavailable" : "unsupported-speech-synthesis";
+      const reason = !window.isSecureContext ? "insecure-context" : !navigator.mediaDevices?.getUserMedia ? "microphone-api-unavailable" : !window.MediaRecorder ? "media-recorder-unavailable" : "audio-context-unavailable";
       emit("unavailable", { reason });
       return false;
     }
@@ -2438,7 +2443,7 @@
       if (context.state === "running") startCaptureLoop();
       else diagnostic("Microfono pronto", "Tocca una volta la schermata FUTURE per attivare l'ascolto su questo browser.");
       state.starting = false;
-      emit("started", { capabilities: { mediaRecorder: true, transcription: true, speechSynthesis: true, mimeType: chooseMimeType() || "browser-default" } });
+      emit("started", { capabilities: { mediaRecorder: true, transcription: true, speechSynthesis: speechAvailable, mimeType: chooseMimeType() || "browser-default" } });
       return true;
     } catch (error) {
       console.error("Enclave Voice microphone:", error);
