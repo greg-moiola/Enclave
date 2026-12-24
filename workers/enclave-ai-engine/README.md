@@ -39,7 +39,7 @@ Implemented foundations:
 - Unit tests for Python policies and the permission Durable Object.
 
 Still missing before the new engine can be used by Enclave:
-1. Durable server-side confirmation records and one-time confirmation consumption.
+1. Gateway/DO storage primitives for bounded confirmation plans, explicit approval, expiry and one-time consumption are implemented and unit-tested; the authenticated user-facing confirmation route and Core handoff are still missing.
 2. End-to-end Gateway-to-Core integration tests in a Cloudflare-compatible runtime.
 3. Production-grade Enclave tool adapters wired into the Python executor, including verified outcomes.
 4. Active frontend transport to the Gateway; the current UI still calls the legacy browser-side `runEnclaveAgent`.
