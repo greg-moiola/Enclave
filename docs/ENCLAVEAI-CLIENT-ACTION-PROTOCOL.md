@@ -1,6 +1,6 @@
 # EnclaveAI Client Action Protocol
 
-Status: implementation contract for the next migration stage  
+Status: Durable Object ticket storage and authenticated Gateway ticket routes implemented; frontend adapters remain pending  
 Branch: `enclaveai-architecture`
 
 ## Purpose
@@ -58,12 +58,12 @@ The model cannot select an execution location or provide a callback name. Tool-t
 
 ## Initial rollout order
 
-1. Implement and test ticket storage, expiry, atomic claim, and one-time result reporting in the conversation Durable Object.
-2. Add authenticated Gateway claim/report routes with strict body limits, rate limits, and origin checks.
-3. Add a client adapter registry for `open_chat` and `prepare_message` only. These are non-sending UI actions.
-4. Connect Gateway response dispatch to the frontend while retaining the legacy AI path as rollback.
-5. Add Firebase idempotency and read-back verification before enabling reminders or message sending.
-6. Enable destructive actions only after a separate recovery and confirmation review.
+1. [x] Implement and test ticket storage, expiry, atomic claim, and one-time result reporting in the conversation Durable Object.
+2. [x] Add authenticated Gateway claim/report routes with strict body limits, per-user rate limits, and origin checks. Tickets are issued only for a complete `plan_ready` plan containing `open_chat` and/or `prepare_message` steps.
+3. [ ] Add a client adapter registry for `open_chat` and `prepare_message` only. These are non-sending UI actions.
+4. [ ] Connect Gateway response dispatch to the frontend while retaining the legacy AI path as rollback.
+5. [ ] Add Firebase idempotency and read-back verification before enabling reminders or message sending.
+6. [ ] Enable destructive actions only after a separate recovery and confirmation review.
 
 ## Explicit non-goals
 
