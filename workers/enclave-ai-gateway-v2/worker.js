@@ -280,6 +280,63 @@ async function handleConfirmationApproval(request, env, cors) {
   return json(result, coreResponse.status, cors);
 }
 
+async function issueClientActionTickets(conversationStub, conversationId, requestId, result) {
+  if (result?.status !== "plan_ready" || !Array.isArray(result.plan?.steps) || !result.plan.steps.length) return;
+  const allowedTools = new Set(["open_chat", "prepare_message"]);
+  const steps = result.plan.steps;
+  const valid = steps.every((step) => {
+    if (!step || !allowedTools.has(step.tool) || !step.arguments || typeof step.arguments !== "object" || Array.isArray(step.arguments)) return false;
+    if (typeof step.arguments.recipient_uid !== "string" || !step.arguments.recipient_uid.trim() || typeof step.arguments.recipient_name !== "string" || !step.arguments.recipient_name.trim()) return false;
+    return step.tool !== "prepare_message" || (typeof step.arguments.message === "string" && step.arguments.message.trim().length > 0);
+  });
+  if (!valid) {
+    result.client_execution = { status: "unsupported_plan", message: "Il piano contiene passaggi non ancora collegati a un adattatore client sicuro." };
+    return;
+  }
+  const issued = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const args = { recipient_uid: step.arguments.recipient_uid, recipient_name: step.arguments.recipient_name };
+    if (step.tool === "prepare_message") args.message = step.arguments.message;
+    const ticketId = crypto.randomUUID();
+    const expiresAt = Date.now() + 2 * 60 * 1000;
+    const stored = await conversationStub.fetch("https://conversation.internal/actions", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket_id: ticketId, tool: step.tool, conversation_id: conversationId, request_id: requestId, step_index: index, idempotency_key: crypto.randomUUID(), expires_at: expiresAt, arguments: args }),
+    });
+    if (!stored.ok) throw new Error("ACTION_TICKET_WRITE_FAILED");
+    issued.push({ ticket_id: ticketId, step_index: index, tool: step.tool, recipient_name: step.arguments.recipient_name, reason: step.reason, expires_at: expiresAt });
+  }
+  result.client_actions = issued;
+  result.client_execution = { status: "tickets_issued", count: issued.length, expires_at: Math.min(...issued.map((item) => item.expires_at)) };
+}
+
+async function handleClientActionRoute(request, env, cors, action) {
+  if (!env.FIREBASE_API_KEY || !env.ENCLAVE_AI_CONVERSATIONS || !env.ENCLAVE_AI_LIMITER) return json({ error: { code: "CLIENT_ACTION_SERVICE_NOT_CONFIGURED" } }, 503, cors);
+  const token = bearerToken(request);
+  if (!token || token.length > 8_192) return json({ error: { code: "AUTH_REQUIRED" } }, 401, cors);
+  let body;
+  try { body = JSON.parse(await readBoundedBody(request, 2_048)); }
+  catch { return json({ error: { code: "INVALID_CLIENT_ACTION_REQUEST" } }, 400, cors); }
+  if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.ticket_id !== "string" || !/^[a-f0-9-]{36}$/i.test(body.ticket_id) || typeof body.conversation_id !== "string" || !body.conversation_id.trim() || body.conversation_id.length > 128) return json({ error: { code: "INVALID_CLIENT_ACTION_REQUEST" } }, 400, cors);
+  const allowedKeys = action === "claim" ? ["ticket_id", "conversation_id"] : ["ticket_id", "conversation_id", "outcome", "verified", "verification_ref"];
+  if (Object.keys(body).some((key) => !allowedKeys.includes(key)) || (action === "claim" && Object.keys(body).length !== 2) || (action === "report" && (!["succeeded", "failed", "uncertain"].includes(body.outcome) || typeof body.verified !== "boolean" || (body.outcome === "succeeded" && body.verified !== true) || (body.verification_ref !== undefined && (typeof body.verification_ref !== "string" || body.verification_ref.length > 256))))) return json({ error: { code: "INVALID_CLIENT_ACTION_REQUEST" } }, 400, cors);
+  let identity;
+  try { identity = await verifyFirebaseToken(token, env.FIREBASE_API_KEY); } catch { identity = null; }
+  if (!identity) return json({ error: { code: "FIREBASE_TOKEN_REJECTED" } }, 401, cors);
+  try { const limit = await env.ENCLAVE_AI_LIMITER.limit({ key: "uid:" + identity.uid }); if (!limit.success) return json({ error: { code: "RATE_LIMITED" } }, 429, cors); }
+  catch { return json({ error: { code: "RATE_LIMITER_UNAVAILABLE" } }, 503, cors); }
+  const objectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName("conversation:" + identity.uid + ":" + body.conversation_id);
+  const stub = env.ENCLAVE_AI_CONVERSATIONS.get(objectId);
+  const payload = action === "claim" ? { ticket_id: body.ticket_id } : { ticket_id: body.ticket_id, outcome: body.outcome, verified: body.verified, ...(body.verification_ref ? { verification_ref: body.verification_ref } : {}) };
+  try {
+    const response = await stub.fetch("https://conversation.internal/actions/" + action, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+    const raw = await response.text();
+    let result;
+    try { result = JSON.parse(raw); } catch { return json({ error: { code: "CLIENT_ACTION_STORE_INVALID_RESPONSE" } }, 502, cors); }
+    return json(result, response.status, cors);
+  } catch { return json({ error: { code: "CLIENT_ACTION_STORE_UNAVAILABLE" } }, 503, cors); }
+}
 async function readBoundedBody(request, maxBytes) {
   if (!request.body) return "";
   const reader = request.body.getReader();
@@ -333,7 +390,9 @@ export default {
     const isPermissionRoute = url.pathname === "/v1/permissions" &&
       ["GET", "POST", "DELETE"].includes(request.method);
     const isConfirmationRoute = url.pathname === "/v1/confirmations/approve" && request.method === "POST";
-    if (!isChatRoute && !isPermissionRoute && !isConfirmationRoute) {
+    const isActionClaimRoute = url.pathname === "/v1/actions/claim" && request.method === "POST";
+    const isActionReportRoute = url.pathname === "/v1/actions/report" && request.method === "POST";
+    if (!isChatRoute && !isPermissionRoute && !isConfirmationRoute && !isActionClaimRoute && !isActionReportRoute) {
       return json({ error: { code: "NOT_FOUND" } }, 404, cors);
     }
 
@@ -343,6 +402,8 @@ export default {
 
     if (isPermissionRoute) return handlePermissionRoute(request, env, cors);
     if (isConfirmationRoute) return handleConfirmationApproval(request, env, cors);
+    if (isActionClaimRoute) return handleClientActionRoute(request, env, cors, "claim");
+    if (isActionReportRoute) return handleClientActionRoute(request, env, cors, "report");
 
     if (!env.FIREBASE_API_KEY || !env.GATEWAY_SHARED_SECRET || !env.ENCLAVE_AI_ENGINE) {
       return json({ error: { code: "GATEWAY_NOT_CONFIGURED" } }, 503, cors);
@@ -486,6 +547,11 @@ export default {
       result = JSON.parse(responseText);
     } catch {
       return json({ error: { code: "INVALID_ENGINE_RESPONSE" } }, 502, cors);
+    }
+
+    if (coreResponse.ok && result.status === "plan_ready") {
+      try { await issueClientActionTickets(conversationStub, corePayload.conversation_id, corePayload.request_id, result); }
+      catch { return json({ error: { code: "CLIENT_ACTION_TICKET_STORE_UNAVAILABLE" } }, 503, cors); }
     }
 
     if (coreResponse.ok && result.status === "awaiting_confirmation" &&
