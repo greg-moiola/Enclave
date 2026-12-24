@@ -45,7 +45,8 @@ test("Agent executes one allowlisted tool and commits a clean conversation", asy
   const executed = [];
   const agent = new EnclaveAIAgent({
     client,
-    executeTool: async action => { executed.push(action); return "Impostazioni aperte."; }
+    executeTool: async action => { executed.push(action); return "Impostazioni aperte."; },
+    onAction: () => { throw new Error("observer failure"); }
   });
 
   const result = await agent.run("Apri le impostazioni");
