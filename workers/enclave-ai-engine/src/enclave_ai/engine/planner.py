@@ -47,7 +47,7 @@ def parse_plan(raw: str) -> dict[str, Any]:
         raise PlanError("INVALID_PLAN_FIELDS")
 
     kind = data.get("kind")
-    if kind not in {"conversation", "clarification", "action_plan"}:
+    if not isinstance(kind, str) or kind not in {"conversation", "clarification", "action_plan"}:
         raise PlanError("INVALID_PLAN_KIND")
 
     answer = data.get("answer")
