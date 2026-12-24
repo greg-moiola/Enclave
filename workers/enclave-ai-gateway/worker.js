@@ -56,17 +56,22 @@ async function verifyFirebaseUser(idToken, apiKey) {
 }
 
 function validMessages(messages) {
-  return Array.isArray(messages)
-    && messages.length >= 1
-    && messages.length <= MAX_MESSAGES
-    && messages.every(message =>
-      message
-      && ["user", "assistant"].includes(message.role)
-      && typeof message.content === "string"
+  if (!Array.isArray(messages) || messages.length < 1 || messages.length > MAX_MESSAGES) return false;
+  return messages.every(message => {
+    if (!message || !["user", "assistant", "tool"].includes(message.role)) return false;
+    if (message.role === "tool") {
+      return typeof message.content === "string"
+        && message.content.length <= 12000
+        && typeof message.tool_call_id === "string"
+        && message.tool_call_id.length <= 200;
+    }
+    if (message.role === "assistant" && message.content == null && Array.isArray(message.tool_calls)) {
+      return message.tool_calls.length <= 8;
+    }
+    return typeof message.content === "string"
       && message.content.trim().length > 0
-      && message.content.length <= 40000
-    )
-    && messages[messages.length - 1].role === "user";
+      && message.content.length <= 40000;
+  }) && ["user", "tool"].includes(messages[messages.length - 1].role);
 }
 
 async function handleChat(body, env, uid, origin) {
