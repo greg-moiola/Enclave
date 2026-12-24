@@ -87,13 +87,13 @@ export class EnclaveAIAgent {
             if (!args || typeof args !== "object" || Array.isArray(args)) {
               throw this.error("INVALID_TOOL_ARGUMENTS", "I parametri dell'azione non sono validi.");
             }
-            this.onAction?.({ stage: "start", name, args });
+            this.notifyAction({ stage: "start", name, args });
             const result = await this.executeTool({ type: name, ...args });
             toolResult = typeof result === "string" ? result : JSON.stringify(result ?? { ok: true });
-            this.onAction?.({ stage: "complete", name, args, result: toolResult });
+            this.notifyAction({ stage: "complete", name, args, result: toolResult });
           } catch (error) {
             toolResult = `Azione non completata: ${error?.message || "errore non specificato"}`;
-            this.onAction?.({ stage: "error", name, args, error });
+            this.notifyAction({ stage: "error", name, args, error });
           }
 
           messages.push({
@@ -111,6 +111,11 @@ export class EnclaveAIAgent {
     } finally {
       this.pending = false;
     }
+  }
+
+  notifyAction(detail) {
+    try { this.onAction?.(detail); }
+    catch (error) { console.warn("EnclaveAI action observer failed:", error); }
   }
 
   error(code, message) {
