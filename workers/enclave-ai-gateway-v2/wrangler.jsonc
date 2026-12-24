@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "enclave-ai-gateway-v2",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-24",
+  "workers_dev": true,
+  "vars": {
+    "ALLOWED_ORIGINS": "https://greg-moiola.github.io"
+  },
+  "services": [
+    {
+      "binding": "ENCLAVE_AI_ENGINE",
+      "service": "enclave-ai-engine"
+    }
+  ]
+}
