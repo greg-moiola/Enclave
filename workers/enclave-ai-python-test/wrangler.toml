@@ -1,0 +1,17 @@
+name = "enclave-ai-python-test"
+main = "worker.js"
+compatibility_date = "2026-12-24"
+workers_dev = true
+
+[vars]
+FIREBASE_API_KEY = "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI"
+
+[ai]
+binding = "AI"
+
+[[services]]
+binding = "ENCLAVE_AGENT_ENGINE"
+service = "enclave-ai-python"
+
+[observability]
+enabled = true
