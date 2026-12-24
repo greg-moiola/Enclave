@@ -87,6 +87,19 @@ export default {
       return json({ error: { code: "GATEWAY_NOT_CONFIGURED" } }, 503, cors);
     }
 
+    if (!env.ENCLAVE_AI_LIMITER) {
+      return json({ error: { code: "RATE_LIMITER_NOT_CONFIGURED" } }, 503, cors);
+    }
+    const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
+    try {
+      const ipLimit = await env.ENCLAVE_AI_LIMITER.limit({ key: `ip:${clientIp}` });
+      if (!ipLimit.success) {
+        return json({ error: { code: "RATE_LIMITED" } }, 429, cors);
+      }
+    } catch {
+      return json({ error: { code: "RATE_LIMITER_UNAVAILABLE" } }, 503, cors);
+    }
+
     const token = bearerToken(request);
     if (!token || token.length > 8_192) {
       return json({ error: { code: "AUTH_REQUIRED" } }, 401, cors);
@@ -124,6 +137,15 @@ export default {
     }
     if (!identity) {
       return json({ error: { code: "FIREBASE_TOKEN_REJECTED" } }, 401, cors);
+    }
+
+    try {
+      const userLimit = await env.ENCLAVE_AI_LIMITER.limit({ key: `uid:${identity.uid}` });
+      if (!userLimit.success) {
+        return json({ error: { code: "RATE_LIMITED" } }, 429, cors);
+      }
+    } catch {
+      return json({ error: { code: "RATE_LIMITER_UNAVAILABLE" } }, 503, cors);
     }
 
     if (body.mode !== undefined && !["normal", "future"].includes(body.mode)) {
