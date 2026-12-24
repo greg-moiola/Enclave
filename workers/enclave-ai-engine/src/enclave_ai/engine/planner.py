@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from enclave_ai.security.policy import TOOL_POLICIES
+from enclave_ai.engine.tool_registry import ToolArgumentsError, validate_tool_arguments
 
 PLANNER_SYSTEM_PROMPT = """Sei il planner di EnclaveAI. Comprendi l'obiettivo dell'utente usando tutto il contesto.
 Rispondi ESCLUSIVAMENTE con un singolo oggetto JSON valido, senza markdown o testo esterno.
@@ -22,6 +22,7 @@ Regole:
 - Usa "action_plan" solo quando l'utente vuole una o più azioni dentro Enclave.
 - Per richieste composte, crea un passaggio per ogni azione nell'ordine logico e usa i riferimenti risolti dal contesto.
 - I nomi tool consentiti sono: search_users, open_chat, prepare_message, send_message, create_reminder, delete_conversation.
+- Argomenti richiesti: search_users(query); open_chat(recipient_name); prepare_message(recipient_name,message); send_message(recipient_name,message); create_reminder(title,when,details facoltativo); delete_conversation(conversation_name).
 - Non inventare tool, ID, destinatari, date o dati dell'app. Se un dato indispensabile non è noto, chiedilo.
 - Non aggiungere mai campi oltre a quelli dello schema.
 - Non dichiarare che un'azione è stata eseguita: stai solo preparando un piano.
@@ -62,17 +63,17 @@ def parse_plan(raw: str) -> dict[str, Any]:
         if not isinstance(step, dict) or set(step) != {"tool", "arguments", "reason"}:
             raise PlanError("INVALID_PLAN_STEP")
         tool = step.get("tool")
-        if tool not in TOOL_POLICIES:
-            raise PlanError("UNREGISTERED_TOOL")
         arguments = step.get("arguments")
-        if not isinstance(arguments, dict) or len(arguments) > 12:
-            raise PlanError("INVALID_TOOL_ARGUMENTS")
+        try:
+            normalized_arguments = validate_tool_arguments(tool, arguments)
+        except ToolArgumentsError as exc:
+            raise PlanError(str(exc)) from exc
         reason = step.get("reason")
         if not isinstance(reason, str) or not reason.strip() or len(reason) > 300:
             raise PlanError("INVALID_STEP_REASON")
         normalized_steps.append({
             "tool": tool,
-            "arguments": arguments,
+            "arguments": normalized_arguments,
             "reason": reason.strip(),
         })
 
