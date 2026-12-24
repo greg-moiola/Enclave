@@ -6,7 +6,10 @@ from enclave_ai.security.authorization import authorize_plan
 class AuthorizationTests(unittest.TestCase):
     def test_missing_permission_blocks_action(self):
         result = authorize_plan(
-            [{"tool": "open_chat", "arguments": {"recipient_name": "Luca"}}],
+            [{"tool": "open_chat", "arguments": {
+                "recipient_name": "Luca",
+                "recipient_uid": "uid-luca",
+            }}],
             set(),
         )
         self.assertEqual(result.status, "permission_required")
