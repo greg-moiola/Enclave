@@ -81,7 +81,7 @@ export class EnclaveConversationStore {
       catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
       if (!payload || typeof payload.confirmation_id !== "string" ||
           !/^[a-f0-9-]{36}$/i.test(payload.confirmation_id) ||
-          !Array.isArray(payload.steps) || payload.steps.length < 1 || payload.steps.length > 6 ||
+          !Array.isArray(payload.steps) || payload.steps.length < 1 || payload.steps.length > 8 ||
           typeof payload.content !== "string" || !payload.content.trim() || payload.content.length > 8_000 ||
           typeof payload.expires_at !== "number" || payload.expires_at <= Date.now() ||
           payload.expires_at > Date.now() + 10 * 60 * 1000 ||
