@@ -1,0 +1,82 @@
+"""Versioned request and response contracts for the private Agent Engine."""
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+
+API_VERSION = "2026-12-24"
+MAX_INPUT_CHARS = 8_000
+MAX_CONTEXT_ITEMS = 12
+MAX_CONTEXT_CHARS = 16_000
+VALID_MODES = {"normal", "future"}
+
+
+class ContractError(ValueError):
+    """Raised when an internal Agent Engine request is invalid."""
+
+
+def _text(value: Any, field: str, limit: int, required: bool = True) -> str:
+    if value is None and not required:
+        return ""
+    if not isinstance(value, str):
+        raise ContractError(f"{field} must be a string")
+    value = value.strip()
+    if required and not value:
+        raise ContractError(f"{field} is required")
+    if len(value) > limit:
+        raise ContractError(f"{field} exceeds the allowed length")
+    return value
+
+
+def validate_agent_request(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise ContractError("Request body must be an object")
+
+    request_id = _text(payload.get("request_id") or str(uuid4()), "request_id", 128)
+    conversation_id = _text(payload.get("conversation_id"), "conversation_id", 128)
+    user_id = _text(payload.get("user_id"), "user_id", 128)
+    input_type = _text(payload.get("input_type", "text"), "input_type", 16)
+    if input_type != "text":
+        raise ContractError("Only text input is supported by this endpoint")
+    content = _text(payload.get("content"), "content", MAX_INPUT_CHARS)
+    mode = _text(payload.get("mode", "normal"), "mode", 16)
+    if mode not in VALID_MODES:
+        raise ContractError("mode must be normal or future")
+
+    raw_context = payload.get("context", [])
+    if not isinstance(raw_context, list) or len(raw_context) > MAX_CONTEXT_ITEMS:
+        raise ContractError("context must be a list with at most 12 items")
+
+    context: list[dict[str, str]] = []
+    total_chars = 0
+    for item in raw_context:
+        if not isinstance(item, dict):
+            raise ContractError("Each context item must be an object")
+        role = item.get("role")
+        if role not in {"user", "assistant"}:
+            raise ContractError("Context role is invalid")
+        text = _text(item.get("content"), "context.content", MAX_INPUT_CHARS)
+        total_chars += len(text)
+        if total_chars > MAX_CONTEXT_CHARS:
+            raise ContractError("Context exceeds the allowed size")
+        context.append({"role": role, "content": text})
+
+    return {
+        "api_version": API_VERSION,
+        "request_id": request_id,
+        "conversation_id": conversation_id,
+        "user_id": user_id,
+        "input_type": input_type,
+        "content": content,
+        "mode": mode,
+        "context": context,
+    }
+
+
+def agent_response(request_id: str, status: str, **fields: Any) -> dict[str, Any]:
+    return {
+        "api_version": API_VERSION,
+        "request_id": request_id,
+        "status": status,
+        **fields,
+    }
