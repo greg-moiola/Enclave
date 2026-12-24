@@ -286,6 +286,21 @@ export default {
       return json({ error: { code: "INVALID_CONVERSATION_ID" } }, 400, cors);
     }
 
+    const permissionObjectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(`${identity.uid}:permissions`);
+    const permissionStub = env.ENCLAVE_AI_CONVERSATIONS.get(permissionObjectId);
+    let grantedPermissions = [];
+    try {
+      const permissionResponse = await permissionStub.fetch("https://permissions.internal/permissions");
+      if (!permissionResponse.ok) throw new Error("PERMISSION_READ_FAILED");
+      const permissionData = await permissionResponse.json();
+      if (!permissionData || !permissionData.permissions || typeof permissionData.permissions !== "object") {
+        throw new Error("PERMISSION_DATA_INVALID");
+      }
+      grantedPermissions = Object.keys(permissionData.permissions);
+    } catch {
+      return json({ error: { code: "PERMISSION_STORE_UNAVAILABLE" } }, 503, cors);
+    }
+
     const corePayload = {
       request_id: crypto.randomUUID(),
       conversation_id: body.conversation_id || "default",
@@ -298,7 +313,7 @@ export default {
       context: [],
       // Permission grants are server-owned. Until the consent store is connected,
       // all actions fail closed rather than inheriting client-supplied privileges.
-      granted_permissions: [],
+      granted_permissions: grantedPermissions,
       confirmed_step_ids: [],
       directory_candidates: await fetchTrustedDirectoryCandidates(token, identity.uid, env.FIREBASE_PROJECT_ID),
     };
