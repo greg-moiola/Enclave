@@ -3,6 +3,7 @@ import json
 import unittest
 
 from enclave_ai.engine.agent import Agent
+from enclave_ai.engine.executor import ToolResult
 
 
 class FakeAI:
@@ -122,6 +123,27 @@ class AgentTests(unittest.TestCase):
         result = asyncio.run(Agent(ai).handle(request))
         self.assertEqual(result["status"], "plan_ready")
         self.assertEqual(result["engine"]["tools_executed"], 0)
+
+    def test_agent_executes_only_after_authorization_and_verifies_adapter_result(self):
+        steps = [{
+            "tool": "search_users",
+            "arguments": {"query": "Luca"},
+            "reason": "Cercare il contatto richiesto.",
+        }]
+        ai = FakeAI(self.model_plan("action_plan", "Cerco Luca.", steps))
+        calls = []
+
+        async def search_adapter(arguments, idempotency_key):
+            calls.append((arguments, idempotency_key))
+            return ToolResult(True, {"matches": 1}, True)
+
+        request = self.request("Cerca Luca.")
+        request["granted_permissions"] = ["users.read"]
+        result = asyncio.run(Agent(ai, tool_adapters={"search_users": search_adapter}).handle(request))
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["engine"]["tools_executed"], 1)
+        self.assertEqual(result["actions"][0]["output"], {"matches": 1})
+        self.assertEqual(calls[0][1], "req-agent-1:0")
 
     def test_agent_resolves_recipient_from_trusted_directory(self):
         steps = [{
