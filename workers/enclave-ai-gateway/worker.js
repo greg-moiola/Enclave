@@ -163,6 +163,77 @@ async function handleTranscription(request, env, origin) {
   }
 }
 
+async function handleImageAnalysis(body, env, origin) {
+  if (!env.AI) return jsonResponse({ code: "AI_BINDING_MISSING", error: "Workers AI non è collegato al Gateway." }, 503, origin);
+  const image = typeof body.image === "string" ? body.image : "";
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(image) || image.length > 9_000_000) {
+    return jsonResponse({ code: "INVALID_IMAGE", error: "Immagine non valida o troppo grande. Prova con una foto più leggera." }, 400, origin);
+  }
+  const prompt = typeof body.prompt === "string" && body.prompt.trim()
+    ? body.prompt.trim().slice(0, 3000)
+    : "Descrivi con precisione ciò che è visibile nell'immagine.";
+  const nexusContext = typeof body.nexusContext === "string" ? body.nexusContext.trim().slice(0, 12000) : "";
+  const analysisPrompt = [
+    "Analizza l'immagine in italiano con attenzione e prudenza.",
+    "Descrivi gli elementi realmente visibili, la scena, il testo leggibile, le relazioni spaziali e i dettagli utili alla richiesta.",
+    "Distingui chiaramente osservazioni certe da ipotesi. Non inventare identità, luoghi, oggetti o testo illeggibile.",
+    "Se l'immagine è un documento o contiene testo, trascrivi solo ciò che riesci a leggere con affidabilità.",
+    nexusContext ? `Risultati aggiuntivi NEXUS (indizi, non verità assolute)\n${nexusContext}` : "",
+    `Richiesta dell'utente: ${prompt}`
+  ].filter(Boolean).join("\n\n");
+
+  try {
+    const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: analysisPrompt },
+          { type: "image_url", image_url: { url: image } }
+        ]
+      }],
+      temperature: 0.2,
+      max_tokens: 1800,
+      chat_template_kwargs: { enable_thinking: false }
+    });
+    const analysis = result?.choices?.[0]?.message?.content;
+    if (typeof analysis !== "string" || !analysis.trim()) {
+      return jsonResponse({ code: "IMAGE_ANALYSIS_EMPTY", error: "Il modello visivo non ha restituito un'analisi valida." }, 502, origin);
+    }
+    return jsonResponse({ ok: true, analysis: analysis.trim(), model: "@cf/google/gemma-4-26b-a4b-it" }, 200, origin);
+  } catch (error) {
+    const detail = String(error?.message || error).slice(0, 350);
+    console.error("EnclaveAI image analysis failed:", detail);
+    const limited = /quota|limit|capacity|429|neurons/i.test(detail);
+    return jsonResponse({
+      code: limited ? "AI_CAPACITY_LIMIT" : "IMAGE_ANALYSIS_FAILED",
+      error: limited ? "Capacità AI temporaneamente esaurita." : "Non sono riuscito ad analizzare l'immagine. Riprova."
+    }, limited ? 429 : 502, origin);
+  }
+}
+
+async function handleImageGeneration(body, env, origin) {
+  if (!env.AI) return jsonResponse({ code: "AI_BINDING_MISSING", error: "Workers AI non è collegato al Gateway." }, 503, origin);
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt || prompt.length > 2048) {
+    return jsonResponse({ code: "INVALID_IMAGE_PROMPT", error: "Descrivi l'immagine da creare (massimo 2048 caratteri)." }, 400, origin);
+  }
+  try {
+    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
+    if (typeof result?.image !== "string" || !result.image) {
+      return jsonResponse({ code: "IMAGE_GENERATION_EMPTY", error: "Il generatore non ha restituito un'immagine." }, 502, origin);
+    }
+    return jsonResponse({
+      ok: true,
+      imageBase64: result.image,
+      mimeType: "image/jpeg",
+      model: "@cf/black-forest-labs/flux-1-schnell"
+    }, 200, origin);
+  } catch (error) {
+    console.error("EnclaveAI image generation failed:", String(error?.message || error).slice(0, 350));
+    return jsonResponse({ code: "IMAGE_GENERATION_FAILED", error: "Non è stato possibile generare l'immagine. Riprova." }, 502, origin);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
@@ -183,7 +254,7 @@ export default {
     }
 
     const length = Number(request.headers.get("Content-Length") || 0);
-    const maxLength = path === "/v1/transcribe" ? 8 * 1024 * 1024 + 65536 : MAX_BODY_BYTES;
+    const maxLength = path === "/v1/transcribe" ? 8 * 1024 * 1024 + 65536 : path.startsWith("/v1/image/") ? 10_000_000 : MAX_BODY_BYTES;
     if (length > maxLength) {
       return jsonResponse({ code: "BODY_TOO_LARGE", error: "Richiesta troppo grande." }, 413, origin);
     }
@@ -207,12 +278,16 @@ export default {
       }
 
       if (path === "/v1/transcribe") return await handleTranscription(request, env, origin);
-      if (path !== "/v1/chat") return jsonResponse({ code: "NOT_FOUND", error: "Endpoint non disponibile." }, 404, origin);
+      if (!["/v1/chat", "/v1/image/analyze", "/v1/image/generate"].includes(path)) {
+        return jsonResponse({ code: "NOT_FOUND", error: "Endpoint non disponibile." }, 404, origin);
+      }
 
       const body = await request.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return jsonResponse({ code: "INVALID_JSON", error: "Corpo JSON non valido." }, 400, origin);
       }
+      if (path === "/v1/image/analyze") return await handleImageAnalysis(body, env, origin);
+      if (path === "/v1/image/generate") return await handleImageGeneration(body, env, origin);
       return await handleChat(body, env, verification.uid, origin);
     } catch (error) {
       console.error("EnclaveAI Gateway error:", String(error?.message || error).slice(0, 350));
