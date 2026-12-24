@@ -63,11 +63,13 @@ class Agent:
                     error={"code": "INVALID_PERMISSION_CONTEXT", "retryable": False},
                 )
             authorization = authorize_plan(plan["steps"], set(permissions))
-            status = authorization.status
+            status = "plan_ready" if authorization.status == "authorized" else authorization.status
             steps = plan["steps"] if status in {
-                "permission_required", "awaiting_confirmation"
+                "plan_ready", "permission_required", "awaiting_confirmation"
             } else []
-            if status == "permission_required":
+            if status == "plan_ready":
+                answer = "Ho preparato il piano. Non ho ancora eseguito nessuna azione."
+            elif status == "permission_required":
                 answer = "Questa azione richiede un'autorizzazione che al momento non risulta concessa."
             elif status == "awaiting_confirmation":
                 answer = "Ho preparato l'azione. Prima di procedere, mi serve la tua conferma."
