@@ -86,7 +86,14 @@ export class EnclaveVoiceClient extends EventTarget {
   }
 
   async toggleRecording() {
-    return this.recorder?.state === "recording" ? this.stopRecording() : this.startRecording();
+    if (this.recorder?.state === "recording") return this.stopRecording();
+    if (this.state === "speaking") {
+      this.cancelSpeech();
+      this.emitState("idle");
+      this.busy = false;
+      return true;
+    }
+    return this.startRecording();
   }
 
   stop() {
@@ -198,7 +205,14 @@ export class EnclaveVoiceClient extends EventTarget {
 
   async acceptTranscript(text) {
     const session = ++this.session;
-    return this.processTranscript(text, session);
+    try {
+      return await this.processTranscript(text, session);
+    } catch (error) {
+      if (session === this.session) this.emitState("error", { code: error.code || "VOICE_REQUEST_FAILED", message: error.message });
+      throw error;
+    } finally {
+      if (session === this.session && this.state !== "speaking") this.emitState("idle");
+    }
   }
 
   async processTranscript(text, session) {
@@ -251,10 +265,20 @@ export class EnclaveVoiceClient extends EventTarget {
     utterance.lang = "it-IT";
     const italian = speechSynthesis.getVoices().find(voice => /^it(?:-|$)/i.test(voice.lang));
     if (italian) utterance.voice = italian;
-    utterance.onstart = () => { if (session === this.session) this.emitState("speaking"); };
-    utterance.onend = () => { if (session === this.session) this.emitState("idle"); };
-    utterance.onerror = () => { if (session === this.session) this.emitState("idle"); };
-    speechSynthesis.speak(utterance);
+    await new Promise(resolve => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (session === this.session) this.emitState("idle");
+        resolve();
+      };
+      utterance.onstart = () => { if (session === this.session) this.emitState("speaking"); };
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      speechSynthesis.speak(utterance);
+      window.setTimeout(finish, Math.max(10000, String(text || "").length * 110));
+    });
   }
 
   cancelSpeech() {
