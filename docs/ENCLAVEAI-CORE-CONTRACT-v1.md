@@ -44,12 +44,7 @@ The gateway must not silently fall back to a second LLM. A Python Core outage is
 
 ## Tool execution contract
 
-The Python Core may propose a tool call but never executes side effects. A separate gateway tool registry must:
-1. Validate tool name and JSON arguments against a server-side allowlist.
-2. Resolve the user's authenticated UID from Firebase verification, never from client input.
-3. Enforce confirmation for consequential actions.
-4. Execute one bounded operation at a time and verify its result.
-5. Return the result to the Core as a tool message for the next reasoning step.
+The Python Core may propose a tool call but never executes side effects. The Gateway owns the tool catalogue; the browser cannot inject capabilities. The new Agent Engine validates every proposed name against a matching client allowlist and delegates execution to a narrowly scoped app action adapter. That adapter must resolve the signed-in user from Firebase Auth (never from model arguments), enforce confirmation for consequential actions, execute one bounded operation at a time, and verify its result. The result is returned to the Core as a tool message for the next reasoning step. Tool execution remains in the authenticated app client for now because several actions rely on Firebase client SDK and existing app UI confirmations.
 
 ## Memory contract
 
