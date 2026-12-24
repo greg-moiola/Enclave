@@ -9,6 +9,8 @@ MAX_INPUT_CHARS = 8_000
 MAX_CONTEXT_ITEMS = 12
 MAX_CONTEXT_CHARS = 16_000
 MAX_DIRECTORY_CANDIDATES = 50
+MAX_PERMISSION_GRANTS = 32
+MAX_CONFIRMED_STEPS = 8
 VALID_MODES = {"normal", "future"}
 
 
@@ -62,6 +64,26 @@ def validate_agent_request(payload: Any) -> dict[str, Any]:
             raise ContractError("Context exceeds the allowed size")
         context.append({"role": role, "content": text})
 
+    raw_permissions = payload.get("granted_permissions", [])
+    if not isinstance(raw_permissions, list) or len(raw_permissions) > MAX_PERMISSION_GRANTS:
+        raise ContractError("granted_permissions must be a list with at most 32 items")
+    granted_permissions = []
+    for permission in raw_permissions:
+        if not isinstance(permission, str) or not permission.strip() or len(permission) > 128:
+            raise ContractError("Permission grant is invalid")
+        if permission not in granted_permissions:
+            granted_permissions.append(permission)
+
+    raw_confirmed = payload.get("confirmed_step_ids", [])
+    if not isinstance(raw_confirmed, list) or len(raw_confirmed) > MAX_CONFIRMED_STEPS:
+        raise ContractError("confirmed_step_ids must be a list with at most 8 items")
+    confirmed_step_ids = []
+    for step_id in raw_confirmed:
+        if not isinstance(step_id, str) or step_id not in {str(i) for i in range(8)}:
+            raise ContractError("Confirmed step identifier is invalid")
+        if step_id not in confirmed_step_ids:
+            confirmed_step_ids.append(step_id)
+
     raw_directory = payload.get("directory_candidates", [])
     if not isinstance(raw_directory, list) or len(raw_directory) > MAX_DIRECTORY_CANDIDATES:
         raise ContractError("directory_candidates must contain at most 50 records")
@@ -84,6 +106,8 @@ def validate_agent_request(payload: Any) -> dict[str, Any]:
         "mode": mode,
         "context": context,
         "directory_candidates": directory_candidates,
+        "granted_permissions": granted_permissions,
+        "confirmed_step_ids": confirmed_step_ids,
     }
 
 
