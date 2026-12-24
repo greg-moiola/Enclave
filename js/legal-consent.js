@@ -380,8 +380,16 @@ export function showLegalConsentScreen({ user, previousVersion = null } = {}) {
             // Avvia la richiesta del microfono direttamente nel gesto di conferma:
             // iOS deve ricevere getUserMedia e il primer TTS prima di qualsiasi await.
             if (voiceChoice) {
-                try { window.EnclaveVoice?.activateFromConsentGesture?.(); }
-                catch (error) { console.warn("Avvio iniziale Enclave Voice:", error); }
+                const voiceApi = window.EnclaveVoice;
+                if (!voiceApi || typeof voiceApi.activateFromConsentGesture !== "function") {
+                    throw new Error("Enclave Voice non è ancora pronto. Ricarica la pagina e riprova.");
+                }
+                // Chiamata diretta nel gesto di conferma: startStandby avvia
+                // getUserMedia prima della prima attesa asincrona.
+                const activation = voiceApi.activateFromConsentGesture();
+                if (activation && typeof activation.catch === "function") {
+                    activation.catch(error => console.error("Avvio iniziale Enclave Voice:", error));
+                }
             }
 
             // updateDoc modifica solo i campi indicati e fallisce se il profilo
