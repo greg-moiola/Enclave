@@ -27,6 +27,12 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test Gateway permission storage
+        run: node --experimental-default-type=module --test workers/enclave-ai-gateway-v2/tests/permission-store.test.mjs
       - name: Check Gateway JavaScript syntax
         run: node --input-type=module --check < workers/enclave-ai-gateway-v2/worker.js
       - name: Check Durable Object JavaScript syntax
