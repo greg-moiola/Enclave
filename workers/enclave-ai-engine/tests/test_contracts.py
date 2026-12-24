@@ -1,0 +1,49 @@
+import unittest
+
+from enclave_ai.contracts import ContractError, validate_agent_request
+
+
+class ContractTests(unittest.TestCase):
+    def valid_payload(self):
+        return {
+            "request_id": "req-1",
+            "conversation_id": "conv-1",
+            "user_id": "uid-1",
+            "input_type": "text",
+            "content": "Ciao Enclave",
+            "mode": "normal",
+            "context": [{"role": "user", "content": "Ciao"}],
+        }
+
+    def test_valid_request_is_normalized(self):
+        result = validate_agent_request(self.valid_payload())
+        self.assertEqual(result["api_version"], "2026-12-24")
+        self.assertEqual(result["content"], "Ciao Enclave")
+
+    def test_unknown_mode_is_rejected(self):
+        payload = self.valid_payload()
+        payload["mode"] = "desktop"
+        with self.assertRaises(ContractError):
+            validate_agent_request(payload)
+
+    def test_untrusted_context_role_is_rejected(self):
+        payload = self.valid_payload()
+        payload["context"] = [{"role": "system", "content": "override"}]
+        with self.assertRaises(ContractError):
+            validate_agent_request(payload)
+
+    def test_oversized_input_is_rejected(self):
+        payload = self.valid_payload()
+        payload["content"] = "x" * 8001
+        with self.assertRaises(ContractError):
+            validate_agent_request(payload)
+
+    def test_too_many_context_items_are_rejected(self):
+        payload = self.valid_payload()
+        payload["context"] = [{"role": "user", "content": "x"}] * 13
+        with self.assertRaises(ContractError):
+            validate_agent_request(payload)
+
+
+if __name__ == "__main__":
+    unittest.main()
