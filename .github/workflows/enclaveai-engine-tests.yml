@@ -10,8 +10,10 @@ on:
       - "js/script.js"
       - "js/enclave-agent-engine.js"
       - "js/enclave-ai-client-actions.js"
+      - "js/enclave-ai-gateway-client.js"
       - "js/enclave-ai-pwa-adapters.js"
       - "js/tests/enclave-ai-client-actions.test.mjs"
+      - "js/tests/enclave-ai-gateway-client.test.mjs"
       - "js/tests/enclave-ai-pwa-adapters.test.mjs"
       - "js/enclave-voice.js"
       - "js/enclave-voice-wake.js"
@@ -44,6 +46,8 @@ jobs:
         run: node --experimental-default-type=module --test workers/enclave-ai-gateway-v2/tests/gateway-confirmation.test.mjs
       - name: Test Gateway client action adapter
         run: node --experimental-default-type=module --test js/tests/enclave-ai-client-actions.test.mjs
+      - name: Test single-path EnclaveAI Gateway client
+        run: node --experimental-default-type=module --test js/tests/enclave-ai-gateway-client.test.mjs
       - name: Test PWA chat and draft adapters
         run: node --experimental-default-type=module --test js/tests/enclave-ai-pwa-adapters.test.mjs
       - name: Test Enclave Voice wake phrase
@@ -56,6 +60,8 @@ jobs:
         run: node --input-type=module --check < js/script.js
       - name: Check frontend Agent Engine syntax
         run: node --input-type=module --check < js/enclave-agent-engine.js
+      - name: Check frontend Gateway client syntax
+        run: node --input-type=module --check < js/enclave-ai-gateway-client.js
       - name: Check frontend client action adapter syntax
         run: node --input-type=module --check < js/enclave-ai-client-actions.js
       - name: Check frontend PWA adapter syntax
