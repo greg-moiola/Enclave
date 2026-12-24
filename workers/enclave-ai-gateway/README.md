@@ -1,22 +1,28 @@
-# EnclaveAI Gateway (new isolated Worker)
+# EnclaveAI Gateway — isolated v2 Worker
 
-This is the new edge gateway. It is not deployed or connected to the app yet.
+The Gateway is deployed and connected to the EnclaveAI Python Core. It is the only public AI endpoint used by the rebuild branch.
 
-## Current routes
+## Routes
 
-- `GET /health`: gateway health.
-- `POST /v1/chat`: verifies the Firebase ID token, validates conversation shape, and calls the Python Core through `ENCLAVE_AI_CORE`.
-- `POST /v1/transcribe`: verifies the Firebase ID token and calls Cloudflare Workers AI Whisper.
+- `GET /health`: verifies the Gateway and its Python Core Service Binding.
+- `POST /v1/chat`: Firebase ID-token verification, bounded conversation validation, server-owned tool catalogue, then Python Core inference.
+- `POST /v1/transcribe`: Firebase authentication and Cloudflare Workers AI Whisper.
+- `POST /v1/summarize`: authenticated conversation summarization.
+- `POST /v1/image/analyze`: authenticated visual analysis with Gemma 4, including optional NEXUS context.
+- `POST /v1/image/generate`: authenticated FLUX image generation.
 
-The gateway never calls a JavaScript LLM fallback. If the Python Core is unavailable, the request fails explicitly so observability cannot misreport which engine answered.
+## Security and routing
 
-## Not yet implemented
+- Allowed web origins are explicitly listed in the Worker.
+- Every POST route verifies the Firebase ID token and requires a verified, enabled account.
+- Tool definitions are server-owned; the browser cannot add capabilities.
+- Chat reasoning is routed only through the `ENCLAVE_AI_CORE` Service Binding. There is no JavaScript LLM fallback.
+- The Python Core Worker has no public workers.dev endpoint.
+- Tool execution remains in the browser app adapter and is constrained by a second allowlist and the app's existing confirmation/data rules.
 
-Server-owned tool catalogue is now included in the Gateway and passed to Python Core; the browser cannot inject new tool definitions. The new `js/enclave-ai-agent.js` validates proposed tool names and delegates side effects to the app action adapter (with its existing confirmations and Firebase rules). Calendar/reminder/memory execution is still being audited and reconnected; NEXUS/image routes, durable memory retrieval, the UI adapters and full Voice integration are not yet wired. Do not point the live frontend at this Worker yet.
+## Bindings
 
-## Configuration
+- `ENCLAVE_AI_CORE`: Cloudflare Service Binding to `enclave-ai-core`.
+- `AI`: Workers AI binding used for Whisper, summarization and image tasks.
 
-- `FIREBASE_API_KEY` is the existing Firebase public client API key (not a service-account credential).
-- `ENCLAVE_AI_CORE` is a Cloudflare Service Binding to `enclave-ai-core`.
-- `AI` is used only for Whisper transcription.
-- No secrets are added or rotated by this source change.
+No secrets are added or rotated by this rebuild. The Gateway uses the existing Firebase public client API key as its Firebase token-verification project identifier; it does not contain a service-account credential.
