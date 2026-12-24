@@ -1,0 +1,161 @@
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+};
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...JSON_HEADERS, ...extraHeaders },
+  });
+}
+
+function allowedOrigins(env) {
+  return new Set(
+    String(env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
+  );
+}
+
+function corsHeaders(origin, env) {
+  if (!origin || !allowedOrigins(env).has(origin)) return {};
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": "POST, GET, OPTIONS",
+    "access-control-allow-headers": "authorization, content-type",
+    "access-control-max-age": "600",
+    "vary": "Origin",
+  };
+}
+
+async function verifyFirebaseToken(idToken, apiKey) {
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ idToken }),
+    },
+  );
+
+  if (!response.ok) return null;
+  const payload = await response.json();
+  const user = payload?.users?.[0];
+  if (!user || user.disabled === true || user.emailVerified !== true || !user.localId) {
+    return null;
+  }
+  return {
+    uid: user.localId,
+    email: typeof user.email === "string" ? user.email : null,
+  };
+}
+
+function bearerToken(request) {
+  const value = request.headers.get("authorization") || "";
+  const match = value.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const origin = request.headers.get("origin");
+    const cors = corsHeaders(origin, env);
+
+    if (request.method === "OPTIONS") {
+      if (!origin || !allowedOrigins(env).has(origin)) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, { status: 204, headers: cors });
+    }
+
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ ok: true, service: "enclave-ai-gateway-v2" }, 200, cors);
+    }
+
+    if (url.pathname !== "/v1/chat" || request.method !== "POST") {
+      return json({ error: { code: "NOT_FOUND" } }, 404, cors);
+    }
+
+    if (!origin || !allowedOrigins(env).has(origin)) {
+      return json({ error: { code: "ORIGIN_NOT_ALLOWED" } }, 403);
+    }
+
+    if (!env.FIREBASE_API_KEY || !env.GATEWAY_SHARED_SECRET || !env.ENCLAVE_AI_ENGINE) {
+      return json({ error: { code: "GATEWAY_NOT_CONFIGURED" } }, 503, cors);
+    }
+
+    const token = bearerToken(request);
+    if (!token || token.length > 8_192) {
+      return json({ error: { code: "AUTH_REQUIRED" } }, 401, cors);
+    }
+
+    const contentLength = Number(request.headers.get("content-length") || 0);
+    if (contentLength > 32_000) {
+      return json({ error: { code: "PAYLOAD_TOO_LARGE" } }, 413, cors);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: { code: "INVALID_JSON" } }, 400, cors);
+    }
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: { code: "INVALID_REQUEST" } }, 400, cors);
+    }
+    if (typeof body.content !== "string" || !body.content.trim() || body.content.length > 8_000) {
+      return json({ error: { code: "INVALID_CONTENT" } }, 400, cors);
+    }
+
+    let identity;
+    try {
+      identity = await verifyFirebaseToken(token, env.FIREBASE_API_KEY);
+    } catch {
+      identity = null;
+    }
+    if (!identity) {
+      return json({ error: { code: "FIREBASE_TOKEN_REJECTED" } }, 401, cors);
+    }
+
+    const corePayload = {
+      request_id: crypto.randomUUID(),
+      conversation_id: typeof body.conversation_id === "string" ? body.conversation_id : "",
+      user_id: identity.uid,
+      input_type: "text",
+      content: body.content,
+      mode: body.mode === "future" ? "future" : "normal",
+      context: Array.isArray(body.context) ? body.context : [],
+    };
+
+    let coreResponse;
+    try {
+      coreResponse = await env.ENCLAVE_AI_ENGINE.fetch(
+        "https://enclave-ai-engine.internal/internal/v1/agent",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-enclave-gateway-secret": env.GATEWAY_SHARED_SECRET,
+          },
+          body: JSON.stringify(corePayload),
+        },
+      );
+    } catch {
+      return json({ error: { code: "AGENT_ENGINE_UNAVAILABLE" } }, 502, cors);
+    }
+
+    const responseText = await coreResponse.text();
+    let result;
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      return json({ error: { code: "INVALID_ENGINE_RESPONSE" } }, 502, cors);
+    }
+
+    return json(result, coreResponse.status, cors);
+  },
+};
