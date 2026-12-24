@@ -1,16 +1,9 @@
-"""First vertical slice of the EnclaveAI agent loop."""
+"""Agent loop: understand, plan, validate, and return without side effects."""
 from __future__ import annotations
 
 from enclave_ai.contracts import agent_response
+from enclave_ai.engine.planner import PLANNER_SYSTEM_PROMPT, PlanError, parse_plan
 from enclave_ai.models.gemma import Gemma4Provider, ModelError
-
-SYSTEM_PROMPT = """Sei EnclaveAI, l'assistente personale integrato esclusivamente in Enclave.
-Il tuo compito è capire l'intento, il contesto, i riferimenti e le correzioni dell'utente.
-Non fingere di aver eseguito azioni: in questa versione non hai strumenti operativi.
-Non inventare utenti, messaggi inviati, promemoria creati o dati dell'app.
-Se manca un'informazione essenziale o il destinatario/oggetto è ambiguo, fai una sola domanda mirata.
-Gestisci richieste composte distinguendo gli obiettivi, ma non dichiarare completate azioni non eseguite.
-Rispondi nella lingua dell'utente, con naturalezza e in modo conciso."""
 
 
 class Agent:
@@ -18,24 +11,49 @@ class Agent:
         self._model = Gemma4Provider(ai_binding)
 
     async def handle(self, request: dict) -> dict:
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        messages = [{"role": "system", "content": PLANNER_SYSTEM_PROMPT}]
         messages.extend(request["context"][-8:])
         messages.append({"role": "user", "content": request["content"]})
 
         try:
-            answer = await self._model.generate(messages)
-        except ModelError as exc:
-            code = str(exc) if str(exc) else "MODEL_PROVIDER_UNAVAILABLE"
+            raw_plan = await self._model.generate(messages)
+        except ModelError:
             return agent_response(
                 request["request_id"],
                 "failed",
-                error={"code": code, "retryable": True},
+                error={"code": "MODEL_PROVIDER_UNAVAILABLE", "retryable": True},
             )
+
+        try:
+            plan = parse_plan(raw_plan)
+        except PlanError:
+            return agent_response(
+                request["request_id"],
+                "failed",
+                error={"code": "PLANNER_INVALID_OUTPUT", "retryable": False},
+            )
+
+        if plan["kind"] == "conversation":
+            status = "completed"
+            actions = []
+        elif plan["kind"] == "clarification":
+            status = "clarification_required"
+            actions = []
+        else:
+            # A plan is only a proposal. Permission checks, confirmation and execution
+            # belong to later deterministic layers and are deliberately not wired yet.
+            status = "plan_ready"
+            actions = plan["steps"]
 
         return agent_response(
             request["request_id"],
-            "completed",
-            answer=answer,
+            status,
+            answer=plan["answer"],
+            plan={"kind": plan["kind"], "steps": actions},
             actions=[],
-            engine={"model": "gemma-4", "tools_executed": 0},
+            engine={
+                "model": "gemma-4",
+                "tools_executed": 0,
+                "plan_validated": True,
+            },
         )
