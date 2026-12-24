@@ -11115,14 +11115,9 @@ window.EnclaveAI = Object.freeze({
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
         try {
-            const idToken = await user.getIdToken();
             let answer = "";
 
-            // Ogni frase vocale passa dallo stesso motore di comprensione di EnclaveAI.
-            // Non decidiamo con parole chiave se l'utente "sembra" dare un comando:
-            // il modello interpreta il significato completo, il contesto e l'intenzione.
-            // Le azioni vengono richieste solo quando l'intenzione è chiara; altrimenti
-            // EnclaveAI conversa o fa una domanda di chiarimento.
+            // Testo e voce usano esclusivamente il nuovo Agent Engine tramite Gateway.
             const agentResult = await enclaveAIGatewayClient.chat(message);
             answer = agentResult.answer;
 
