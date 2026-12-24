@@ -105,7 +105,21 @@ class Agent:
                 } else []
             if status == "clarification_required":
                 steps = []
-            if status == "plan_ready":
+            if status == "plan_ready" and self._executor is not None:
+                report = await self._executor.execute(
+                    [{"tool": step["tool"], "arguments": step["arguments"]} for step in resolved_steps],
+                    request_id=request["request_id"],
+                )
+                actions = list(report.completed)
+                tools_executed = len(actions)
+                status = report.status
+                if status == "completed":
+                    answer = "Ho completato le azioni richieste e verificato i risultati."
+                elif status == "partially_completed":
+                    answer = "Ho completato alcuni passaggi, ma un'operazione successiva non è riuscita. Mi sono fermato per sicurezza."
+                else:
+                    answer = "Non sono riuscito a completare l'operazione. Non la considero eseguita."
+            elif status == "plan_ready":
                 answer = "Ho preparato il piano. Non ho ancora eseguito nessuna azione."
             elif status == "permission_required":
                 answer = "Questa azione richiede un'autorizzazione che al momento non risulta concessa."
