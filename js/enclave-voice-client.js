@@ -183,15 +183,7 @@ export class EnclaveVoiceClient extends EventTarget {
       this.emitState("transcribing");
       const transcript = await this.transcribe(blob);
       if (session !== this.session) return;
-      this.dispatchEvent(new CustomEvent("transcript", { detail: { transcript } }));
-      document.dispatchEvent(new CustomEvent("enclave:voice-transcript", { detail: { transcript } }));
-
-      this.emitState("thinking");
-      const result = await this.agent.run(transcript, { mode: "voice" });
-      if (session !== this.session) return;
-      this.dispatchEvent(new CustomEvent("answer", { detail: result }));
-      document.dispatchEvent(new CustomEvent("enclave:voice-answer", { detail: result }));
-      await this.speak(result.answer, session);
+      await this.processTranscript(transcript, session);
     } catch (error) {
       if (session === this.session) {
         this.emitState("error", { code: error.code || "VOICE_REQUEST_FAILED", message: error.message || "Errore durante la richiesta vocale." });
@@ -201,6 +193,30 @@ export class EnclaveVoiceClient extends EventTarget {
     } finally {
       this.busy = false;
       if (session === this.session && this.state !== "speaking") this.emitState("idle");
+    }
+  }
+
+  async acceptTranscript(text) {
+    const session = ++this.session;
+    return this.processTranscript(text, session);
+  }
+
+  async processTranscript(text, session) {
+    const transcript = typeof text === "string" ? text.trim().slice(0, 4000) : "";
+    if (!transcript) throw this.fail("EMPTY_TRANSCRIPT", "Non ho ricevuto una richiesta vocale valida.");
+    this.busy = true;
+    try {
+      this.dispatchEvent(new CustomEvent("transcript", { detail: { transcript } }));
+      document.dispatchEvent(new CustomEvent("enclave:voice-transcript", { detail: { transcript } }));
+      this.emitState("thinking");
+      const result = await this.agent.run(transcript, { mode: "voice" });
+      if (session !== this.session) return null;
+      this.dispatchEvent(new CustomEvent("answer", { detail: result }));
+      document.dispatchEvent(new CustomEvent("enclave:voice-answer", { detail: result }));
+      await this.speak(result.answer, session);
+      return result;
+    } finally {
+      this.busy = false;
     }
   }
 
