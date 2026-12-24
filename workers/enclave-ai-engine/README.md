@@ -30,11 +30,21 @@ Requires Cloudflare's Python Workers toolchain (workers-py / pywrangler) and a W
 
 Workers AI calls may incur usage charges, including during local development. Do not run model tests automatically in CI.
 
-## Next slices
+## Migration status and next slices
 
-1. Gateway: Firebase ID token verification, origin/account checks, rate limits and Service Binding.
-2. Enclave directory resolver for unique recipient IDs and trusted permission/confirmation storage.
-3. Durable conversation context and consent-aware memory storage adapters.
-4. Structured planner, verified tool registry and deterministic execution adapters.
-5. Shared Normal/Future voice bridge and typed diagnostics.
-6. Integration and device acceptance tests before any production promotion.
+Implemented foundations:
+- Python request contracts, planner, Gemma provider adapter, deterministic authorization, tool registry and bounded executor.
+- JavaScript Gateway authentication, origin and payload validation, rate limiting, Service Binding, trusted directory candidate lookup, and per-user Durable Object conversation storage.
+- Per-user permission grants with explicit consent, 30-day expiry, revocation, and server-side loading into Core requests.
+- Unit tests for Python policies and the permission Durable Object.
+
+Still missing before the new engine can be used by Enclave:
+1. Durable server-side confirmation records and one-time confirmation consumption.
+2. End-to-end Gateway-to-Core integration tests in a Cloudflare-compatible runtime.
+3. Production-grade Enclave tool adapters wired into the Python executor, including verified outcomes.
+4. Active frontend transport to the Gateway; the current UI still calls the legacy browser-side `runEnclaveAgent`.
+5. Persistent consent-aware memory storage and user-facing review/delete controls.
+6. One real shared Normal/Future voice pipeline using the new Agent API.
+7. Preview deployment and complete PC/PWA acceptance tests.
+
+The new engine is not yet a replacement for the active EnclaveAI runtime. Do not remove the legacy fallback or deploy the new Gateway as production until these gates pass.
