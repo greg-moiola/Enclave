@@ -124,6 +124,29 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["status"], "plan_ready")
         self.assertEqual(result["engine"]["tools_executed"], 0)
 
+    def test_approved_plan_bypasses_model_and_revalidates_recipient(self):
+        ai = FakeAI(error=RuntimeError("model must not be called for a frozen approval"))
+        request = self.request("Conferma l'invio.")
+        request["approved_plan"] = [{
+            "tool": "send_message",
+            "arguments": {
+                "recipient_name": "Luca Rossi",
+                "recipient_uid": "uid-stale",
+                "message": "Arrivo.",
+            },
+            "reason": "Inviare il messaggio richiesto.",
+        }]
+        request["directory_candidates"] = [{
+            "uid": "uid-current", "nickname": "Luca Rossi", "enclave_id": "AB-1234"
+        }]
+        request["granted_permissions"] = ["messages.send"]
+        request["confirmed_step_ids"] = ["0"]
+        result = asyncio.run(Agent(ai).handle(request))
+        self.assertEqual(result["status"], "plan_ready")
+        self.assertEqual(ai.calls, [])
+        self.assertEqual(result["plan"]["steps"][0]["arguments"]["recipient_uid"], "uid-current")
+        self.assertEqual(result["engine"]["tools_executed"], 0)
+
     def test_agent_executes_only_after_authorization_and_verifies_adapter_result(self):
         steps = [{
             "tool": "search_users",
