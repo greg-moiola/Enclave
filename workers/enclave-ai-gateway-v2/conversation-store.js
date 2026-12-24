@@ -148,7 +148,7 @@ export class EnclaveConversationStore {
           if (record) await txn.delete(key);
           return { status: "not_found" };
         }
-        if (record.status !== "approved") return { status: record.status };
+        if (record.status !== "approved") return { status: record.status === "consumed" ? "already_consumed" : record.status };
         await txn.put(key, { ...record, status: "consumed", consumed_at: Date.now() });
         return { status: "consumed", steps: record.steps };
       });
