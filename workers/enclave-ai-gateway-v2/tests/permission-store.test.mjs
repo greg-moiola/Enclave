@@ -88,6 +88,7 @@ test("confirmation record requires a bounded, allowlisted plan", async () => {
     confirmation_id: confirmationId,
     steps: [{ tool: "system.exec", arguments: {}, reason: "bad" }],
     content: "Invia il messaggio a Luca.",
+    mode: "future",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(invalid.status, 400);
@@ -95,6 +96,7 @@ test("confirmation record requires a bounded, allowlisted plan", async () => {
     confirmation_id: confirmationId,
     steps: sampleSteps,
     content: "Invia il messaggio a Luca.",
+    mode: "future",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(created.status, 201);
@@ -106,6 +108,7 @@ test("confirmation must be explicitly approved and can be consumed only once", a
     confirmation_id: confirmationId,
     steps: sampleSteps,
     content: "Invia il messaggio a Luca.",
+    mode: "future",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(created.status, 201);
@@ -128,6 +131,7 @@ test("confirmation must be explicitly approved and can be consumed only once", a
   const consumedBody = await consumed.json();
   assert.deepEqual(consumedBody.steps, sampleSteps);
   assert.equal(consumedBody.content, "Invia il messaggio a Luca.");
+  assert.equal(consumedBody.mode, "future");
 
   const replay = await callPath(instance, "/confirmations/consume", "POST", {
     confirmation_id: confirmationId,
@@ -142,6 +146,7 @@ test("confirmation cannot be approved after expiry or with implicit consent", as
     confirmation_id: expiredId,
     steps: sampleSteps,
     content: "Invia il messaggio a Luca.",
+    mode: "future",
     expires_at: Date.now() + 60_000,
   });
   assert.equal(created.status, 201);
