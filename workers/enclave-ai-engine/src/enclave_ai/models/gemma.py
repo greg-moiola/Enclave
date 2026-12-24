@@ -19,7 +19,7 @@ class Gemma4Provider:
                 {
                     "messages": messages,
                     "temperature": 0.25,
-                    "max_tokens": 900,
+                    "max_completion_tokens": 900,
                 },
             )
         except Exception as exc:
