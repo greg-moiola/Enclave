@@ -486,7 +486,8 @@ async function handleChat(body, env, origin) {
     return jsonResponse({ error: "Workers AI non è collegato a questo Worker. Attiva il binding AI." }, 503, origin);
   }
 
-  if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 12) {
+  // L'Agent Engine può aggiungere fino a due messaggi interni di pianificazione al contesto recente (12 messaggi).
+  if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 14) {
     return jsonResponse({ error: "Contesto della conversazione non valido." }, 400, origin);
   }
 
