@@ -4,14 +4,16 @@ from __future__ import annotations
 from enclave_ai.contracts import agent_response
 from enclave_ai.directory import resolve_recipient
 from enclave_ai.engine.context import ContextError, build_context
+from enclave_ai.engine.executor import ActionExecutor
 from enclave_ai.engine.planner import PLANNER_SYSTEM_PROMPT, PlanError, parse_plan
 from enclave_ai.models.gemma import Gemma4Provider, ModelError
 from enclave_ai.security.authorization import authorize_plan
 
 
 class Agent:
-    def __init__(self, ai_binding):
+    def __init__(self, ai_binding, *, tool_adapters=None):
         self._model = Gemma4Provider(ai_binding)
+        self._executor = ActionExecutor(tool_adapters) if tool_adapters is not None else None
 
     async def handle(self, request: dict) -> dict:
         try:
@@ -45,6 +47,8 @@ class Agent:
                 error={"code": "PLANNER_INVALID_OUTPUT", "retryable": False},
             )
 
+        actions = []
+        tools_executed = 0
         if plan["kind"] == "conversation":
             status = "completed"
             steps = []
