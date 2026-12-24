@@ -88,8 +88,8 @@ async function handleChat(body, env, origin) {
     body: JSON.stringify({
       mode: body.mode === "voice" ? "voice" : "text",
       messages: body.messages,
-      // Tools stay disabled until a server-side allowlist and executor are installed.\n      tools: [],
-      // UID is passed only as a server-side scope key, never as model-visible identity.
+      // Tool definitions are server-owned; disabled until the allowlist/executor lands.
+      tools: [],
       user_context: {
         authenticated: true,
         time_zone: typeof body.clientContext?.timeZone === "string"
