@@ -90,9 +90,15 @@ async function handleChat(body, env, uid, origin) {
       messages: body.messages,
       tools: Array.isArray(body.tools) ? body.tools : [],
       // UID is passed only as a server-side scope key, never as model-visible identity.
-      user_context: body.userContext && typeof body.userContext === "object"
-        ? { ...body.userContext, authenticated: true }
-        : { authenticated: true },
+      user_context: {
+        authenticated: true,
+        time_zone: typeof body.clientContext?.timeZone === "string"
+          ? body.clientContext.timeZone.slice(0, 80)
+          : "UTC",
+        local_now: typeof body.clientContext?.now === "string"
+          ? body.clientContext.now.slice(0, 80)
+          : null
+      },
       request_id: crypto.randomUUID()
     })
   });
