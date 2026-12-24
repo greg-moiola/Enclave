@@ -74,6 +74,21 @@ def validate_agent_request(payload: Any) -> dict[str, Any]:
         if permission not in granted_permissions:
             granted_permissions.append(permission)
 
+    raw_approved_plan = payload.get("approved_plan")
+    approved_plan = None
+    if raw_approved_plan is not None:
+        if not isinstance(raw_approved_plan, list) or not raw_approved_plan or len(raw_approved_plan) > 8:
+            raise ContractError("approved_plan must contain between 1 and 8 steps")
+        approved_plan = []
+        for step in raw_approved_plan:
+            if not isinstance(step, dict) or set(step) != {"tool", "arguments", "reason"}:
+                raise ContractError("approved_plan step shape is invalid")
+            if not isinstance(step["tool"], str) or not isinstance(step["arguments"], dict):
+                raise ContractError("approved_plan step fields are invalid")
+            if not isinstance(step["reason"], str) or not step["reason"].strip() or len(step["reason"]) > 300:
+                raise ContractError("approved_plan step reason is invalid")
+            approved_plan.append({"tool": step["tool"], "arguments": dict(step["arguments"]), "reason": step["reason"].strip()})
+
     raw_confirmed = payload.get("confirmed_step_ids", [])
     if not isinstance(raw_confirmed, list) or len(raw_confirmed) > MAX_CONFIRMED_STEPS:
         raise ContractError("confirmed_step_ids must be a list with at most 8 items")
@@ -108,6 +123,7 @@ def validate_agent_request(payload: Any) -> dict[str, Any]:
         "directory_candidates": directory_candidates,
         "granted_permissions": granted_permissions,
         "confirmed_step_ids": confirmed_step_ids,
+        "approved_plan": approved_plan,
     }
 
 
