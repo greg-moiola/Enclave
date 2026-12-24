@@ -36,10 +36,19 @@ class Agent:
             if approved_plan is not None:
                 # This path is reachable only through the authenticated Gateway's
                 # private Service Binding after its Durable Object consumed approval.
+                # Recipient UIDs are re-resolved against the current trusted directory below.
+                frozen_steps = []
+                for item in approved_plan:
+                    frozen = dict(item)
+                    arguments = dict(frozen["arguments"])
+                    if frozen["tool"] in {"open_chat", "prepare_message", "send_message"}:
+                        arguments.pop("recipient_uid", None)
+                    frozen["arguments"] = arguments
+                    frozen_steps.append(frozen)
                 raw_plan = json.dumps({
                     "kind": "action_plan",
                     "answer": "Piano approvato dall'utente.",
-                    "steps": approved_plan,
+                    "steps": frozen_steps,
                 }, ensure_ascii=False)
             else:
                 raw_plan = await self._model.generate(messages)
