@@ -31,7 +31,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Test Gateway permission storage
+      - name: Test Gateway permissions, confirmations, and client action tickets
         run: node --experimental-default-type=module --test workers/enclave-ai-gateway-v2/tests/permission-store.test.mjs
       - name: Test Gateway confirmation handoff
         run: node --experimental-default-type=module --test workers/enclave-ai-gateway-v2/tests/gateway-confirmation.test.mjs
