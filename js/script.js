@@ -10721,7 +10721,6 @@ function closeEnclaveAI() {
 
     enclaveAIOverlay.classList.remove("is-open");
     document.body.classList.remove("enclave-ai-active");
-    enclaveAIClient.reset();
 
     setTimeout(() => {
         if (enclaveAIOverlay) {
@@ -11755,7 +11754,6 @@ async function sendEnclaveAIMessage(event) {
         ? (usesSceneEngine ? "Analizzo oggetti e ambiente con NEXUS…" : "Analizzo i volti con NEXUS…")
         : (commandName === "immagine" ? "Preparo la generazione dell'immagine…" : "Sto elaborando…"));
     typing.classList.add("is-typing");
-    let userMessageAdded = false;
 
     try {
         const isImageGeneration = commandName === "immagine" || (!commandName && !hasAttachment && isEnclaveAIImageGenerationRequest(text));
