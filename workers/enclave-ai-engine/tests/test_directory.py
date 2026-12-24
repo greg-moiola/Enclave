@@ -11,7 +11,9 @@ class DirectoryResolverTests(unittest.TestCase):
         result = resolve_recipient("LUCA ROSSI", self.directory)
         self.assertEqual(result.status, "resolved")
         self.assertEqual(result.uid, "uid-1")
-    def test_normalizes_repeated_whitespace(self):\n        self.assertEqual(resolve_recipient("  Luca   Rossi  ", self.directory).uid, "uid-1")\n    def test_resolves_exact_enclave_id(self):
+    def test_normalizes_repeated_whitespace(self):
+        self.assertEqual(resolve_recipient("  Luca   Rossi  ", self.directory).uid, "uid-1")
+    def test_resolves_exact_enclave_id(self):
         self.assertEqual(resolve_recipient("ab-1234", self.directory).uid, "uid-1")
     def test_does_not_guess_partial_nickname(self):
         self.assertEqual(resolve_recipient("Luca", self.directory).status, "not_found")
