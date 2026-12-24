@@ -6,6 +6,7 @@ on:
       - enclaveai-architecture
     paths:
       - "workers/enclave-ai-engine/**"
+      - "workers/enclave-ai-gateway-v2/**"
       - ".github/workflows/enclaveai-engine-tests.yml"
   workflow_dispatch:
 
@@ -19,8 +20,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run contract and policy tests
+      - name: Run contract, policy, memory, voice and agent tests
         working-directory: workers/enclave-ai-engine
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+      - name: Check Gateway JavaScript syntax
+        run: node --input-type=module --check < workers/enclave-ai-gateway-v2/worker.js
+      - name: Validate Wrangler JSON configuration
+        run: |
+          python -c "import json; json.load(open('workers/enclave-ai-engine/wrangler.jsonc')); json.load(open('workers/enclave-ai-gateway-v2/wrangler.jsonc'))"
