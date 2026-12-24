@@ -1,0 +1,26 @@
+name: EnclaveAI Agent Engine Tests
+
+on:
+  push:
+    branches:
+      - enclaveai-architecture
+    paths:
+      - "workers/enclave-ai-engine/**"
+      - ".github/workflows/enclaveai-engine-tests.yml"
+  workflow_dispatch:
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run contract and policy tests
+        working-directory: workers/enclave-ai-engine
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
