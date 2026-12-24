@@ -26,7 +26,7 @@ function corsHeaders(origin, env) {
   if (!origin || !allowedOrigins(env).has(origin)) return {};
   return {
     "access-control-allow-origin": origin,
-    "access-control-allow-methods": "POST, GET, OPTIONS",
+    "access-control-allow-methods": "POST, GET, DELETE, OPTIONS",
     "access-control-allow-headers": "authorization, content-type",
     "access-control-max-age": "600",
     "vary": "Origin",
@@ -97,6 +97,60 @@ async function fetchTrustedDirectoryCandidates(idToken, userUid, projectId) {
     return candidates;
   } catch { return []; }
 }
+
+async function handlePermissionRoute(request, env, cors) {
+  if (!env.FIREBASE_API_KEY || !env.ENCLAVE_AI_CONVERSATIONS || !env.ENCLAVE_AI_LIMITER) {
+    return json({ error: { code: "PERMISSION_STORE_NOT_CONFIGURED" } }, 503, cors);
+  }
+  const token = bearerToken(request);
+  if (!token || token.length > 8_192) return json({ error: { code: "AUTH_REQUIRED" } }, 401, cors);
+
+  let identity;
+  try { identity = await verifyFirebaseToken(token, env.FIREBASE_API_KEY); }
+  catch { identity = null; }
+  if (!identity) return json({ error: { code: "FIREBASE_TOKEN_REJECTED" } }, 401, cors);
+
+  try {
+    const limit = await env.ENCLAVE_AI_LIMITER.limit({ key: `uid:${identity.uid}` });
+    if (!limit.success) return json({ error: { code: "RATE_LIMITED" } }, 429, cors);
+  } catch {
+    return json({ error: { code: "RATE_LIMITER_UNAVAILABLE" } }, 503, cors);
+  }
+
+  const objectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(`${identity.uid}:permissions`);
+  const stub = env.ENCLAVE_AI_CONVERSATIONS.get(objectId);
+  let body;
+  if (request.method === "POST") {
+    let raw;
+    try { raw = await readBoundedBody(request, 2_048); }
+    catch { return json({ error: { code: "INVALID_BODY" } }, 400, cors); }
+    try { body = JSON.parse(raw); }
+    catch { return json({ error: { code: "INVALID_JSON" } }, 400, cors); }
+  }
+
+  const target = new URL(request.url);
+  const internalUrl = new URL("https://permissions.internal/permissions");
+  if (request.method === "DELETE") {
+    const permission = target.searchParams.get("permission");
+    if (permission) internalUrl.searchParams.set("permission", permission);
+  }
+
+  try {
+    const response = await stub.fetch(internalUrl.toString(), {
+      method: request.method,
+      headers: request.method === "POST" ? { "content-type": "application/json" } : {},
+      body: request.method === "POST" ? JSON.stringify(body) : undefined,
+    });
+    const text = await response.text();
+    let result;
+    try { result = JSON.parse(text); }
+    catch { return json({ error: { code: "PERMISSION_STORE_INVALID_RESPONSE" } }, 502, cors); }
+    return json(result, response.status, cors);
+  } catch {
+    return json({ error: { code: "PERMISSION_STORE_UNAVAILABLE" } }, 503, cors);
+  }
+}
+
 async function readBoundedBody(request, maxBytes) {
   if (!request.body) return "";
   const reader = request.body.getReader();
@@ -146,13 +200,18 @@ export default {
       return json({ ok: true, service: "enclave-ai-gateway-v2" }, 200, cors);
     }
 
-    if (url.pathname !== "/v1/chat" || request.method !== "POST") {
+    const isChatRoute = url.pathname === "/v1/chat" && request.method === "POST";
+    const isPermissionRoute = url.pathname === "/v1/permissions" &&
+      ["GET", "POST", "DELETE"].includes(request.method);
+    if (!isChatRoute && !isPermissionRoute) {
       return json({ error: { code: "NOT_FOUND" } }, 404, cors);
     }
 
     if (!origin || !allowedOrigins(env).has(origin)) {
       return json({ error: { code: "ORIGIN_NOT_ALLOWED" } }, 403);
     }
+
+    if (isPermissionRoute) return handlePermissionRoute(request, env, cors);
 
     if (!env.FIREBASE_API_KEY || !env.GATEWAY_SHARED_SECRET || !env.ENCLAVE_AI_ENGINE) {
       return json({ error: { code: "GATEWAY_NOT_CONFIGURED" } }, 503, cors);
