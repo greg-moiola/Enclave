@@ -135,10 +135,10 @@ class Agent:
             status,
             answer=plan["answer"] if plan["kind"] != "action_plan" else answer,
             plan={"kind": plan["kind"], "steps": steps},
-            actions=[],
+            actions=actions,
             engine={
                 "model": "gemma-4",
-                "tools_executed": 0,
+                "tools_executed": tools_executed,
                 "plan_validated": True,
                 "authorization_checked": plan["kind"] == "action_plan",
                 "authorization_reason": authorization.reason if plan["kind"] == "action_plan" and "authorization" in locals() else None,
