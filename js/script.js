@@ -50,7 +50,7 @@ import {
     showLegalConsentScreen
 } from "./legal-consent.js";
 
-import { runEnclaveAgent } from "./enclave-agent-engine.js";
+import { createEnclaveAIGatewayClient } from "./enclave-ai-gateway-client.js";
 import { createEnclavePwaActionAdapters } from "./enclave-ai-pwa-adapters.js";
 
 
@@ -9006,6 +9006,21 @@ window.EnclaveAIClientAdapters = Object.freeze({
     verify: (tool, args) => enclaveAIPwaActions.verify(tool, args)
 });
 
+// Unico punto d'ingresso per testo e voce: nessun fallback al vecchio Worker Groq.
+const enclaveAIGatewayConversationId = crypto.randomUUID();
+const enclaveAIGatewayClient = createEnclaveAIGatewayClient({
+    gatewayUrl: window.ENCLAVE_AI_GATEWAY_URL || "",
+    getIdToken: async () => {
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+        return user.getIdToken();
+    },
+    getConversationId: () => enclaveAIGatewayConversationId,
+    getMode: () => localStorage.getItem("enclaveFutureMode") === "true" ? "future" : "normal",
+    dispatch: (tool, args) => window.EnclaveAIClientAdapters.dispatch(tool, args),
+    verify: (tool, args) => window.EnclaveAIClientAdapters.verify(tool, args)
+});
+
 // =========================
 // AZIONI A VOCE: chiamate, colore delle bolle, nickname
 // =========================
@@ -10773,423 +10788,6 @@ function addEnclaveAIMessage(role, text) {
     return item;
 }
 
-function messagesForEnclaveAI(messages) {
-    return messages
-        .filter(message =>
-            message &&
-            (message.role === "user" || message.role === "assistant") &&
-            typeof message.content === "string" &&
-            message.content.trim().length > 0
-        )
-        .map(message => ({
-            role: message.role,
-            content: message.content.trim()
-        }));
-}
-
-async function requestEnclaveAIAnswer(idToken, messages) {
-    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({
-            action: "enclaveai",
-            messages: messagesForEnclaveAI(messages),
-            clientContext: {
-                now: new Date().toISOString(),
-                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-            }
-        })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        const error = new Error(result.error || `Servizio temporaneamente non disponibile (${response.status}).`);
-        error.code = result.code || `ENCLAVE_AI_HTTP_${response.status}`;
-        error.status = response.status;
-        throw error;
-    }
-    const actions = Array.isArray(result.actions)
-        ? result.actions.filter(action => action && typeof action === "object")
-        : result.action && typeof result.action === "object" ? [result.action] : [];
-    return {
-        answer: typeof result.answer === "string" ? result.answer.trim() : "",
-        action: actions.length === 1 ? actions[0] : null,
-        actions
-    };
-}
-
-async function executeEnclaveAIAction(action) {
-    if (!action || typeof action.type !== "string") return null;
-
-    const resolveContact = async name => {
-        const requested = String(name || "").trim();
-        if (!requested) throw new Error("Indica il nome del contatto.");
-        const contacts = await window.EnclaveMessaging?.listContacts?.();
-        if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
-        const normalizeName = value => String(value || "").normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-        const target = normalizeName(requested);
-        const matches = contacts.filter(contact =>
-            [contact.name, ...(contact.aliases || [])].some(alias => normalizeName(alias) === target)
-        );
-        if (matches.length !== 1) {
-            if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio.");
-            throw new Error("Non ho trovato un contatto esistente chiamato " + requested + ".");
-        }
-        return matches[0];
-    };
-
-    const listGroups = async () => {
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave per consultare i gruppi.");
-        const snapshot = await getDocs(query(
-            collection(db, "chats"),
-            where("participants", "array-contains", user.uid)
-        ));
-        return snapshot.docs
-            .map(item => ({ chatId: item.id, ...item.data() }))
-            .filter(item => item.type === "group" && typeof item.name === "string");
-    };
-
-    const resolveGroup = async name => {
-        const requested = String(name || "").trim();
-        if (!requested) throw new Error("Indica il nome del gruppo.");
-        const normalizeName = value => String(value || "").normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-        const target = normalizeName(requested);
-        const matches = (await listGroups()).filter(group => normalizeName(group.name) === target);
-        if (matches.length > 1) throw new Error("Ho trovato più gruppi con quel nome. Specifica meglio.");
-        if (!matches.length) throw new Error("Non ho trovato un gruppo Enclave chiamato " + requested + ".");
-        return matches[0];
-    };
-
-    if (action.type === "call_contact") {
-        const contact = await resolveContact(action.contactName);
-        if (!window.EnclaveAssistant?.callContact) throw new Error("La funzione chiamate non è disponibile.");
-        await window.EnclaveAssistant.callContact(contact.uid, contact.name);
-        return "Ho avviato la chiamata con " + contact.name + ".";
-    }
-
-    if (action.type === "set_bubble_color") {
-        const color = String(action.color || "").trim();
-        if (!color || !window.EnclaveAssistant?.setBubbleColor) throw new Error("Colore non valido o funzione non disponibile.");
-        const applied = await window.EnclaveAssistant.setBubbleColor(color);
-        return "Ho impostato il colore delle bolle su " + applied + ".";
-    }
-
-    if (action.type === "set_chat_wallpaper") {
-        const wallpaperName = String(action.wallpaperName || "").trim();
-        if (!wallpaperName || !window.EnclaveAssistant?.setChatWallpaper) {
-            throw new Error("Indica uno sfondo Enclave disponibile.");
-        }
-        const applied = await window.EnclaveAssistant.setChatWallpaper(wallpaperName);
-        return applied
-            ? "Ho impostato lo sfondo della chat su " + applied + "."
-            : "Ho ripristinato lo sfondo predefinito delle chat.";
-    }
-
-    if (action.type === "set_nickname") {
-        const nickname = String(action.nickname || "").trim();
-        if (!nickname || !window.EnclaveAssistant?.setMyNickname) throw new Error("Nickname non valido o funzione non disponibile.");
-        const accepted = window.confirm("Confermi di modificare il tuo nickname in:\n\n" + nickname + "?");
-        if (!accepted) return "Va bene, non ho modificato il nickname.";
-        const saved = await window.EnclaveAssistant.setMyNickname(nickname);
-        return "Ho aggiornato il tuo nickname in " + saved + ".";
-    }
-
-    if (action.type === "get_profile_settings") {
-        return "Nickname: " + (window.EnclaveAssistant?.getMyNickname?.() || "non disponibile") +
-            ". Colore delle bolle: " + (window.EnclaveAssistant?.getBubbleColorName?.() || "non disponibile") + ".";
-    }
-
-    if (action.type === "read_unread_messages") {
-        const groups = await window.EnclaveInbox?.unread?.();
-        if (!Array.isArray(groups)) throw new Error("La lettura dei messaggi non è disponibile.");
-        if (!groups.length) return "Non ci sono messaggi non letti.";
-        return groups.map(group => "Chat con " + group.name + ":\n" +
-            group.messages.map(item => (item.mine ? "Tu: " : group.name + ": ") + item.text).join("\n")
-        ).join("\n\n");
-    }
-
-    if (action.type === "search_messages") {
-        const keywords = String(action.keywords || "").trim().split(/\s+/).filter(Boolean);
-        if (!keywords.length) throw new Error("Indica almeno una parola da cercare nei messaggi.");
-        let contactUid = null;
-        if (action.contactName) contactUid = (await resolveContact(action.contactName)).uid;
-        const results = await window.EnclaveInbox?.search?.(contactUid, keywords);
-        if (!Array.isArray(results)) throw new Error("La ricerca nei messaggi non è disponibile.");
-        if (!results.length) return "Non ho trovato messaggi corrispondenti.";
-        return results.map(item => "Chat con " + item.name + ": " + item.text).join("\n");
-    }
-
-    if (action.type === "summarize_chat") {
-        const contact = await resolveContact(action.contactName);
-        const messages = await window.EnclaveInbox?.recentMessages?.(contact.uid, 60, true);
-        if (!Array.isArray(messages) || !messages.length) return "Non ci sono messaggi sufficienti per riassumere la chat con " + contact.name + ".";
-        const lines = messages.slice().reverse().map(item => ({
-            role: item.mine ? "user" : "assistant",
-            text: item.text,
-            at: item.at
-        }));
-        const summary = await window.EnclaveInbox.summarize(lines);
-        return summary || "Non sono riuscito a creare un riassunto della chat.";
-    }
-
-    if (action.type === "list_groups") {
-        const groups = await listGroups();
-        if (!groups.length) return "Non fai ancora parte di gruppi Enclave.";
-        return "Ecco i tuoi gruppi Enclave:\n" + groups.map(group =>
-            "- " + group.name + " (" + (Array.isArray(group.participants) ? group.participants.length : 0) +
-            " partecipanti)" + (group.lastMessage ? "\n  Ultimo messaggio: " + String(group.lastMessage).slice(0, 240) : "")
-        ).join("\n");
-    }
-
-    if (action.type === "open_group_chat") {
-        const group = await resolveGroup(action.groupName);
-        const row = Array.from(document.querySelectorAll(".conversation-item"))
-            .find(item => item.dataset.chatId === group.chatId);
-        if (!row) throw new Error("Il gruppo " + group.name + " non è presente nell'elenco delle conversazioni.");
-        row.click();
-        return "Ho aperto il gruppo " + group.name + ".";
-    }
-
-    if (action.type === "summarize_group_chat") {
-        const group = await resolveGroup(action.groupName);
-        const snapshot = await getDocs(query(
-            collection(db, "chats", group.chatId, "messages"),
-            orderBy("createdAt", "desc"),
-            limit(60)
-        ));
-        if (snapshot.empty) return "Non ci sono ancora messaggi da riassumere nel gruppo " + group.name + ".";
-        const lines = snapshot.docs.slice().reverse().map(item => {
-            const message = item.data();
-            const createdAt = message.createdAt?.toDate?.();
-            const timestamp = createdAt instanceof Date && !Number.isNaN(createdAt.getTime())
-                ? createdAt.toLocaleString("it-IT")
-                : "";
-            return {
-                role: message.senderId === auth.currentUser?.uid ? "user" : "assistant",
-                text: (message.senderId === auth.currentUser?.uid ? "Tu: " : "Membro del gruppo: ") +
-                    String(message.text || "[contenuto non testuale]") +
-                    (timestamp ? " (" + timestamp + ")" : "")
-            };
-        });
-        const summary = await window.EnclaveInbox?.summarize?.(lines);
-        return summary || "Non sono riuscito a creare un riassunto del gruppo " + group.name + ".";
-    }
-
-    if (action.type === "schedule_message") {
-        const contact = await resolveContact(action.recipientName);
-        const messageText = String(action.text || "").trim();
-        const whenMs = parseEnclaveAIExplicitDate(action.sendAt);
-        if (!messageText || messageText.length > 4000) throw new Error("Il testo del messaggio programmato non è valido.");
-        if (!Number.isFinite(whenMs) || whenMs < Date.now() + 15000) throw new Error("L'orario del messaggio programmato deve essere nel futuro.");
-        const whenText = new Date(whenMs).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
-        const accepted = window.confirm("Confermi di programmare questo messaggio per " + contact.name + "?\n\n" + messageText + "\n\nInvio previsto: " + whenText);
-        if (!accepted) return "Va bene, non ho programmato il messaggio.";
-        await window.EnclaveInbox.schedule({
-            kind: "message",
-            contactUid: contact.uid,
-            recipientName: contact.name,
-            text: messageText,
-            whenMs
-        });
-        return "Ho programmato il messaggio per " + contact.name + " il " + whenText + ".";
-    }
-
-    if (action.type === "send_private_message") {
-        const recipientName = typeof action.recipientName === "string" ? action.recipientName.trim() : "";
-        const messageText = typeof action.text === "string" ? action.text.trim() : "";
-        if (!recipientName || !messageText) throw new Error("Per inviare un messaggio servono destinatario e testo.");
-        if (messageText.length > 4000) throw new Error("Il messaggio supera il limite consentito.");
-        const contacts = await window.EnclaveMessaging?.listContacts?.();
-        if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
-        const normalizeName = value => String(value || "").normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-        const target = normalizeName(recipientName);
-        const matches = contacts.filter(contact =>
-            [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target)
-        );
-        if (matches.length !== 1) {
-            if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio il destinatario.");
-            throw new Error("Non ho trovato un contatto esistente chiamato " + recipientName + ".");
-        }
-        const contact = matches[0];
-        const accepted = window.confirm("Confermi l'invio a " + contact.name + "?\n\n" + messageText);
-        if (!accepted) return "Va bene, non ho inviato il messaggio.";
-        await window.EnclaveMessaging.sendPrivateMessage(contact.uid, messageText);
-        return "Messaggio inviato a " + contact.name + ".";
-    }
-
-    if (action.type === "open_private_chat") {
-        const contactName = typeof action.contactName === "string" ? action.contactName.trim() : "";
-        if (!contactName) throw new Error("Indica il nome del contatto da aprire.");
-        const contacts = await window.EnclaveMessaging?.listContacts?.();
-        if (!Array.isArray(contacts)) throw new Error("Non riesco a recuperare i contatti Enclave.");
-        const normalizeName = value => String(value || "").normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-        const target = normalizeName(contactName);
-        const matches = contacts.filter(contact =>
-            [contact.name, ...(contact.aliases || [])].some(name => normalizeName(name) === target)
-        );
-        if (matches.length !== 1) {
-            if (matches.length > 1) throw new Error("Ho trovato più contatti con quel nome. Specifica meglio quale chat aprire.");
-            throw new Error("Non ho trovato una chat esistente con " + contactName + ".");
-        }
-        const contact = matches[0];
-        const row = Array.from(document.querySelectorAll(".conversation-item"))
-            .find(item => item.dataset.contactUid === contact.uid);
-        if (!row) throw new Error("La chat con " + contact.name + " non è presente nell'elenco delle conversazioni.");
-        row.click();
-        return "Ho aperto la chat con " + contact.name + ".";
-    }
-
-    if (action.type === "open_app_view") {
-        const view = String(action.view || "").toLowerCase();
-        if (view === "future") {
-            if (localStorage.getItem("enclaveFutureMode") !== "true") {
-                if (!window.EnclaveFutureMode?.setEnabled) throw new Error("La modalità Future non è disponibile.");
-                window.EnclaveFutureMode.setEnabled(true);
-            }
-            return "Ho aperto la modalità Future.";
-        }
-        if (view === "settings") {
-            document.getElementById("settingsButton")?.click();
-            return "Ho aperto le impostazioni.";
-        }
-        if (view === "ai") {
-            document.getElementById("enclaveAIQuickButton")?.click();
-            return "Ho aperto EnclaveAI.";
-        }
-        if (view === "search") {
-            document.getElementById("chatSearch")?.focus({ preventScroll: true });
-            return "Ho aperto la ricerca utenti.";
-        }
-        if (view === "chat") {
-            document.querySelector(".conversation-section")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            return "Ho aperto l'elenco delle conversazioni.";
-        }
-        throw new Error("Sezione Enclave non riconosciuta.");
-    }
-
-    if (action.type !== "schedule_reminder") {
-        return await executeEnclaveAIDataAction(action);
-    }
-
-    const reminderText = typeof action.text === "string" ? action.text.trim() : "";
-    const whenMs = parseEnclaveAIExplicitDate(action.sendAt);
-    if (!reminderText || reminderText.length > 4000) {
-        throw new Error("Il testo del promemoria non è valido. Riprova specificando cosa devo ricordarti.");
-    }
-    if (!Number.isFinite(whenMs) || whenMs < Date.now() + 15000) {
-        throw new Error("Non sono riuscito a determinare un orario futuro valido. Specifica nuovamente quando vuoi il promemoria.");
-    }
-    if (!window.EnclaveInbox || typeof window.EnclaveInbox.schedule !== "function") {
-        throw new Error("La funzione di programmazione dei promemoria non è disponibile.");
-    }
-    await window.EnclaveInbox.schedule({ kind: "reminder", text: reminderText, whenMs });
-    const formattedTime = new Date(whenMs).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
-    return "Perfetto! Ho programmato il promemoria: “" + reminderText + "” per il " + formattedTime + ".";
-}
-
-
-/**
- * Adapter between the Python Agent Engine's stable tool names and Enclave's
- * existing authenticated UI/data operations. It deliberately reuses the
- * established application functions instead of duplicating Firestore writes.
- */
-async function executeEnclaveAIEngineTool(tool, args = {}) {
-    if (!args || typeof args !== "object" || Array.isArray(args)) {
-        throw new Error("Argomenti dell'azione non validi.");
-    }
-
-    switch (tool) {
-        case "search_users": {
-            const queryText = String(args.query || "").trim();
-            if (!queryText) throw new Error("Indica chi vuoi cercare.");
-            const contacts = await window.EnclaveMessaging?.listContacts?.();
-            if (!Array.isArray(contacts)) throw new Error("La rubrica Enclave non è disponibile.");
-            const normalize = value => String(value || "").normalize("NFD")
-                .replace(/[\u0300-\u036f]/g, "")
-                .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-            const needle = normalize(queryText);
-            const matches = contacts.filter(contact =>
-                [contact.name, ...(contact.aliases || [])].some(name => normalize(name).includes(needle))
-            );
-            if (!matches.length) return "Non ho trovato contatti corrispondenti.";
-            return "Contatti trovati: " + matches.slice(0, 10).map(item => item.name).join(", ");
-        }
-        case "open_chat":
-            return executeEnclaveAIAction({
-                type: "open_private_chat",
-                contactName: args.recipient_name
-            });
-        case "prepare_message": {
-            const contacts = await window.EnclaveMessaging?.listContacts?.();
-            if (!Array.isArray(contacts)) throw new Error("La rubrica Enclave non è disponibile.");
-            const requested = String(args.recipient_name || "").trim().normalize("NFD")
-                .replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
-            const matches = contacts.filter(contact =>
-                [contact.name, ...(contact.aliases || [])].some(name =>
-                    String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-                        .toLowerCase().replace(/\s+/g, " ").trim() === requested
-                )
-            );
-            if (matches.length !== 1) throw new Error("Non posso preparare la bozza: il destinatario non è univoco.");
-            const contact = matches[0];
-            const result = await executeEnclaveAIAction({
-                type: "open_private_chat",
-                contactName: args.recipient_name
-            });
-            const deadline = Date.now() + 3000;
-            while (currentChatUserUid !== contact.uid && Date.now() < deadline) {
-                await new Promise(resolve => setTimeout(resolve, 50));
-            }
-            const draft = String(args.message || "").trim();
-            if (!draft || draft.length > 4000) throw new Error("Testo della bozza non valido.");
-            if (currentChatUserUid !== contact.uid || !messageInput) {
-                throw new Error("La chat non è pronta: non ho inserito la bozza.");
-            }
-            messageInput.value = draft;
-            messageInput.dispatchEvent(new Event("input", { bubbles: true }));
-            return result + " Ho preparato la bozza, senza inviarla.";
-        }
-        case "send_message":
-            return executeEnclaveAIAction({
-                type: "send_private_message",
-                recipientName: args.recipient_name,
-                text: args.message
-            });
-        case "create_reminder": {
-            const title = String(args.title || "").trim();
-            const when = String(args.when || "").trim();
-            const details = String(args.details || "").trim();
-            if (!title || !when) throw new Error("Il promemoria richiede titolo e data.");
-            const accepted = window.confirm(
-                "Confermi la creazione di questo promemoria?\n\n" +
-                title + (details ? "\n" + details : "") + "\n\nQuando: " + when
-            );
-            if (!accepted) return "Operazione annullata: non ho creato il promemoria.";
-            return executeEnclaveAIAction({
-                type: "schedule_reminder",
-                text: details ? title + " — " + details : title,
-                sendAt: when
-            });
-        }
-        case "delete_conversation":
-            throw new Error("La cancellazione delle conversazioni non è ancora collegata al nuovo Agent Engine.");
-        default:
-            throw new Error("Azione Enclave non supportata dal bridge.");
-    }
-}
-
-window.EnclaveAIEngineBridge = Object.freeze({
-    executeTool: executeEnclaveAIEngineTool
-});
-
 function enclaveAIUserCollection(name) {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
@@ -11431,31 +11029,6 @@ function addEnclaveAIImageMessage(src, altText = "Immagine generata da EnclaveAI
     return item;
 }
 
-// Voice has its own Worker: it never calls the notification/call Worker.
-// Solo nella richiesta (non nella cronologia): risposte parlate brevi, quindi più rapide da
-// generare e da sintetizzare, e senza simboli che la voce leggerebbe male.
-function withVoiceAnswerHint(messages) {
-    const payload = messages.map(message => ({ ...message }));
-    for (let i = payload.length - 1; i >= 0; i--) {
-        if (payload[i].role === "user" && typeof payload[i].content === "string") {
-            payload[i].content += "\n\n[Risposta vocale: italiano parlato e naturale, al massimo 3 frasi brevi, senza elenchi, markdown, emoji o simboli. Scrivi «Enclave AI» e «più», mai «+». Non puoi inviare messaggi né eseguire azioni nell'app: per scrivere a qualcuno l'utente deve dire «invia messaggio a» seguito dal nome del contatto, quindi non dire mai di aver inviato un messaggio.]";
-            break;
-        }
-    }
-    return payload;
-}
-
-async function requestEnclaveVoiceAnswer(idToken, messages) {
-    const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({ action: "voice-chat", messages: withVoiceAnswerHint(messagesForEnclaveAI(messages)) })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Enclave Voice non disponibile (${response.status}).`);
-    return typeof result.answer === "string" ? result.answer.trim() : "";
-}
-
 // Public bridge for Enclave Voice. It reuses the authenticated EnclaveAI history
 // without opening the chat UI; Voice requests go only to its dedicated Worker.
 window.EnclaveAI = Object.freeze({
@@ -11550,12 +11123,7 @@ window.EnclaveAI = Object.freeze({
             // il modello interpreta il significato completo, il contesto e l'intenzione.
             // Le azioni vengono richieste solo quando l'intenzione è chiara; altrimenti
             // EnclaveAI conversa o fa una domanda di chiarimento.
-            const agentResult = await runEnclaveAgent({
-                messages: enclaveAIHistory,
-                request: messages => requestEnclaveAIAnswer(idToken, messages),
-                execute: executeEnclaveAIAction,
-                maxActions: 10
-            });
+            const agentResult = await enclaveAIGatewayClient.chat(message);
             answer = agentResult.answer;
 
             if (!answer) throw new Error("Non sono riuscito a generare una risposta.");
@@ -12036,12 +11604,7 @@ async function sendEnclaveAIMessage(event) {
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
         const idToken = await user.getIdToken();
-        const agentResult = await runEnclaveAgent({
-            messages: enclaveAIHistory,
-            request: messages => requestEnclaveAIAnswer(idToken, messages),
-            execute: executeEnclaveAIAction,
-            maxActions: 10
-        });
+        const agentResult = await enclaveAIGatewayClient.chat(userContent);
         let answer = agentResult.answer;
         if (!answer) answer = "Non sono riuscito a generare una risposta.";
         typing.remove();
