@@ -19,7 +19,8 @@ class PolicyTests(unittest.TestCase):
             "open_chat", {"chats.open"}, target_is_unambiguous=False
         )
         self.assertFalse(result.allowed)
-        self.assertTrue(result.requires_confirmation)
+        self.assertTrue(result.requires_clarification)
+        self.assertFalse(result.requires_confirmation)
 
     def test_sensitive_action_requires_confirmation(self):
         result = evaluate_tool(
