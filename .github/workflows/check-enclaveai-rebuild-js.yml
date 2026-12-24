@@ -7,6 +7,8 @@ on:
     paths:
       - "js/enclave-ai-client.js"
       - "js/enclave-voice-client.js"
+      - "js/enclave-ai-agent.js"
+      - "tests/enclave-ai-agent.test.mjs"
       - "workers/enclave-ai-gateway/**"
       - ".github/workflows/check-enclaveai-rebuild-js.yml"
   pull_request:
