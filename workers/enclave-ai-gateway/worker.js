@@ -274,15 +274,15 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
 
+    if (request.method === "GET" && path === "/health") {
+      return jsonResponse({ ok: true, service: "enclave-ai-gateway", contract: "v1" }, 200, origin);
+    }
     if (request.method === "OPTIONS") {
       if (!ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
     if (!ALLOWED_ORIGINS.has(origin)) {
       return jsonResponse({ code: "ORIGIN_NOT_ALLOWED", error: "Origine non autorizzata." }, 403, origin);
-    }
-    if (request.method === "GET" && path === "/health") {
-      return jsonResponse({ ok: true, service: "enclave-ai-gateway", contract: "v1" }, 200, origin);
     }
     if (request.method !== "POST") {
       return jsonResponse({ code: "METHOD_NOT_ALLOWED", error: "Metodo non consentito." }, 405, origin);
