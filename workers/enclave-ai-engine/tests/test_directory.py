@@ -21,7 +21,7 @@ class DirectoryResolverTests(unittest.TestCase):
     def test_ignores_malformed_records(self):
         self.assertEqual(resolve_recipient("Luca", [None, {"uid": "x"}]).status, "not_found")
     def test_caps_candidate_scan(self):
-        records = [{"uid": "uid-hidden", "nickname": "Luca", "enclave_id": ""}] + self.directory * 30
+        records = self.directory * 25 + [{"uid": "uid-hidden", "nickname": "Luca", "enclave_id": ""}]
         self.assertEqual(resolve_recipient("Luca", records).status, "not_found")
 
 if __name__ == "__main__":
