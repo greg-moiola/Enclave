@@ -10736,7 +10736,7 @@ function resetEnclaveAI() {
 
     clearEnclaveAIAttachment();
 
-    enclaveAIHistory = [];
+    enclaveAIClient.reset();
 
     const messages = enclaveAIOverlay.querySelector("#enclaveAIMessages");
     messages.replaceChildren();
@@ -11297,11 +11297,10 @@ async function createEnclaveAIImageDataUrl(file) {
 
 async function requestEnclaveAIImageAnalysis(idToken, file, prompt, nexusContext) {
     const image = await createEnclaveAIImageDataUrl(file);
-    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
+    const response = await fetch(`${ENCLAVE_AI_GATEWAY_URL}/v1/image/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
         body: JSON.stringify({
-            action: "analyze-image",
             image,
             prompt: prompt || "Analizza in modo completo l'immagine allegata.",
             nexusContext: nexusContext || ""
