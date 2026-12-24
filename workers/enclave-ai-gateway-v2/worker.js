@@ -332,7 +332,8 @@ export default {
     const isChatRoute = url.pathname === "/v1/chat" && request.method === "POST";
     const isPermissionRoute = url.pathname === "/v1/permissions" &&
       ["GET", "POST", "DELETE"].includes(request.method);
-    if (!isChatRoute && !isPermissionRoute) {
+    const isConfirmationRoute = url.pathname === "/v1/confirmations/approve" && request.method === "POST";
+    if (!isChatRoute && !isPermissionRoute && !isConfirmationRoute) {
       return json({ error: { code: "NOT_FOUND" } }, 404, cors);
     }
 
@@ -341,6 +342,7 @@ export default {
     }
 
     if (isPermissionRoute) return handlePermissionRoute(request, env, cors);
+    if (isConfirmationRoute) return handleConfirmationApproval(request, env, cors);
 
     if (!env.FIREBASE_API_KEY || !env.GATEWAY_SHARED_SECRET || !env.ENCLAVE_AI_ENGINE) {
       return json({ error: { code: "GATEWAY_NOT_CONFIGURED" } }, 503, cors);
@@ -484,6 +486,36 @@ export default {
       result = JSON.parse(responseText);
     } catch {
       return json({ error: { code: "INVALID_ENGINE_RESPONSE" } }, 502, cors);
+    }
+
+    if (coreResponse.ok && result.status === "awaiting_confirmation" &&
+        result.plan && Array.isArray(result.plan.steps) && result.plan.steps.length > 0) {
+      const confirmationId = crypto.randomUUID();
+      const expiresAt = Date.now() + 5 * 60 * 1000;
+      try {
+        const storedConfirmation = await conversationStub.fetch("https://conversation.internal/confirmations", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            confirmation_id: confirmationId,
+            steps: result.plan.steps,
+            content: body.content,
+            expires_at: expiresAt,
+          }),
+        });
+        if (!storedConfirmation.ok) throw new Error("CONFIRMATION_WRITE_FAILED");
+        result.confirmation = {
+          id: confirmationId,
+          expires_at: expiresAt,
+          steps: result.plan.steps.map((step) => ({
+            tool: step.tool,
+            arguments: step.arguments,
+            reason: step.reason,
+          })),
+        };
+      } catch {
+        return json({ error: { code: "CONFIRMATION_STORE_UNAVAILABLE" } }, 503, cors);
+      }
     }
 
     if (coreResponse.ok && typeof result.answer === "string" && result.answer.trim()) {
