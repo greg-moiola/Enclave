@@ -92,6 +92,7 @@ window.EnclaveAI = Object.freeze({
     },
     resetConversation() {
         enclaveAIAgent.reset();
+        enclaveVoiceAgent.reset();
     }
 });
 
@@ -10747,6 +10748,7 @@ function resetEnclaveAI() {
     clearEnclaveAIAttachment();
 
     enclaveAIClient.reset();
+    enclaveVoiceAIClient.reset();
 
     const messages = enclaveAIOverlay.querySelector("#enclaveAIMessages");
     messages.replaceChildren();
