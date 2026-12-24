@@ -11070,6 +11070,83 @@ async function executeEnclaveAIAction(action) {
     return "Perfetto! Ho programmato il promemoria: “" + reminderText + "” per il " + formattedTime + ".";
 }
 
+
+/**
+ * Adapter between the Python Agent Engine's stable tool names and Enclave's
+ * existing authenticated UI/data operations. It deliberately reuses the
+ * established application functions instead of duplicating Firestore writes.
+ */
+async function executeEnclaveAIEngineTool(tool, args = {}) {
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+        throw new Error("Argomenti dell'azione non validi.");
+    }
+
+    switch (tool) {
+        case "search_users": {
+            const queryText = String(args.query || "").trim();
+            if (!queryText) throw new Error("Indica chi vuoi cercare.");
+            const contacts = await window.EnclaveMessaging?.listContacts?.();
+            if (!Array.isArray(contacts)) throw new Error("La rubrica Enclave non è disponibile.");
+            const normalize = value => String(value || "").normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+            const needle = normalize(queryText);
+            const matches = contacts.filter(contact =>
+                [contact.name, ...(contact.aliases || [])].some(name => normalize(name).includes(needle))
+            );
+            if (!matches.length) return "Non ho trovato contatti corrispondenti.";
+            return "Contatti trovati: " + matches.slice(0, 10).map(item => item.name).join(", ");
+        }
+        case "open_chat":
+            return executeEnclaveAIAction({
+                type: "open_private_chat",
+                contactName: args.recipient_name
+            });
+        case "prepare_message": {
+            const result = await executeEnclaveAIAction({
+                type: "open_private_chat",
+                contactName: args.recipient_name
+            });
+            const draft = String(args.message || "").trim();
+            if (!draft || draft.length > 4000) throw new Error("Testo della bozza non valido.");
+            if (!messageInput) throw new Error("Il campo messaggio della chat non è disponibile.");
+            messageInput.value = draft;
+            messageInput.dispatchEvent(new Event("input", { bubbles: true }));
+            return result + " Ho preparato la bozza, senza inviarla.";
+        }
+        case "send_message":
+            return executeEnclaveAIAction({
+                type: "send_private_message",
+                recipientName: args.recipient_name,
+                text: args.message
+            });
+        case "create_reminder": {
+            const title = String(args.title || "").trim();
+            const when = String(args.when || "").trim();
+            const details = String(args.details || "").trim();
+            if (!title || !when) throw new Error("Il promemoria richiede titolo e data.");
+            const accepted = window.confirm(
+                "Confermi la creazione di questo promemoria?\n\n" +
+                title + (details ? "\n" + details : "") + "\n\nQuando: " + when
+            );
+            if (!accepted) return "Operazione annullata: non ho creato il promemoria.";
+            return executeEnclaveAIAction({
+                type: "schedule_reminder",
+                text: details ? title + " — " + details : title,
+                sendAt: when
+            });
+        }
+        case "delete_conversation":
+            throw new Error("La cancellazione delle conversazioni non è ancora collegata al nuovo Agent Engine.");
+        default:
+            throw new Error("Azione Enclave non supportata dal bridge.");
+    }
+}
+
+window.EnclaveAIEngineBridge = Object.freeze({
+    executeTool: executeEnclaveAIEngineTool
+});
+
 function enclaveAIUserCollection(name) {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
