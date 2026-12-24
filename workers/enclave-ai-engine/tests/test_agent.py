@@ -88,6 +88,24 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["actions"], [])
         self.assertEqual(result["engine"]["tools_executed"], 0)
 
+
+    def test_agent_resolves_recipient_from_trusted_directory(self):
+        steps = [{
+            "tool": "open_chat",
+            "arguments": {"recipient_name": "Luca Rossi"},
+            "reason": "Aprire la chat richiesta.",
+        }]
+        ai = FakeAI(self.model_plan("action_plan", "Apro la chat.", steps))
+        request = self.request("Apri la chat di Luca Rossi.")
+        request["directory_candidates"] = [{
+            "uid": "uid-luca", "nickname": "Luca Rossi", "enclave_id": "AB-1234"
+        }]
+        request["granted_permissions"] = ["chats.open"]
+        result = asyncio.run(Agent(ai).handle(request))
+        self.assertEqual(result["status"], "plan_ready")
+        self.assertEqual(result["plan"]["steps"][0]["arguments"]["recipient_uid"], "uid-luca")
+        self.assertEqual(result["engine"]["tools_executed"], 0)
+
     def test_agent_rejects_malformed_context_before_model_call(self):
         ai = FakeAI(self.model_plan("conversation", "Ciao."))
         request = self.request()
