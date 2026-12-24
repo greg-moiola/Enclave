@@ -13,7 +13,7 @@ class DirectoryMatch:
 
 def _normalize(value: str) -> str:
     value = unicodedata.normalize("NFKC", value).casefold().strip()
-    return re.sub(r"\\s+", " ", value)
+    return re.sub(r"\s+", " ", value)
 
 def resolve_recipient(name: str, candidates: object) -> DirectoryMatch:
     """Resolve only a unique exact nickname or Enclave ID from trusted records."""
