@@ -158,7 +158,7 @@ export class EnclaveConversationStore {
       });
       if (result.status === "not_found") return json({ error: { code: "CONFIRMATION_NOT_FOUND_OR_EXPIRED" } }, 404);
       if (result.status !== "consumed") return json({ error: { code: "CONFIRMATION_NOT_APPROVED" } }, 409);
-      return json({ ok: true, steps: result.steps });
+      return json({ ok: true, steps: result.steps, content: result.content });
     }
 
     if (request.method === "GET" && url.pathname === "/history") {
