@@ -1,4 +1,4 @@
-from src.contracts import validate_messages, validate_request, validate_tools
+from contracts import validate_messages, validate_request, validate_tools
 
 
 def test_valid_text_request():
