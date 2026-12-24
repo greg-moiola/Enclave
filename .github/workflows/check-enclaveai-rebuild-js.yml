@@ -1,0 +1,34 @@
+name: Check EnclaveAI Rebuild JavaScript
+
+on:
+  push:
+    branches:
+      - enclaveai-total-rebuild
+    paths:
+      - "js/enclave-ai-client.js"
+      - "js/enclave-voice-client.js"
+      - "workers/enclave-ai-gateway/**"
+      - ".github/workflows/check-enclaveai-rebuild-js.yml"
+  pull_request:
+    branches:
+      - enclaveai-total-rebuild
+    paths:
+      - "js/enclave-ai-client.js"
+      - "js/enclave-voice-client.js"
+      - "workers/enclave-ai-gateway/**"
+      - ".github/workflows/check-enclaveai-rebuild-js.yml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check EnclaveAI client module
+        run: node --input-type=module --check < js/enclave-ai-client.js
+      - name: Check Enclave Voice client module
+        run: node --input-type=module --check < js/enclave-voice-client.js
+      - name: Check new Gateway Worker
+        run: node --input-type=module --check < workers/enclave-ai-gateway/worker.js
