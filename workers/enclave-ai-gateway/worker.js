@@ -1,3 +1,5 @@
+import { ENCLAVE_AI_TOOLS } from "./tools.js";
+
 /**
  * EnclaveAI Gateway — new isolated edge adapter.
  *
@@ -67,7 +69,7 @@ function validMessages(messages) {
     && messages[messages.length - 1].role === "user";
 }
 
-async function handleChat(body, env, origin) {
+async function handleChat(body, env, uid, origin) {
   if (!validMessages(body.messages)) {
     return jsonResponse({
       code: "INVALID_CONVERSATION",
@@ -82,14 +84,19 @@ async function handleChat(body, env, origin) {
     }, 503, origin);
   }
 
+  const requestId = crypto.randomUUID();
   const coreRequest = new Request("https://enclave-ai-core.internal/v1/respond", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Enclave-Authenticated-Uid": uid,
+      "X-Enclave-Request-Id": requestId
+    },
     body: JSON.stringify({
       mode: body.mode === "voice" ? "voice" : "text",
       messages: body.messages,
-      // Tool definitions are server-owned; disabled until the allowlist/executor lands.
-      tools: [],
+      // Tool definitions are server-owned; the client cannot add capabilities.
+      tools: ENCLAVE_AI_TOOLS,
       user_context: {
         authenticated: true,
         time_zone: typeof body.clientContext?.timeZone === "string"
@@ -99,7 +106,7 @@ async function handleChat(body, env, origin) {
           ? body.clientContext.now.slice(0, 80)
           : null
       },
-      request_id: crypto.randomUUID()
+      request_id: requestId
     })
   });
 
@@ -115,7 +122,8 @@ async function handleChat(body, env, origin) {
   return jsonResponse({
     ...payload,
     gateway: "enclave-ai-gateway",
-    authenticated: true
+    authenticated: true,
+    request_id: requestId
   }, 200, origin);
 }
 
@@ -200,7 +208,7 @@ export default {
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return jsonResponse({ code: "INVALID_JSON", error: "Corpo JSON non valido." }, 400, origin);
       }
-      return await handleChat(body, env, origin);
+      return await handleChat(body, env, verification.uid, origin);
     } catch (error) {
       console.error("EnclaveAI Gateway error:", String(error?.message || error).slice(0, 350));
       return jsonResponse({ code: "GATEWAY_INTERNAL_ERROR", error: "Errore interno del servizio EnclaveAI." }, 500, origin);
