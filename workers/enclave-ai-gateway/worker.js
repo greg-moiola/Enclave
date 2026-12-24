@@ -1,0 +1,203 @@
+/**
+ * EnclaveAI Gateway — new isolated edge adapter.
+ *
+ * Owns authentication, origin/body limits and provider routing.
+ * Reasoning is delegated to the Python Core through a Service Binding.
+ * This Worker deliberately does not own chat/call/FCM infrastructure.
+ */
+
+const ALLOWED_ORIGINS = new Set([
+  "https://greg-moiola.github.io",
+  "https://congenial-winner-x5rp99pwwjg52g44-8000.app.github.dev"
+]);
+
+const MAX_BODY_BYTES = 1_000_000;
+const MAX_MESSAGES = 20;
+
+function corsHeaders(origin) {
+  return {
+    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "https://greg-moiola.github.io",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin"
+  };
+}
+
+function jsonResponse(data, status, origin) {
+  return new Response(JSON.stringify(data), {
+    status: status || 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...corsHeaders(origin)
+    }
+  });
+}
+
+async function verifyFirebaseUser(idToken, apiKey) {
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken })
+    }
+  );
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) return { uid: null, reason: "FIREBASE_TOKEN_REJECTED" };
+  const user = result.users?.[0];
+  if (!user) return { uid: null, reason: "FIREBASE_USER_NOT_FOUND" };
+  if (user.disabled) return { uid: null, reason: "FIREBASE_USER_DISABLED" };
+  if (!user.emailVerified) return { uid: null, reason: "FIREBASE_EMAIL_NOT_VERIFIED" };
+  return { uid: user.localId || null, reason: null };
+}
+
+function validMessages(messages) {
+  return Array.isArray(messages)
+    && messages.length >= 1
+    && messages.length <= MAX_MESSAGES
+    && messages.every(message =>
+      message
+      && ["user", "assistant"].includes(message.role)
+      && typeof message.content === "string"
+      && message.content.trim().length > 0
+      && message.content.length <= 40000
+    )
+    && messages[messages.length - 1].role === "user";
+}
+
+async function handleChat(body, env, uid, origin) {
+  if (!validMessages(body.messages)) {
+    return jsonResponse({
+      code: "INVALID_CONVERSATION",
+      error: "Contesto della conversazione non valido."
+    }, 400, origin);
+  }
+
+  if (!env.ENCLAVE_AI_CORE || typeof env.ENCLAVE_AI_CORE.fetch !== "function") {
+    return jsonResponse({
+      code: "PYTHON_CORE_BINDING_MISSING",
+      error: "EnclaveAI Core Python non è collegato al Gateway."
+    }, 503, origin);
+  }
+
+  const coreRequest = new Request("https://enclave-ai-core.internal/v1/respond", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mode: body.mode === "voice" ? "voice" : "text",
+      messages: body.messages,
+      tools: Array.isArray(body.tools) ? body.tools : [],
+      // UID is passed only as a server-side scope key, never as model-visible identity.
+      user_context: body.userContext && typeof body.userContext === "object"
+        ? { ...body.userContext, authenticated: true }
+        : { authenticated: true },
+      request_id: crypto.randomUUID()
+    })
+  });
+
+  const response = await env.ENCLAVE_AI_CORE.fetch(coreRequest);
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.ok) {
+    return jsonResponse({
+      code: payload?.code || "PYTHON_CORE_FAILED",
+      error: payload?.error || "EnclaveAI Core non è riuscito a completare la richiesta."
+    }, response.status || 502, origin);
+  }
+
+  return jsonResponse({
+    ...payload,
+    gateway: "enclave-ai-gateway",
+    authenticated: true
+  }, 200, origin);
+}
+
+async function handleTranscription(request, env, origin) {
+  if (!env.AI) {
+    return jsonResponse({ code: "WHISPER_BINDING_MISSING", error: "Il servizio di trascrizione non è disponibile." }, 503, origin);
+  }
+
+  const form = await request.formData();
+  const audio = form.get("audio");
+  if (!(audio instanceof File) || audio.size < 256) {
+    return jsonResponse({ code: "INVALID_AUDIO", error: "Registrazione audio vuota o non valida." }, 400, origin);
+  }
+  if (audio.size > 8 * 1024 * 1024) {
+    return jsonResponse({ code: "AUDIO_TOO_LARGE", error: "Registrazione troppo grande. Prova con una frase più breve." }, 413, origin);
+  }
+
+  try {
+    const bytes = new Uint8Array(await audio.arrayBuffer());
+    const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+      audio: [...bytes],
+      language: "it",
+      initial_prompt: "Conversazione in italiano con Enclave. EnclaveAI, Ehi Enclave, Future Mode, chat, impostazioni, promemoria, calendario."
+    });
+    const transcript = typeof result?.text === "string" ? result.text.trim() : "";
+    if (!transcript) return jsonResponse({ code: "EMPTY_TRANSCRIPT", error: "Non ho riconosciuto parole nell'audio." }, 422, origin);
+    return jsonResponse({ ok: true, transcript, provider: "cloudflare-workers-ai", model: "@cf/openai/whisper-large-v3-turbo" }, 200, origin);
+  } catch (error) {
+    const detail = String(error?.message || error).slice(0, 250);
+    console.error("EnclaveAI transcription failed:", detail);
+    return jsonResponse({ code: "WHISPER_UNAVAILABLE", error: "La trascrizione vocale non è al momento disponibile." }, 502, origin);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+    const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
+
+    if (request.method === "OPTIONS") {
+      if (!ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    }
+    if (!ALLOWED_ORIGINS.has(origin)) {
+      return jsonResponse({ code: "ORIGIN_NOT_ALLOWED", error: "Origine non autorizzata." }, 403, origin);
+    }
+    if (request.method === "GET" && path === "/health") {
+      return jsonResponse({ ok: true, service: "enclave-ai-gateway", contract: "v1" }, 200, origin);
+    }
+    if (request.method !== "POST") {
+      return jsonResponse({ code: "METHOD_NOT_ALLOWED", error: "Metodo non consentito." }, 405, origin);
+    }
+
+    const length = Number(request.headers.get("Content-Length") || 0);
+    const maxLength = path === "/v1/transcribe" ? 8 * 1024 * 1024 + 65536 : MAX_BODY_BYTES;
+    if (length > maxLength) {
+      return jsonResponse({ code: "BODY_TOO_LARGE", error: "Richiesta troppo grande." }, 413, origin);
+    }
+
+    const authorization = request.headers.get("Authorization") || "";
+    const idToken = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (!idToken) return jsonResponse({ code: "AUTH_REQUIRED", error: "Accesso richiesto." }, 401, origin);
+
+    const apiKey = typeof env.FIREBASE_API_KEY === "string" ? env.FIREBASE_API_KEY.trim() : "";
+    if (!apiKey) return jsonResponse({ code: "FIREBASE_CONFIG_MISSING", error: "Configurazione Firebase incompleta." }, 503, origin);
+
+    try {
+      const verification = await verifyFirebaseUser(idToken, apiKey);
+      if (!verification.uid) {
+        const message = verification.reason === "FIREBASE_EMAIL_NOT_VERIFIED"
+          ? "L'indirizzo email dell'account Enclave non risulta verificato."
+          : verification.reason === "FIREBASE_USER_DISABLED"
+            ? "Questo account Enclave è disabilitato."
+            : "Firebase non ha accettato il token di accesso. Riprova ad accedere a Enclave.";
+        return jsonResponse({ code: verification.reason, error: message }, 401, origin);
+      }
+
+      if (path === "/v1/transcribe") return await handleTranscription(request, env, origin);
+      if (path !== "/v1/chat") return jsonResponse({ code: "NOT_FOUND", error: "Endpoint non disponibile." }, 404, origin);
+
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return jsonResponse({ code: "INVALID_JSON", error: "Corpo JSON non valido." }, 400, origin);
+      }
+      return await handleChat(body, env, verification.uid, origin);
+    } catch (error) {
+      console.error("EnclaveAI Gateway error:", String(error?.message || error).slice(0, 350));
+      return jsonResponse({ code: "GATEWAY_INTERNAL_ERROR", error: "Errore interno del servizio EnclaveAI." }, 500, origin);
+    }
+  }
+};
