@@ -42,11 +42,13 @@ def evaluate_tool(
     if policy is None:
         return PolicyDecision(False, False, False, "TOOL_NOT_REGISTERED")
 
-    if policy.permission not in granted_permissions:
-        return PolicyDecision(False, False, False, "PERMISSION_NOT_GRANTED")
-
+    # Resolve the target before asking for a permission: do not request access
+    # for an action whose intended recipient or object is not yet known.
     if not target_is_unambiguous:
         return PolicyDecision(False, False, True, "TARGET_AMBIGUOUS")
+
+    if policy.permission not in granted_permissions:
+        return PolicyDecision(False, False, False, "PERMISSION_NOT_GRANTED")
 
     if policy.confirmation_required and not explicit_confirmation:
         return PolicyDecision(False, True, False, "CONFIRMATION_REQUIRED")
