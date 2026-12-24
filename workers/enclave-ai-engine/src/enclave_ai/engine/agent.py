@@ -65,13 +65,21 @@ class Agent:
             authorization = authorize_plan(plan["steps"], set(permissions))
             status = authorization.status
             steps = plan["steps"] if status in {
-                "permission_required", "awaiting_confirmation", "clarification_required"
+                "permission_required", "awaiting_confirmation"
             } else []
+            if status == "permission_required":
+                answer = "Questa azione richiede un'autorizzazione che al momento non risulta concessa."
+            elif status == "awaiting_confirmation":
+                answer = "Ho preparato l'azione. Prima di procedere, mi serve la tua conferma."
+            elif status == "clarification_required":
+                answer = "Devo identificare con certezza il destinatario o l'elemento prima di poter procedere."
+            else:
+                answer = plan["answer"]
 
         return agent_response(
             request["request_id"],
             status,
-            answer=plan["answer"],
+            answer=plan["answer"] if plan["kind"] != "action_plan" else answer,
             plan={"kind": plan["kind"], "steps": steps},
             actions=[],
             engine={
@@ -79,6 +87,7 @@ class Agent:
                 "tools_executed": 0,
                 "plan_validated": True,
                 "authorization_checked": plan["kind"] == "action_plan",
+                "authorization_reason": authorization.reason if plan["kind"] == "action_plan" else None,
                 "context_messages": len(context.messages),
             },
         )
