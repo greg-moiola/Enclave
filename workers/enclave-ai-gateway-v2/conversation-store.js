@@ -248,7 +248,8 @@ export class EnclaveConversationStore {
           !/^[a-f0-9-]{36}$/i.test(payload.ticket_id) ||
           !["succeeded", "failed", "uncertain"].includes(payload.outcome) ||
           typeof payload.verified !== "boolean" ||
-          (payload.outcome === "succeeded" && payload.verified !== true) ||
+          (payload.outcome === "succeeded" && (payload.verified !== true ||
+            typeof payload.verification_ref !== "string" || !payload.verification_ref.trim())) ||
           (payload.verification_ref !== undefined &&
             (typeof payload.verification_ref !== "string" || payload.verification_ref.length > 256)) ||
           Object.keys(payload).some((key) => !["ticket_id", "outcome", "verified", "verification_ref"].includes(key))) {
