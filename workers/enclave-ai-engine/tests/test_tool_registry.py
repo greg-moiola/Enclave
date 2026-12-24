@@ -29,6 +29,10 @@ class ToolRegistryTests(unittest.TestCase):
         with self.assertRaises(ToolArgumentsError):
             validate_tool_arguments("search_users", {"query": ["Luca"]})
 
+    def test_non_string_tool_name_is_rejected(self):
+        with self.assertRaises(ToolArgumentsError):
+            validate_tool_arguments(["not", "a", "tool"], {})
+
     def test_unknown_tool_is_rejected(self):
         with self.assertRaises(ToolArgumentsError):
             validate_tool_arguments("run_shell", {})
