@@ -1,3 +1,5 @@
+import { EnclaveConversationStore } from "./conversation-store.js";
+
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
@@ -113,8 +115,8 @@ export default {
       return json({ error: { code: "GATEWAY_NOT_CONFIGURED" } }, 503, cors);
     }
 
-    if (!env.ENCLAVE_AI_LIMITER) {
-      return json({ error: { code: "RATE_LIMITER_NOT_CONFIGURED" } }, 503, cors);
+    if (!env.ENCLAVE_AI_LIMITER || !env.ENCLAVE_AI_CONVERSATIONS) {
+      return json({ error: { code: "GATEWAY_STATE_NOT_CONFIGURED" } }, 503, cors);
     }
     const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
     try {
@@ -184,7 +186,7 @@ export default {
 
     const corePayload = {
       request_id: crypto.randomUUID(),
-      conversation_id: body.conversation_id || crypto.randomUUID(),
+      conversation_id: body.conversation_id || "default",
       user_id: identity.uid,
       input_type: "text",
       content: body.content,
@@ -196,6 +198,20 @@ export default {
       // all actions fail closed rather than inheriting client-supplied privileges.
       granted_permissions: [],
     };
+
+    const conversationObjectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(
+      `${identity.uid}:${corePayload.conversation_id}`,
+    );
+    const conversationStub = env.ENCLAVE_AI_CONVERSATIONS.get(conversationObjectId);
+    try {
+      const historyResponse = await conversationStub.fetch("https://conversation.internal/history");
+      if (!historyResponse.ok) throw new Error("HISTORY_READ_FAILED");
+      const history = await historyResponse.json();
+      if (!Array.isArray(history.messages)) throw new Error("HISTORY_INVALID");
+      corePayload.context = history.messages;
+    } catch {
+      return json({ error: { code: "CONVERSATION_STORAGE_UNAVAILABLE" } }, 503, cors);
+    }
 
     let coreResponse;
     try {
@@ -220,6 +236,25 @@ export default {
       result = JSON.parse(responseText);
     } catch {
       return json({ error: { code: "INVALID_ENGINE_RESPONSE" } }, 502, cors);
+    }
+
+    if (coreResponse.ok && typeof result.answer === "string" && result.answer.trim()) {
+      try {
+        const stored = await conversationStub.fetch("https://conversation.internal/append", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            request_id: corePayload.request_id,
+            items: [
+              { role: "user", content: body.content },
+              { role: "assistant", content: result.answer },
+            ],
+          }),
+        });
+        if (!stored.ok) throw new Error("HISTORY_WRITE_FAILED");
+      } catch {
+        return json({ error: { code: "CONVERSATION_STORAGE_UNAVAILABLE" } }, 503, cors);
+      }
     }
 
     return json(result, coreResponse.status, cors);
