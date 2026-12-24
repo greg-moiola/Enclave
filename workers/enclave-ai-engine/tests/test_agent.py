@@ -67,8 +67,8 @@ class AgentTests(unittest.TestCase):
             steps,
         ))
         result = asyncio.run(Agent(ai).handle(self.request("Prepara un messaggio a Luca.")))
-        self.assertEqual(result["status"], "permission_required")
-        self.assertEqual(result["plan"]["steps"][0]["tool"], "prepare_message")
+        self.assertEqual(result["status"], "clarification_required")
+        self.assertEqual(result["plan"]["steps"], [])
         self.assertEqual(result["actions"], [])
         self.assertEqual(result["engine"]["tools_executed"], 0)
         self.assertTrue(result["engine"]["authorization_checked"])
