@@ -2386,7 +2386,10 @@
 
     // Prime synthesis only when activation came from a real user gesture.
     // FUTURE auto-start may happen during page initialization without a gesture.
-    if (!options.automatic || navigator.userActivation?.isActive === true) {
+    if ((!options.automatic || navigator.userActivation?.isActive === true) && !speechGesturePrimed) {
+      // Il listener pointerdown globale potrebbe aver già inizializzato il motore
+      // durante lo stesso gesto: non cancellare e ricreare il primer su iOS.
+      speechGesturePrimed = true;
       primeSpeechSynthesisFromGesture();
     }
 
