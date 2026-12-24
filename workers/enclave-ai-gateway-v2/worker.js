@@ -55,6 +55,48 @@ async function verifyFirebaseToken(idToken, apiKey) {
   };
 }
 
+async function fetchTrustedDirectoryCandidates(idToken, userUid, projectId) {
+  if (!projectId || typeof idToken !== "string" || !idToken) return [];
+  const base = "https://firestore.googleapis.com/v1/projects/" + encodeURIComponent(projectId) + "/databases/(default)/documents";
+  try {
+    const response = await fetch(base + ":runQuery", {
+      method: "POST",
+      headers: { authorization: "Bearer " + idToken, "content-type": "application/json" },
+      body: JSON.stringify({ structuredQuery: {
+        from: [{ collectionId: "chats" }],
+        where: { fieldFilter: { field: { fieldPath: "participants" }, op: "ARRAY_CONTAINS", value: { stringValue: userUid } } },
+        limit: 20
+      }})
+    });
+    if (!response.ok) return [];
+    const rows = await response.json();
+    if (!Array.isArray(rows)) return [];
+    const contactUids = new Set();
+    for (const row of rows) {
+      const fields = row && row.document && row.document.fields;
+      if (!fields || (fields.type && fields.type.stringValue === "group")) continue;
+      const participants = fields.participants && fields.participants.arrayValue && fields.participants.arrayValue.values;
+      if (!Array.isArray(participants)) continue;
+      for (const participant of participants) {
+        const uid = participant && participant.stringValue;
+        if (typeof uid === "string" && uid && uid !== userUid) contactUids.add(uid);
+      }
+    }
+    const candidates = [];
+    for (const uid of [...contactUids].slice(0, 20)) {
+      try {
+        const profileResponse = await fetch(base + "/publicUsers/" + encodeURIComponent(uid), { headers: { authorization: "Bearer " + idToken } });
+        if (!profileResponse.ok) continue;
+        const profile = await profileResponse.json();
+        const fields = profile && profile.fields || {};
+        const nickname = fields.nickname && fields.nickname.stringValue;
+        if (typeof nickname !== "string" || !nickname.trim()) continue;
+        candidates.push({ uid, nickname: nickname.trim().slice(0, 120), enclave_id: fields.enclaveId && typeof fields.enclaveId.stringValue === "string" ? fields.enclaveId.stringValue.slice(0, 32) : "" });
+      } catch { /* A single unreadable profile must not block the agent. */ }
+    }
+    return candidates;
+  } catch { return []; }
+}
 async function readBoundedBody(request, maxBytes) {
   if (!request.body) return "";
   const reader = request.body.getReader();
@@ -198,7 +240,7 @@ export default {
       // Permission grants are server-owned. Until the consent store is connected,
       // all actions fail closed rather than inheriting client-supplied privileges.
       granted_permissions: [],
-      directory_candidates: [],
+      directory_candidates: await fetchTrustedDirectoryCandidates(token, identity.uid, env.FIREBASE_PROJECT_ID),
     };
 
     const conversationObjectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(
