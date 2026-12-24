@@ -6,11 +6,11 @@
  * implementation is required by this module.
  */
 export class EnclaveVoiceClient extends EventTarget {
-  constructor({ auth, aiClient, endpoint = "https://enclave-ai-gateway.gpvyw7wnf8.workers.dev" } = {}) {
+  constructor({ auth, agent, endpoint = "https://enclave-ai-gateway.gpvyw7wnf8.workers.dev" } = {}) {
     super();
-    if (!auth || !aiClient) throw new TypeError("EnclaveVoiceClient requires auth and an EnclaveAIClient.");
+    if (!auth || !agent || typeof agent.run !== "function") throw new TypeError("EnclaveVoiceClient requires auth and an EnclaveAIAgent.");
     this.auth = auth;
-    this.aiClient = aiClient;
+    this.agent = agent;
     this.endpoint = endpoint.replace(/\/+$/, "");
     this.state = "idle";
     this.stream = null;
@@ -119,7 +119,7 @@ export class EnclaveVoiceClient extends EventTarget {
       document.dispatchEvent(new CustomEvent("enclave:voice-transcript", { detail: { transcript } }));
 
       this.emitState("thinking");
-      const result = await this.aiClient.send(transcript, { mode: "voice" });
+      const result = await this.agent.run(transcript, { mode: "voice" });
       if (session !== this.session) return;
       this.dispatchEvent(new CustomEvent("answer", { detail: result }));
       document.dispatchEvent(new CustomEvent("enclave:voice-answer", { detail: result }));
