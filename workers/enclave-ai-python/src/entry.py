@@ -1,7 +1,8 @@
 import json
 from urllib.parse import urlparse
 
-from workers import WorkerEntrypoint, Response
+from js import Response
+from workers import WorkerEntrypoint
 
 
 MODEL = "@cf/google/gemma-4-26b-a4b-it"
@@ -22,10 +23,15 @@ Queste istruzioni integrano il prompt principale di EnclaveAI e non lo sostituis
 
 
 def json_response(payload, status=200):
-    return Response.json(
-        payload,
-        status=status,
-        headers={"Cache-Control": "no-store"},
+    return Response.new(
+        json.dumps(payload),
+        {
+            "status": status,
+            "headers": {
+                "content-type": "application/json; charset=utf-8",
+                "cache-control": "no-store",
+            },
+        },
     )
 
 
