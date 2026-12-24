@@ -73,6 +73,90 @@ export class EnclaveConversationStore {
       return json({ ok: true, revoked: permission });
     }
 
+    // Confirmation records are private to this per-user/per-conversation Durable Object.
+    // The Gateway is the only caller: the browser never supplies a tool plan or step arguments.
+    if (url.pathname === "/confirmations" && request.method === "POST") {
+      let payload;
+      try { payload = await request.json(); }
+      catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
+      if (!payload || typeof payload.confirmation_id !== "string" ||
+          !/^[a-f0-9-]{36}$/i.test(payload.confirmation_id) ||
+          !Array.isArray(payload.steps) || payload.steps.length < 1 || payload.steps.length > 6 ||
+          typeof payload.expires_at !== "number" || payload.expires_at <= Date.now() ||
+          payload.expires_at > Date.now() + 10 * 60 * 1000 ||
+          Object.keys(payload).some((key) => !["confirmation_id", "steps", "expires_at"].includes(key))) {
+        return json({ error: { code: "INVALID_CONFIRMATION_RECORD" } }, 400);
+      }
+      const allowedTools = new Set(["search_users", "open_chat", "prepare_message", "send_message", "create_reminder", "delete_conversation"]);
+      const validSteps = payload.steps.every((step) =>
+        step && typeof step === "object" && allowedTools.has(step.tool) &&
+        step.arguments && typeof step.arguments === "object" && !Array.isArray(step.arguments) &&
+        typeof step.reason === "string" && step.reason.length <= 500 &&
+        Object.keys(step).every((key) => ["tool", "arguments", "reason"].includes(key))
+      );
+      if (!validSteps) return json({ error: { code: "INVALID_CONFIRMATION_PLAN" } }, 400);
+      const key = "confirmation:" + payload.confirmation_id;
+      const existing = await this.state.storage.get(key);
+      if (existing) return json({ error: { code: "CONFIRMATION_ID_ALREADY_EXISTS" } }, 409);
+      await this.state.storage.put(key, {
+        steps: payload.steps,
+        expires_at: payload.expires_at,
+        status: "pending",
+        created_at: Date.now(),
+      });
+      return json({ ok: true, confirmation_id: payload.confirmation_id, status: "pending" }, 201);
+    }
+
+    if (url.pathname === "/confirmations/approve" && request.method === "POST") {
+      let payload;
+      try { payload = await request.json(); }
+      catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
+      if (!payload || typeof payload.confirmation_id !== "string" ||
+          !/^[a-f0-9-]{36}$/i.test(payload.confirmation_id) || payload.approved !== true ||
+          Object.keys(payload).some((key) => !["confirmation_id", "approved"].includes(key))) {
+        return json({ error: { code: "EXPLICIT_CONFIRMATION_REQUIRED" } }, 400);
+      }
+      const key = "confirmation:" + payload.confirmation_id;
+      const result = await this.state.storage.transaction(async (txn) => {
+        const record = await txn.get(key);
+        if (!record || record.expires_at <= Date.now()) {
+          if (record) await txn.delete(key);
+          return "not_found";
+        }
+        if (record.status !== "pending") return record.status;
+        await txn.put(key, { ...record, status: "approved", approved_at: Date.now() });
+        return "approved";
+      });
+      if (result === "not_found") return json({ error: { code: "CONFIRMATION_NOT_FOUND_OR_EXPIRED" } }, 404);
+      if (result !== "approved") return json({ error: { code: "CONFIRMATION_NOT_PENDING" } }, 409);
+      return json({ ok: true, status: "approved" });
+    }
+
+    if (url.pathname === "/confirmations/consume" && request.method === "POST") {
+      let payload;
+      try { payload = await request.json(); }
+      catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
+      if (!payload || typeof payload.confirmation_id !== "string" ||
+          !/^[a-f0-9-]{36}$/i.test(payload.confirmation_id) ||
+          Object.keys(payload).some((key) => key !== "confirmation_id")) {
+        return json({ error: { code: "INVALID_CONFIRMATION_ID" } }, 400);
+      }
+      const key = "confirmation:" + payload.confirmation_id;
+      const result = await this.state.storage.transaction(async (txn) => {
+        const record = await txn.get(key);
+        if (!record || record.expires_at <= Date.now()) {
+          if (record) await txn.delete(key);
+          return { status: "not_found" };
+        }
+        if (record.status !== "approved") return { status: record.status };
+        await txn.put(key, { ...record, status: "consumed", consumed_at: Date.now() });
+        return { status: "consumed", steps: record.steps };
+      });
+      if (result.status === "not_found") return json({ error: { code: "CONFIRMATION_NOT_FOUND_OR_EXPIRED" } }, 404);
+      if (result.status !== "consumed") return json({ error: { code: "CONFIRMATION_NOT_APPROVED" } }, 409);
+      return json({ ok: true, steps: result.steps });
+    }
+
     if (request.method === "GET" && url.pathname === "/history") {
       const expiresAt = await this.state.storage.get("expires_at");
       if (typeof expiresAt === "number" && expiresAt <= Date.now()) {
