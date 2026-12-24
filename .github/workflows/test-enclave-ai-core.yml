@@ -1,0 +1,32 @@
+name: Test EnclaveAI Python Core
+
+on:
+  push:
+    branches:
+      - enclaveai-total-rebuild
+    paths:
+      - "workers/enclave-ai-core/**"
+      - ".github/workflows/test-enclave-ai-core.yml"
+  pull_request:
+    branches:
+      - enclaveai-total-rebuild
+    paths:
+      - "workers/enclave-ai-core/**"
+      - ".github/workflows/test-enclave-ai-core.yml"
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/enclave-ai-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: uv sync --group dev
+      - run: uv run pytest -q
