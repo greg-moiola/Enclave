@@ -40,6 +40,22 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             validate_agent_request(payload)
 
+    def test_trusted_approved_plan_is_normalized(self):
+        payload = self.valid_payload()
+        payload["approved_plan"] = [{
+            "tool": "send_message",
+            "arguments": {"recipient_name": "Luca", "message": "Arrivo."},
+            "reason": "Invio richiesto.",
+        }]
+        result = validate_agent_request(payload)
+        self.assertEqual(result["approved_plan"][0]["tool"], "send_message")
+
+    def test_malformed_approved_plan_is_rejected(self):
+        payload = self.valid_payload()
+        payload["approved_plan"] = [{"tool": "send_message", "arguments": {}}]
+        with self.assertRaises(ContractError):
+            validate_agent_request(payload)
+
     def test_unknown_mode_is_rejected(self):
         payload = self.valid_payload()
         payload["mode"] = "desktop"
