@@ -145,3 +145,54 @@ test("authenticated approval consumes a frozen plan and forwards it once to Core
     globalThis.fetch = originalFetch;
   }
 });
+
+test("plan_ready issues authenticated one-time client tickets for safe UI actions", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("identitytoolkit.googleapis.com")) return new Response(JSON.stringify({ users: [{ localId: "uid-1", email: "test@example.com", emailVerified: true }] }), { status: 200, headers: { "content-type": "application/json" } });
+    if (url.includes(":runQuery")) return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    throw new Error("Unexpected external fetch: " + url);
+  };
+  try {
+    const conversations = makeNamespace();
+    const steps = [
+      { tool: "open_chat", arguments: { recipient_name: "Luca Rossi", recipient_uid: "uid-luca" }, reason: "Aprire la conversazione richiesta." },
+      { tool: "prepare_message", arguments: { recipient_name: "Luca Rossi", recipient_uid: "uid-luca", message: "Arrivo tra dieci minuti." }, reason: "Preparare il testo richiesto senza inviarlo." },
+    ];
+    const env = {
+      FIREBASE_API_KEY: "test-api-key", FIREBASE_PROJECT_ID: "enclave-v2", GATEWAY_SHARED_SECRET: "test-shared-secret",
+      ALLOWED_ORIGINS: "https://greg-moiola.github.io", ENCLAVE_AI_CONVERSATIONS: conversations,
+      ENCLAVE_AI_LIMITER: { async limit() { return { success: true }; } },
+      ENCLAVE_AI_ENGINE: { async fetch() { return new Response(JSON.stringify({ status: "plan_ready", answer: "Ho preparato il piano.", plan: { kind: "action_plan", steps }, actions: [], engine: { tools_executed: 0 } }), { status: 200, headers: { "content-type": "application/json" } }); } },
+    };
+    const headers = { origin: "https://greg-moiola.github.io", authorization: "Bearer firebase-test-token", "content-type": "application/json" };
+    const response = await worker.fetch(new Request("https://gateway.test/v1/chat", { method: "POST", headers, body: JSON.stringify({ content: "Apri la chat con Luca e prepara un messaggio", conversation_id: "conv-actions", mode: "future" }) }), env);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.client_execution.status, "tickets_issued");
+    assert.equal(result.client_actions.length, 2);
+    assert.equal(result.client_actions[0].step_index, 0);
+    assert.equal(result.client_actions[1].step_index, 1);
+
+    const claim = async (ticketId, conversationId = "conv-actions") => worker.fetch(new Request("https://gateway.test/v1/actions/claim", { method: "POST", headers, body: JSON.stringify({ ticket_id: ticketId, conversation_id: conversationId }) }), env);
+    const first = await claim(result.client_actions[0].ticket_id);
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).tool, "open_chat");
+    const second = await claim(result.client_actions[1].ticket_id);
+    assert.equal(second.status, 200);
+    const secondBody = await second.json();
+    assert.equal(secondBody.tool, "prepare_message");
+    assert.equal(secondBody.arguments.message, "Arrivo tra dieci minuti.");
+    assert.equal(secondBody.arguments.recipient_uid, "uid-luca");
+    assert.equal((await claim(result.client_actions[1].ticket_id)).status, 409);
+
+    const report = await worker.fetch(new Request("https://gateway.test/v1/actions/report", { method: "POST", headers, body: JSON.stringify({ ticket_id: result.client_actions[1].ticket_id, conversation_id: "conv-actions", outcome: "succeeded", verified: true, verification_ref: "draft:conv-actions" }) }), env);
+    assert.equal(report.status, 200);
+    assert.equal((await report.json()).status, "completed");
+    const replay = await worker.fetch(new Request("https://gateway.test/v1/actions/report", { method: "POST", headers, body: JSON.stringify({ ticket_id: result.client_actions[1].ticket_id, conversation_id: "conv-actions", outcome: "failed", verified: false }) }), env);
+    assert.equal(replay.status, 409);
+    const wrongConversation = await claim(result.client_actions[0].ticket_id, "other-conversation");
+    assert.equal(wrongConversation.status, 404);
+  } finally { globalThis.fetch = originalFetch; }
+});
