@@ -18,6 +18,11 @@ on:
       - enclaveai-total-rebuild
     paths:
       - "js/enclave-ai-client.js"
+      - "js/script.js"
+      - "js/enclave-voice-ui.js"
+      - "js/enclave-ai-agent.js"
+      - "js/enclave-voice-client.js"
+      - "tests/enclave-ai-agent.test.mjs"
       - "js/enclave-voice-client.js"
       - "workers/enclave-ai-gateway/**"
       - ".github/workflows/check-enclaveai-rebuild-js.yml"
