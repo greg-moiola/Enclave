@@ -55,8 +55,8 @@
     }, delay);
   }
 
-  function startWakeRecognition() {
-    if (!wakeEnabled || !autoStandbyAllowed() || document.hidden || isCallActive()) return false;
+  function startWakeRecognition({ fromConsentGesture = false } = {}) {
+    if (!wakeEnabled || (!fromConsentGesture && !autoStandbyAllowed()) || document.hidden || isCallActive()) return false;
     if (busyStates.has(voice.state)) return false;
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
@@ -245,6 +245,21 @@
     bindCallOverlay();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
+
+  // Compatibilità con il flusso di consenso già presente: l'avvio del
+  // riconoscimento viene richiesto direttamente dal gesto esplicito dell'utente.
+  window.EnclaveVoice = Object.freeze({
+    activateFromConsentGesture() {
+      wakeEnabled = true;
+      wakeSuspended = false;
+      return startWakeRecognition({ fromConsentGesture: true });
+    },
+    stop() {
+      stopWakeRecognition(true);
+      voice.stop();
+      document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
+    }
+  });
 
   bindFutureButton(document.getElementById("futureVoiceButton"));
   bindMiniOrb(document.getElementById("enclaveMiniOrb"));
