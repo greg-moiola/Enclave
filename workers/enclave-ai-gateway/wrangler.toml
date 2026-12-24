@@ -2,6 +2,7 @@ name = "enclave-ai-gateway"
 main = "worker.js"
 compatibility_date = "2026-12-24"
 workers_dev = true
+preview_urls = false
 
 [vars]
 FIREBASE_PROJECT_ID = "enclave-v2"
