@@ -166,7 +166,7 @@ export const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "save_memory",
-      description: "Usa questo strumento soltanto quando l’utente chiede esplicitamente di ricordare o salvare un’informazione stabile per il futuro. Salva preferenze e abitudini dichiarate dall’utente; non dedurre ricordi da normali domande o conversazioni, non salvare dettagli sensibili e non trasformare un singolo quesito in una preferenza permanente.",
+      description: "Salva una sola informazione personale stabile e utile, come preferenza, abitudine o dato di profilo. Non salvare domande casuali, opinioni momentanee o dettagli sensibili. Per impegni con una data usa attività, calendario o promemoria.",
       parameters: {
         type: "object",
         properties: {
@@ -247,6 +247,46 @@ export const ENCLAVE_AI_TOOLS = [
       name: "disable_memory",
       description: "Disattiva la Memoria personale impedendo nuovi salvataggi e consultazioni. Non cancella i dati già salvati.",
       parameters: { type: "object", properties: {}, additionalProperties: false }
+    }
+  },
+{
+    type: "function",
+    function: {
+      name: "create_task",
+      description: "Crea un'attività personale o un obiettivo da svolgere. Usa una scadenza solo se indicata o chiaramente ricavabile.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "Titolo breve dell'attività." },
+          details: { type: "string", description: "Dettagli facoltativi." },
+          dueAt: { type: "string", description: "Scadenza ISO 8601 con offset; ometti se non specificata." }
+        },
+        required: ["title"], additionalProperties: false
+      }
+    }
+  },
+{
+    type: "function",
+    function: {
+      name: "list_tasks",
+      description: "Consulta le attività personali aperte e, se l'utente lo chiede, anche quelle completate. Usalo per rispondere a domande come cosa resta da fare, quali impegni ha o cosa è in ritardo; non inventare attività.",
+      parameters: {
+        type: "object",
+        properties: { includeCompleted: { type: "boolean", description: "Includi anche le attività completate." } },
+        additionalProperties: false
+      }
+    }
+  },
+{
+    type: "function",
+    function: {
+      name: "complete_task",
+      description: "Contrassegna come completata un'attività identificata in modo univoco dal suo titolo.",
+      parameters: {
+        type: "object",
+        properties: { title: { type: "string" } },
+        required: ["title"], additionalProperties: false
+      }
     }
   },
 {
