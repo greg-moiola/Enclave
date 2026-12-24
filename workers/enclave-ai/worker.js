@@ -503,7 +503,7 @@ async function handleChat(body, env, origin) {
   }
 
   try {
-    const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+    const inferencePayload = {
       messages: [
         { role: "system", content: ENCLAVE_AI_SYSTEM_PROMPT },
         ...(body.clientContext && typeof body.clientContext.now === "string"
@@ -520,7 +520,27 @@ async function handleChat(body, env, origin) {
       temperature: 0.45,
       max_tokens: 2000,
       chat_template_kwargs: { enable_thinking: false }
-    });
+    };
+
+    let result;
+    if (env.ENCLAVE_AGENT_ENGINE && typeof env.ENCLAVE_AGENT_ENGINE.fetch === "function") {
+      const engineResponse = await env.ENCLAVE_AGENT_ENGINE.fetch(
+        new Request("https://enclave-ai-python.internal/v1/infer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(inferencePayload)
+        })
+      );
+      const enginePayload = await engineResponse.json().catch(() => null);
+      if (!engineResponse.ok || !enginePayload) {
+        throw new Error(enginePayload?.error || `EnclaveAI Python Engine HTTP ${engineResponse.status}`);
+      }
+      result = enginePayload;
+    } else {
+      // Fallback: finché il Service Binding Python non è configurato,
+      // EnclaveAI continua a usare il percorso Workers AI JavaScript esistente.
+      result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", inferencePayload);
+    }
 
     const assistantMessage = result?.choices?.[0]?.message;
     const toolCalls = Array.isArray(assistantMessage?.tool_calls)
