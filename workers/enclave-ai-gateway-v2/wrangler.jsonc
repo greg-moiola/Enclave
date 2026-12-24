@@ -7,6 +7,13 @@
   "vars": {
     "ALLOWED_ORIGINS": "https://greg-moiola.github.io"
   },
+  "ratelimits": [
+    {
+      "name": "ENCLAVE_AI_LIMITER",
+      "namespace_id": "2026122401",
+      "simple": { "limit": 30, "period": 60 }
+    }
+  ],
   "services": [
     {
       "binding": "ENCLAVE_AI_ENGINE",
