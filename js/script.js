@@ -9180,10 +9180,10 @@ async function summarizeMessagesForVoice(lines) {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error("Devi aver effettuato l'accesso.");
     const idToken = await user.getIdToken();
-    const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
+    const response = await fetch(`${ENCLAVE_AI_GATEWAY_URL}/v1/summarize`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({ action: "voice-summarize", lines: lines.slice(-80) })
+        body: JSON.stringify({ lines: lines.slice(-80) })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Riassunto non disponibile (${response.status}).`);
@@ -10287,7 +10287,6 @@ let enclaveAIAttachment = null;
 let enclaveAIAttachmentUrl = null;
 let enclaveAIAnalysisContext = "";
 
-let enclaveAIHistory = [];
 let enclaveAIOverlay = null;
 let enclaveAIWaiting = false;
 let enclaveAIViewportCleanup = null;
@@ -10722,7 +10721,7 @@ function closeEnclaveAI() {
 
     enclaveAIOverlay.classList.remove("is-open");
     document.body.classList.remove("enclave-ai-active");
-    enclaveAIHistory = [];
+    enclaveAIClient.reset();
 
     setTimeout(() => {
         if (enclaveAIOverlay) {
@@ -10776,77 +10775,6 @@ function addEnclaveAIMessage(role, text) {
     item.append(label, bubble); messages.appendChild(item);
     enclaveAIOverlay.querySelector("#enclaveAIContent").scrollTo({ top: enclaveAIOverlay.querySelector("#enclaveAIContent").scrollHeight, behavior: "smooth" });
     return item;
-}
-
-function messagesForEnclaveAI(messages) {
-    return messages
-        .filter(message =>
-            message &&
-            (message.role === "user" || message.role === "assistant") &&
-            typeof message.content === "string" &&
-            message.content.trim().length > 0
-        )
-        .map(message => ({
-            role: message.role,
-            content: message.content.trim()
-        }));
-}
-
-function normalizeEnclaveAIAction(action) {
-    if (!action || typeof action !== "object" || Array.isArray(action)) return null;
-
-    // Il Worker restituisce le function call nel formato OpenAI:
-    // { name, arguments }. L'Agent Engine e l'esecutore client usano invece:
-    // { type, ...parametri }. Normalizziamo qui per chat e voce, mantenendo
-    // compatibilità anche con le risposte legacy già nel formato client.
-    const type = typeof action.type === "string" && action.type.trim()
-        ? action.type.trim()
-        : typeof action.name === "string" ? action.name.trim() : "";
-    if (!type) return null;
-
-    const nestedArgs = action.args && typeof action.args === "object" && !Array.isArray(action.args)
-        ? action.args
-        : action.arguments && typeof action.arguments === "object" && !Array.isArray(action.arguments)
-            ? action.arguments
-            : {};
-    const directArgs = { ...action };
-    delete directArgs.type;
-    delete directArgs.name;
-    delete directArgs.args;
-    delete directArgs.arguments;
-
-    return { ...nestedArgs, ...directArgs, type };
-}
-
-async function requestEnclaveAIAnswer(idToken, messages) {
-    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({
-            action: "enclaveai",
-            messages: messagesForEnclaveAI(messages),
-            clientContext: {
-                now: new Date().toISOString(),
-                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-            }
-        })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        const error = new Error(result.error || `Servizio temporaneamente non disponibile (${response.status}).`);
-        error.code = result.code || `ENCLAVE_AI_HTTP_${response.status}`;
-        error.status = response.status;
-        throw error;
-    }
-    const rawActions = Array.isArray(result.actions)
-        ? result.actions
-        : result.action && typeof result.action === "object" ? [result.action] : [];
-    const actions = rawActions.map(normalizeEnclaveAIAction).filter(Boolean);
-    return {
-        answer: typeof result.answer === "string" ? result.answer.trim() : "",
-        action: actions.length === 1 ? actions[0] : null,
-        actions
-    };
 }
 
 async function executeEnclaveAIAction(action) {
@@ -11385,10 +11313,10 @@ async function requestEnclaveAIImageAnalysis(idToken, file, prompt, nexusContext
 }
 
 async function requestEnclaveAIImageGeneration(idToken, prompt) {
-    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
+    const response = await fetch(`${ENCLAVE_AI_GATEWAY_URL}/v1/image/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({ action: "generate-image", prompt })
+        body: JSON.stringify({ prompt })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Generazione immagine non disponibile (${response.status}).`);
@@ -11432,150 +11360,6 @@ function addEnclaveAIImageMessage(src, altText = "Immagine generata da EnclaveAI
     });
     return item;
 }
-
-// Voice has its own Worker: it never calls the notification/call Worker.
-// Solo nella richiesta (non nella cronologia): risposte parlate brevi, quindi più rapide da
-// generare e da sintetizzare, e senza simboli che la voce leggerebbe male.
-function withVoiceAnswerHint(messages) {
-    const payload = messages.map(message => ({ ...message }));
-    for (let i = payload.length - 1; i >= 0; i--) {
-        if (payload[i].role === "user" && typeof payload[i].content === "string") {
-            payload[i].content += "\n\n[Risposta vocale: italiano parlato e naturale, al massimo 3 frasi brevi, senza elenchi, markdown, emoji o simboli. Scrivi «Enclave AI» e «più», mai «+». Non puoi inviare messaggi né eseguire azioni nell'app: per scrivere a qualcuno l'utente deve dire «invia messaggio a» seguito dal nome del contatto, quindi non dire mai di aver inviato un messaggio.]";
-            break;
-        }
-    }
-    return payload;
-}
-
-async function requestEnclaveVoiceAnswer(idToken, messages) {
-    const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({ action: "voice-chat", messages: withVoiceAnswerHint(messagesForEnclaveAI(messages)) })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Enclave Voice non disponibile (${response.status}).`);
-    return typeof result.answer === "string" ? result.answer.trim() : "";
-}
-
-// Public bridge for Enclave Voice. It reuses the authenticated EnclaveAI history
-// without opening the chat UI; Voice requests go only to its dedicated Worker.
-window.EnclaveAI = Object.freeze({
-    async transcribeFromVoice(audioBlob, filename = "enclave-voice.webm") {
-        if (!(audioBlob instanceof Blob) || audioBlob.size < 256) {
-            throw new Error("Registrazione vocale vuota o troppo breve.");
-        }
-        if (audioBlob.size > 8 * 1024 * 1024) {
-            throw new Error("Registrazione troppo lunga (massimo 8 MB). Riprova con una frase più breve.");
-        }
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) {
-            throw new Error("Devi accedere a Enclave con un account verificato per utilizzare Enclave Voice.");
-        }
-        const idToken = await user.getIdToken();
-        const form = new FormData();
-        form.append("audio", audioBlob, filename);
-        // Indicazioni per Whisper: lingua e lessico dell'app (il Worker Voice deve
-        // inoltrarle al motore di trascrizione; se le ignora, non cambia nulla).
-        form.append("language", "it");
-        form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, Ehi Enclave, apri chat, apri impostazioni, apri ricerca utenti, apri EnclaveAI, cosa puoi fare, Future Mode, Enclave ID.");
-        const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
-            method: "POST",
-            headers: { "Authorization": `Bearer ${idToken}` },
-            body: form
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            const error = new Error(result.error || `Trascrizione non disponibile (${response.status}).`);
-            error.code = result.code || `VOICE_TRANSCRIPTION_HTTP_${response.status}`;
-            error.status = response.status;
-            throw error;
-        }
-        const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
-        if (!transcript) throw new Error("Non ho riconosciuto parole nell'audio.");
-        return transcript;
-    },
-    async speakFromVoice(text) {
-        const message = typeof text === "string" ? text.trim().slice(0, 4000) : "";
-        if (!message) throw new Error("Testo da pronunciare non valido.");
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) {
-            throw new Error("Devi accedere a Enclave con un account verificato per utilizzare Enclave Voice.");
-        }
-        const idToken = await user.getIdToken();
-        const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${idToken}`
-            },
-            body: JSON.stringify({ action: "voice-tts", text: message })
-        });
-        if (!response.ok) {
-            const result = await response.json().catch(() => ({}));
-            const error = new Error(result.error || `Sintesi vocale non disponibile (${response.status}).`);
-            error.code = result.code || `HTTP_${response.status}`;
-            error.status = response.status;
-            throw error;
-        }
-        const contentType = (response.headers.get("Content-Type") || "").toLowerCase();
-        if (!contentType.includes("audio") && !contentType.includes("octet-stream")) {
-            throw new Error(`Il Worker Voice ha restituito un formato non audio (${contentType || "Content-Type assente"}).`);
-        }
-        const audio = await response.arrayBuffer();
-        if (!audio || audio.byteLength < 128) {
-            throw new Error("Il servizio vocale ha restituito un audio vuoto.");
-        }
-        return audio;
-    },
-    async askFromVoice(text) {
-        const message = typeof text === "string" ? text.trim().slice(0, 4000) : "";
-        if (!message) throw new Error("Non ho ricevuto una richiesta vocale valida.");
-        if (enclaveAIWaiting) throw new Error("EnclaveAI sta già elaborando un'altra richiesta. Attendi un momento.");
-
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) {
-            throw new Error("Devi accedere a Enclave con un account verificato per utilizzare EnclaveAI.");
-        }
-
-        enclaveAIWaiting = true;
-        const userEntry = { role: "user", content: message };
-        enclaveAIHistory.push(userEntry);
-        enclaveAIHistory = enclaveAIHistory.slice(-12);
-
-        try {
-            const idToken = await user.getIdToken();
-            let answer = "";
-
-            // Ogni frase vocale passa dallo stesso motore di comprensione di EnclaveAI.
-            // Non decidiamo con parole chiave se l'utente "sembra" dare un comando:
-            // il modello interpreta il significato completo, il contesto e l'intenzione.
-            // Le azioni vengono richieste solo quando l'intenzione è chiara; altrimenti
-            // EnclaveAI conversa o fa una domanda di chiarimento.
-            const agentResult = await runEnclaveAgent({
-                messages: enclaveAIHistory,
-                request: messages => requestEnclaveAIAnswer(idToken, messages),
-                execute: executeEnclaveAIAction,
-                maxActions: 10
-            });
-            answer = agentResult.answer;
-
-            if (!answer) throw new Error("Non sono riuscito a generare una risposta.");
-            enclaveAIHistory.push({ role: "assistant", content: answer });
-            enclaveAIHistory = enclaveAIHistory.slice(-12);
-            return answer;
-        } catch (error) {
-            // Do not leave a failed voice prompt in the shared conversation.
-            const last = enclaveAIHistory[enclaveAIHistory.length - 1];
-            if (last === userEntry) enclaveAIHistory.pop();
-            throw error;
-        } finally {
-            enclaveAIWaiting = false;
-        }
-    }
-});
-
-
 
 function setEnclaveAINexusStage(container, stage, detail, progress) {
     if (!container) return;
@@ -11981,14 +11765,11 @@ async function sendEnclaveAIMessage(event) {
             setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Sto creando la tua immagine…");
             const idToken = await user.getIdToken();
             const generatedImage = await requestEnclaveAIImageGeneration(idToken, generationPrompt);
-            enclaveAIHistory.push({ role: "user", content: generationPrompt });
-            userMessageAdded = true;
-            enclaveAIHistory = enclaveAIHistory.slice(-12);
+            enclaveAIClient.history = [...enclaveAIClient.history, { role: "user", content: generationPrompt }].slice(-enclaveAIClient.maxHistory);
             typing.remove();
             addEnclaveAIMessage("assistant", "Ecco l'immagine che ho creato per te.");
             addEnclaveAIImageMessage(generatedImage, `Immagine generata da EnclaveAI: ${generationPrompt}`);
-            enclaveAIHistory.push({ role: "assistant", content: "Ho generato un'immagine in base alla richiesta dell'utente." });
-            enclaveAIHistory = enclaveAIHistory.slice(-12);
+            enclaveAIClient.history = [...enclaveAIClient.history, { role: "assistant", content: "Ho generato un'immagine in base alla richiesta dell'utente." }].slice(-enclaveAIClient.maxHistory);
             return;
         }
 
@@ -12033,30 +11814,17 @@ async function sendEnclaveAIMessage(event) {
             analysisContext ? "\n\nRisultati dell'analisi locale NEXUS:\n" + analysisContext : "",
             cloudImageAnalysis ? "\n\nAnalisi visiva completa dell'immagine (Workers AI):\n" + cloudImageAnalysis : ""
         ].join("");
-        enclaveAIHistory.push({ role: "user", content: userContent });
-        userMessageAdded = true;
-        enclaveAIHistory = enclaveAIHistory.slice(-12);
-
-        const idToken = await user.getIdToken();
-        const agentResult = await runEnclaveAgent({
-            messages: enclaveAIHistory,
-            request: messages => requestEnclaveAIAnswer(idToken, messages),
-            execute: executeEnclaveAIAction,
-            maxActions: 10
-        });
+        const agentResult = await enclaveAIAgent.run(userContent, { mode: "text" });
         let answer = agentResult.answer;
         if (!answer) answer = "Non sono riuscito a generare una risposta.";
         typing.remove();
         addEnclaveAIMessage("assistant", answer);
-        enclaveAIHistory.push({ role: "assistant", content: answer });
-        enclaveAIHistory = enclaveAIHistory.slice(-12);
         if (hasAttachment) clearEnclaveAIAttachment();
 
     } catch (error) {
         console.error("EnclaveAI/NEXUS:", error);
         typing.remove();
         addEnclaveAIMessage("assistant", error.message || "Non riesco a completare l'analisi in questo momento.");
-        if (userMessageAdded) enclaveAIHistory.pop();
     } finally {
         enclaveAIWaiting = false;
         if (enclaveAIOverlay?.isConnected) {
