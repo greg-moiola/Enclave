@@ -2603,6 +2603,9 @@
   window.EnclaveVoice = Object.freeze({
     speak,
     start: startVoice,
+    // Chiamato sincronicamente dal pulsante di conferma privacy: conserva il gesto utente
+    // necessario a iOS per richiedere il microfono e inizializzare la sintesi vocale.
+    activateFromConsentGesture: () => startStandby({ fromUserGesture: true }),
     stop: stopVoice,
     toggle: toggleVoice,
     get isListening() { return state.listening; },
