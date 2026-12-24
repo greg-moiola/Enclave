@@ -23,6 +23,11 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result["kind"], "action_plan")
         self.assertEqual(result["steps"][0]["tool"], "open_chat")
 
+    def test_non_string_plan_kind_is_rejected(self):
+        plan = self.plan(kind=["action_plan"])
+        with self.assertRaises(PlanError):
+            parse_plan(json.dumps(plan))
+
     def test_unknown_tool_is_rejected(self):
         plan = self.plan()
         plan["steps"][0]["tool"] = "run_shell"
