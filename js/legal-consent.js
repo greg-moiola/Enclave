@@ -31,7 +31,7 @@ import { auth, db } from "./firebase.js";
 // =========================
 // Cambiare questa stringa quando Condizioni o Informativa vengono aggiornate in modo
 // rilevante: tutti gli utenti vedranno di nuovo la schermata una volta sola.
-export const LEGAL_DOCUMENTS_VERSION = "2026-12-24";
+export const LEGAL_DOCUMENTS_VERSION = "2026-12-24.1";
 const LEGAL_DOCUMENTS_DATE_LABEL = "24 dicembre 2026";
 
 // Dati forniti dal gestore. Non aggiungere qui dati societari o contatti privacy
@@ -137,7 +137,7 @@ const PRIVACY_HTML = `
 <ul>
 <li>Se acconsenti, Enclave Voice resta attivo per tutto il tempo in cui Enclave è aperto e visibile, sia in modalità normale sia in Future Mode: il microfono resta aperto. Il dispositivo rileva quando stai parlando e registra la frase.</li>
 <li>In modalità normale Enclave prova a rilevare «Ehi Enclave» tramite le API vocali disponibili nel browser; quando viene riconosciuta compare la mini-orb. La disponibilità e le modalità di elaborazione del riconoscimento dipendono dal browser e dal sistema operativo. In Future Mode puoi parlare senza pronunciare la parola di attivazione.</li>
-<li>Quando Enclave registra una frase da trascrivere, l’audio viene inviato con il tuo account autenticato al Worker Enclave e trascritto tramite Groq Whisper. Se il riconoscimento della parola di attivazione non è supportato, può essere usato il percorso di compatibilità basato sulla trascrizione.</li>
+<li>Quando Enclave registra una frase da trascrivere, l’audio viene inviato con il tuo account autenticato al Worker Enclave e trascritto tramite Cloudflare Workers AI usando il modello Whisper large-v3 Turbo. Se il riconoscimento della parola di attivazione non è supportato, può essere usato il percorso di compatibilità basato sulla trascrizione.</li>
 <li><strong>Il microfono può rilevare anche parole e voci diverse da «Ehi Enclave» mentre l’ascolto è attivo.</strong> Nel percorso di compatibilità l’audio rilevato può essere inviato per la trascrizione anche quando la frase non contiene la parola di attivazione; in modalità normale le frasi che non attivano una conversazione vengono scartate e non ricevono risposta. Evita di attivare l’ascolto in ambienti in cui altre persone non si aspettano di essere captate.</li>
 <li>Il testo trascritto viene inviato a EnclaveAI tramite il Worker Enclave per ottenere la risposta.</li>
 <li>Le risposte vocali sono pronunciate tramite la sintesi vocale integrata nel browser o nel sistema operativo. Enclave non invia il testo delle risposte a un servizio TTS esterno per questa riproduzione.</li>
@@ -148,14 +148,14 @@ const PRIVACY_HTML = `
 
 <h4>5. EnclaveAI: immagini, memoria e organizzazione personale</h4>
 <ul>
-<li><strong>Analisi delle immagini:</strong> quando alleghi un'immagine a EnclaveAI e chiedi di analizzarla, il dispositivo la ridimensiona e la converte in JPEG; la copia viene inviata al Worker EnclaveAI su Cloudflare e inoltrata a Groq per l'analisi multimodale. I risultati locali di NEXUS possono essere aggiunti come contesto. Il comando <code>/volti</code> usa invece l'analisi locale NEXUS e non invia l'immagine al modello visivo cloud. L'analisi video resta locale.</li>
+<li><strong>Analisi delle immagini:</strong> quando alleghi un'immagine a EnclaveAI e chiedi di analizzarla, il dispositivo la ridimensiona e la converte in JPEG; la copia viene inviata al Worker EnclaveAI su Cloudflare ed elaborata tramite Cloudflare Workers AI usando il modello Gemma 4. I risultati locali di NEXUS possono essere aggiunti come contesto. Il comando <code>/volti</code> usa invece l'analisi locale NEXUS e non invia l'immagine al modello visivo cloud. L'analisi video resta locale.</li>
 <li><strong>Memoria personale:</strong> è facoltativa e richiede una scelta separata la prima volta che viene attivata. Se la attivi, EnclaveAI può salvare informazioni stabili e utili, come preferenze e abitudini; non viene salvata la cronologia generale delle conversazioni. Puoi chiedere all'assistente di consultare, correggere, cancellare o disattivare la memoria. Disattivarla impedisce nuovi salvataggi e l'uso automatico dei ricordi, ma non cancella quelli già memorizzati.</li>
 <li><strong>Attività e calendario:</strong> quando chiedi di creare attività, obiettivi o appuntamenti, i relativi dati vengono salvati nel tuo spazio personale Firebase per poterli consultare nelle richieste successive.</li>
 </ul>
 <p>Non allegare immagini che non hai il diritto di condividere. Evita immagini contenenti dati altamente riservati o informazioni di altre persone senza una base legittima per condividerle.</p>
 
 <h4>6. Servizi esterni</h4>
-<p>Per funzionare Enclave si avvale, tra gli altri, di: Google Firebase (autenticazione, database e notifiche push), Cloudflare (Worker Enclave e archiviazione dei file multimediali) e Groq (chat EnclaveAI, analisi delle immagini e trascrizione dell’audio di Enclave Voice). La riproduzione vocale delle risposte usa la sintesi integrata nel browser o nel sistema operativo. Ciascun servizio esterno tratta i dati secondo le proprie condizioni e informative.</p>
+<p>Per funzionare Enclave si avvale, tra gli altri, di: Google Firebase (autenticazione, database e notifiche push), Cloudflare (Worker Enclave e archiviazione dei file multimediali) e Cloudflare Workers AI (chat EnclaveAI con Gemma 4, analisi delle immagini con Gemma 4 e trascrizione audio con Whisper large-v3 Turbo). La riproduzione vocale delle risposte usa la sintesi integrata nel browser o nel sistema operativo. Ciascun servizio esterno tratta i dati secondo le proprie condizioni e informative.</p>
 
 <h4>7. I tuoi diritti</h4>
 <p>Puoi chiedere accesso, rettifica o cancellazione dei tuoi dati personali scrivendo a ${LEGAL_SUPPORT_EMAIL}. Puoi inoltre modificare o revocare in qualsiasi momento il consenso all’ascolto automatico di Enclave Voice e gestire o disattivare la Memoria personale di EnclaveAI direttamente tramite l’assistente. La disattivazione della memoria non cancella automaticamente i dati già salvati. Hai inoltre diritto di rivolgerti all’autorità di controllo competente (in Italia, il Garante per la protezione dei dati personali).</p>
@@ -248,7 +248,7 @@ function buildOverlay(previousVersion) {
             <ul class="legal-notes">
                 <li>Il permesso tecnico del microfono viene richiesto separatamente da iOS, Android o dal browser: questa scelta non lo sostituisce.</li>
                 <li>Se autorizzato, il microfono resta attivo mentre Enclave è aperto e visibile; si ferma quando l’app passa in background, durante una chiamata o quando esci. Il sistema operativo può sospendere l’ascolto.</li>
-                <li>L’audio delle frasi registrate può essere inviato al Worker Enclave e a Groq per la trascrizione. La parola di attivazione non è una garanzia che vengano captate soltanto le parole rivolte a Enclave.</li>
+                <li>L’audio delle frasi registrate può essere inviato al Worker Enclave e trascritto tramite Cloudflare Workers AI usando Whisper large-v3 Turbo. La parola di attivazione non è una garanzia che vengano captate soltanto le parole rivolte a Enclave.</li>
                 <li>La voce in uscita usa il motore vocale del browser/sistema: il permesso del microfono non garantisce che iOS consenta automaticamente ogni riproduzione audio.</li>
             </ul>
             <label class="legal-check">
