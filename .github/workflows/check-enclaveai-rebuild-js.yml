@@ -30,5 +30,9 @@ jobs:
         run: node --input-type=module --check < js/enclave-ai-client.js
       - name: Check Enclave Voice client module
         run: node --input-type=module --check < js/enclave-voice-client.js
+      - name: Check Agent Engine module
+        run: node --input-type=module --check < js/enclave-ai-agent.js
       - name: Check new Gateway Worker
         run: node --input-type=module --check < workers/enclave-ai-gateway/worker.js
+      - name: Test Agent Engine orchestration
+        run: node --experimental-default-type=module --test tests/enclave-ai-agent.test.mjs
