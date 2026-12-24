@@ -189,7 +189,9 @@ export default {
       input_type: "text",
       content: body.content,
       mode: body.mode || "normal",
-      context: Array.isArray(body.context) ? body.context : [],
+      // Client-supplied history is not trusted as assistant context.
+      // Server-owned conversation retrieval will populate this after storage is added.
+      context: [],
     };
 
     let coreResponse;
