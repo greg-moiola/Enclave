@@ -12,6 +12,7 @@ class MemoryPolicyTests(unittest.TestCase):
             "origin": "user_stated",
             "content": "Preferisco risposte concise.",
             "sensitive": False,
+            "sensitivity_reviewed": True,
         }
         value.update(overrides)
         return value
@@ -47,6 +48,12 @@ class MemoryPolicyTests(unittest.TestCase):
             self.candidate(origin="assistant_inferred"), self.consent()
         )
         self.assertEqual(result.reason, "USER_CONFIRMATION_REQUIRED")
+
+    def test_missing_sensitivity_review_is_blocked(self):
+        candidate = self.candidate()
+        candidate.pop("sensitivity_reviewed")
+        result = evaluate_memory_candidate(candidate, self.consent())
+        self.assertEqual(result.reason, "SENSITIVITY_REVIEW_REQUIRED")
 
     def test_sensitive_memory_requires_explicit_consent_and_review(self):
         result = evaluate_memory_candidate(
