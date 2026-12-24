@@ -8,6 +8,7 @@ API_VERSION = "2026-12-24"
 MAX_INPUT_CHARS = 8_000
 MAX_CONTEXT_ITEMS = 12
 MAX_CONTEXT_CHARS = 16_000
+MAX_DIRECTORY_CANDIDATES = 50
 VALID_MODES = {"normal", "future"}
 
 
@@ -61,6 +62,18 @@ def validate_agent_request(payload: Any) -> dict[str, Any]:
             raise ContractError("Context exceeds the allowed size")
         context.append({"role": role, "content": text})
 
+    raw_directory = payload.get("directory_candidates", [])
+    if not isinstance(raw_directory, list) or len(raw_directory) > MAX_DIRECTORY_CANDIDATES:
+        raise ContractError("directory_candidates must contain at most 50 records")
+    directory_candidates: list[dict[str, str]] = []
+    for item in raw_directory:
+        if not isinstance(item, dict) or set(item) != {"uid", "nickname", "enclave_id"}:
+            raise ContractError("Directory candidate shape is invalid")
+        uid = _text(item.get("uid"), "directory.uid", 128)
+        nickname = _text(item.get("nickname"), "directory.nickname", 120)
+        enclave_id = _text(item.get("enclave_id", ""), "directory.enclave_id", 32, required=False)
+        directory_candidates.append({"uid": uid, "nickname": nickname, "enclave_id": enclave_id})
+
     return {
         "api_version": API_VERSION,
         "request_id": request_id,
@@ -70,6 +83,7 @@ def validate_agent_request(payload: Any) -> dict[str, Any]:
         "content": content,
         "mode": mode,
         "context": context,
+        "directory_candidates": directory_candidates,
     }
 
 
