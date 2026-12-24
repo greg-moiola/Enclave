@@ -41,7 +41,7 @@ export class EnclaveAIClient {
     if (!user || !user.emailVerified) throw this.error("AUTH_REQUIRED", "Accedi a Enclave con un account verificato.");
     this.pending = true;
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await user.getIdToken(true);
       const response = await fetch(this.endpoint, {
         method: "POST",
         headers: {
