@@ -10166,7 +10166,7 @@ function loadConversations() {
 // =========================
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
-const // Endpoint isolato per i test dell’Agent Engine Python; non modifica il Worker di produzione.
+const // Preview Cloudflare dedicata: instrada solo questa branch al gateway di test Python.
 ENCLAVE_AI_WORKER_URL = "https://enclave-ai-python-test.gpvyw7wnf8.workers.dev/";
 const ENCLAVE_VOICE_WORKER_URL = "https://enclave-voice.gpvyw7wnf8.workers.dev/";
 
