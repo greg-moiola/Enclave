@@ -237,7 +237,7 @@ async function handleConfirmationApproval(request, env, cors) {
     user_id: identity.uid,
     input_type: "text",
     content: consumed.content,
-    mode: "normal",
+    mode: consumed.mode,
     context: history.messages,
     granted_permissions: grantedPermissions,
     confirmed_step_ids: consumed.steps.map((_, index) => String(index)),
@@ -500,6 +500,7 @@ export default {
             confirmation_id: confirmationId,
             steps: result.plan.steps,
             content: body.content,
+            mode: body.mode || "normal",
             expires_at: expiresAt,
           }),
         });
