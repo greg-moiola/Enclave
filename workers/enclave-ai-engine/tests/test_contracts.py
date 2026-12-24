@@ -20,6 +20,26 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(result["api_version"], "2026-12-24")
         self.assertEqual(result["content"], "Ciao Enclave")
 
+    def test_trusted_permissions_and_confirmations_are_normalized(self):
+        payload = self.valid_payload()
+        payload["granted_permissions"] = ["messages.send", "messages.send"]
+        payload["confirmed_step_ids"] = ["0"]
+        result = validate_agent_request(payload)
+        self.assertEqual(result["granted_permissions"], ["messages.send"])
+        self.assertEqual(result["confirmed_step_ids"], ["0"])
+
+    def test_invalid_permission_context_is_rejected(self):
+        payload = self.valid_payload()
+        payload["granted_permissions"] = ["messages.send", 12]
+        with self.assertRaises(ContractError):
+            validate_agent_request(payload)
+
+    def test_invalid_confirmation_step_is_rejected(self):
+        payload = self.valid_payload()
+        payload["confirmed_step_ids"] = ["8"]
+        with self.assertRaises(ContractError):
+            validate_agent_request(payload)
+
     def test_unknown_mode_is_rejected(self):
         payload = self.valid_payload()
         payload["mode"] = "desktop"
