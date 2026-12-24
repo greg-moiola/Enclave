@@ -117,7 +117,7 @@ async function handlePermissionRoute(request, env, cors) {
     return json({ error: { code: "RATE_LIMITER_UNAVAILABLE" } }, 503, cors);
   }
 
-  const objectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(`${identity.uid}:permissions`);
+  const objectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(`permissions:${identity.uid}`);
   const stub = env.ENCLAVE_AI_CONVERSATIONS.get(objectId);
   let body;
   if (request.method === "POST") {
@@ -319,7 +319,7 @@ export default {
     };
 
     const conversationObjectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(
-      `${identity.uid}:${corePayload.conversation_id}`,
+      `conversation:${identity.uid}:${corePayload.conversation_id}`,
     );
     const conversationStub = env.ENCLAVE_AI_CONVERSATIONS.get(conversationObjectId);
     try {
