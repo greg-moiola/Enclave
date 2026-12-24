@@ -1,4 +1,5 @@
 import { EnclaveConversationStore } from "./conversation-store.js";
+export { EnclaveConversationStore };
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -192,11 +193,12 @@ export default {
       content: body.content,
       mode: body.mode || "normal",
       // Client-supplied history is not trusted as assistant context.
-      // Server-owned conversation retrieval will populate this after storage is added.
+      // History is loaded from the per-user Durable Object above.
       context: [],
       // Permission grants are server-owned. Until the consent store is connected,
       // all actions fail closed rather than inheriting client-supplied privileges.
       granted_permissions: [],
+      directory_candidates: [],
     };
 
     const conversationObjectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(
