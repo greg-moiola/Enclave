@@ -523,22 +523,30 @@ async function handleChat(body, env, origin) {
     };
 
     let result;
+    let pythonEngineUsed = false;
     if (env.ENCLAVE_AGENT_ENGINE && typeof env.ENCLAVE_AGENT_ENGINE.fetch === "function") {
-      const engineResponse = await env.ENCLAVE_AGENT_ENGINE.fetch(
-        new Request("https://enclave-ai-python.internal/v1/infer", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(inferencePayload)
-        })
-      );
-      const enginePayload = await engineResponse.json().catch(() => null);
-      if (!engineResponse.ok || !enginePayload) {
-        throw new Error(enginePayload?.error || `EnclaveAI Python Engine HTTP ${engineResponse.status}`);
+      try {
+        const engineResponse = await env.ENCLAVE_AGENT_ENGINE.fetch(
+          new Request("https://enclave-ai-python.internal/v1/infer", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(inferencePayload)
+          })
+        );
+        const enginePayload = await engineResponse.json().catch(() => null);
+        if (!engineResponse.ok || !enginePayload?.choices?.[0]?.message) {
+          throw new Error(enginePayload?.error || `EnclaveAI Python Engine HTTP ${engineResponse.status}`);
+        }
+        result = enginePayload;
+        pythonEngineUsed = true;
+      } catch (error) {
+        console.error("EnclaveAI Python Engine unavailable; using existing Workers AI fallback:", error?.message || error);
       }
-      result = enginePayload;
-    } else {
-      // Fallback: finché il Service Binding Python non è configurato,
-      // EnclaveAI continua a usare il percorso Workers AI JavaScript esistente.
+    }
+
+    // Mantiene sempre operativo il percorso JavaScript già esistente:
+    // se il motore Python non risponde correttamente, Gemma viene chiamato come prima.
+    if (!pythonEngineUsed) {
       result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", inferencePayload);
     }
 
