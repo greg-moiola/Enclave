@@ -18,6 +18,13 @@ export class EnclaveVoiceClient extends EventTarget {
     this.chunks = [];
     this.busy = false;
     this.session = 0;
+    this.audioContext = null;
+    this.analyser = null;
+    this.vadFrame = 0;
+    this.vadData = null;
+    this.vadStartedAt = 0;
+    this.vadSpeechStartedAt = 0;
+    this.vadSilenceStartedAt = 0;
   }
 
   emitState(state, detail = {}) {
@@ -62,6 +69,7 @@ export class EnclaveVoiceClient extends EventTarget {
       }, { once: true });
       this.recorder.start(250);
       this.emitState("listening");
+      void this.startSilenceDetection(currentSession);
       return true;
     } catch (error) {
       this.releaseMicrophone();
@@ -99,7 +107,67 @@ export class EnclaveVoiceClient extends EventTarget {
       .find(type => MediaRecorder.isTypeSupported(type)) || "";
   }
 
+  async startSilenceDetection(session) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass || !this.stream) return;
+    try {
+      this.audioContext = new AudioContextClass();
+      await this.audioContext.resume();
+      if (session !== this.session || !this.stream) return;
+      const source = this.audioContext.createMediaStreamSource(this.stream);
+      this.analyser = this.audioContext.createAnalyser();
+      this.analyser.fftSize = 1024;
+      source.connect(this.analyser);
+      this.vadData = new Float32Array(this.analyser.fftSize);
+      this.vadStartedAt = Date.now();
+      this.vadSpeechStartedAt = 0;
+      this.vadSilenceStartedAt = 0;
+
+      const inspect = () => {
+        this.vadFrame = 0;
+        if (session !== this.session || this.recorder?.state !== "recording" || !this.analyser) return;
+        this.analyser.getFloatTimeDomainData(this.vadData);
+        let energy = 0;
+        for (let i = 0; i < this.vadData.length; i++) energy += this.vadData[i] * this.vadData[i];
+        const rms = Math.sqrt(energy / this.vadData.length);
+        const now = Date.now();
+        if (rms > 0.018) {
+          if (!this.vadSpeechStartedAt) this.vadSpeechStartedAt = now;
+          this.vadSilenceStartedAt = 0;
+        } else if (this.vadSpeechStartedAt) {
+          if (!this.vadSilenceStartedAt) this.vadSilenceStartedAt = now;
+          if (now - this.vadSilenceStartedAt >= 1450) {
+            void this.stopRecording();
+            return;
+          }
+        }
+        if (!this.vadSpeechStartedAt && now - this.vadStartedAt >= 8000) {
+          this.emitState("error", { code: "NO_SPEECH", message: "Non ho rilevato una richiesta vocale. Riprova." });
+          void this.stopRecording();
+          return;
+        }
+        if (now - this.vadStartedAt >= 30000) {
+          void this.stopRecording();
+          return;
+        }
+        this.vadFrame = requestAnimationFrame(inspect);
+      };
+      this.vadFrame = requestAnimationFrame(inspect);
+    } catch (error) {
+      // If Web Audio is unavailable, the user can still stop the recording manually.
+      console.warn("Enclave Voice VAD unavailable; using manual stop:", error);
+    }
+  }
+
   releaseMicrophone() {
+    if (this.vadFrame) cancelAnimationFrame(this.vadFrame);
+    this.vadFrame = 0;
+    this.analyser = null;
+    this.vadData = null;
+    if (this.audioContext) {
+      try { void this.audioContext.close(); } catch (_) {}
+    }
+    this.audioContext = null;
     this.stream?.getTracks().forEach(track => track.stop());
     this.stream = null;
     this.recorder = null;
