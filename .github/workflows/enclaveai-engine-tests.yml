@@ -27,6 +27,8 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Check Gateway JavaScript syntax
         run: node --input-type=module --check < workers/enclave-ai-gateway-v2/worker.js
+      - name: Check Durable Object JavaScript syntax
+        run: node --input-type=module --check < workers/enclave-ai-gateway-v2/conversation-store.js
       - name: Validate Wrangler JSON configuration
         run: |
           python -c "import json; json.load(open('workers/enclave-ai-engine/wrangler.jsonc')); json.load(open('workers/enclave-ai-gateway-v2/wrangler.jsonc'))"
