@@ -125,7 +125,7 @@
     if (!autoStandbyAllowed() || document.hidden || isCallActive()) return;
     wakeEnabled = true;
     wakeSuspended = false;
-    scheduleWakeRestart(450);
+    if (!recognition && !restartTimer) scheduleWakeRestart(450);
     showStandbyOrb();
   }
 
@@ -222,9 +222,7 @@
     }
   });
 
-  const observer = new MutationObserver(() => {
-    bindFutureButton(document.getElementById("futureVoiceButton"));
-    bindMiniOrb(document.getElementById("enclaveMiniOrb"));
+  const callObserver = new MutationObserver(() => {
     if (isCallActive()) {
       stopWakeRecognition();
       document.dispatchEvent(new CustomEvent("enclave:mini-orb", { detail: { show: false } }));
@@ -232,9 +230,24 @@
       resumeWakeRecognition();
     }
   });
-  observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+
+  function bindCallOverlay() {
+    const overlay = document.getElementById("voiceCallOverlay");
+    if (overlay && overlay.dataset.enclaveVoiceObserved !== "true") {
+      overlay.dataset.enclaveVoiceObserved = "true";
+      callObserver.observe(overlay, { attributes: true, attributeFilter: ["class"] });
+    }
+  }
+
+  const observer = new MutationObserver(() => {
+    bindFutureButton(document.getElementById("futureVoiceButton"));
+    bindMiniOrb(document.getElementById("enclaveMiniOrb"));
+    bindCallOverlay();
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
 
   bindFutureButton(document.getElementById("futureVoiceButton"));
   bindMiniOrb(document.getElementById("enclaveMiniOrb"));
+  bindCallOverlay();
   if (autoStandbyAllowed()) resumeWakeRecognition();
 })();
