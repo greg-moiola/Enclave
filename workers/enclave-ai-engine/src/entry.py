@@ -1,5 +1,6 @@
 """Private Cloudflare Python Worker entry point for EnclaveAI."""
 import hmac
+import json
 
 from workers import WorkerEntrypoint, Response
 
@@ -8,7 +9,14 @@ from enclave_ai.engine.agent import Agent
 
 
 def json_response(payload, status=200):
-    return Response.json(payload, status=status, headers={"cache-control": "no-store"})
+    return Response(
+        json.dumps(payload, ensure_ascii=False),
+        status=status,
+        headers={
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+        },
+    )
 
 
 class Default(WorkerEntrypoint):
