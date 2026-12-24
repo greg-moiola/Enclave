@@ -50,8 +50,38 @@ import {
     showLegalConsentScreen
 } from "./legal-consent.js";
 
-import { runEnclaveAgent } from "./enclave-agent-engine.js";
+import { EnclaveAIClient } from "./enclave-ai-client.js";
+import { EnclaveAIAgent } from "./enclave-ai-agent.js";
+import { EnclaveVoiceClient } from "./enclave-voice-client.js";
 
+
+const ENCLAVE_AI_GATEWAY_URL = "https://enclave-ai-gateway.gpvyw7wnf8.workers.dev";
+
+const enclaveAIClient = new EnclaveAIClient({
+    auth,
+    endpoint: `${ENCLAVE_AI_GATEWAY_URL}/v1/chat`
+});
+const enclaveAIAgent = new EnclaveAIAgent({
+    client: enclaveAIClient,
+    executeTool: executeEnclaveAIAction,
+    onAction: detail => document.dispatchEvent(new CustomEvent("enclave:agent-action", { detail }))
+});
+const enclaveVoiceClient = new EnclaveVoiceClient({
+    auth,
+    agent: enclaveAIAgent,
+    endpoint: ENCLAVE_AI_GATEWAY_URL
+});
+
+window.EnclaveVoiceV2 = enclaveVoiceClient;
+window.EnclaveAI = Object.freeze({
+    async askFromVoice(text) {
+        const result = await enclaveAIAgent.run(text, { mode: "voice" });
+        return result.answer;
+    },
+    resetConversation() {
+        enclaveAIAgent.reset();
+    }
+});
 
 console.log("Enclave avviato correttamente.");
 
@@ -10167,8 +10197,7 @@ function loadConversations() {
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
 const // Preview Cloudflare dedicata: instrada solo questa branch al gateway di test Python.
-ENCLAVE_AI_WORKER_URL = "https://enclave-ai-python-test.gpvyw7wnf8.workers.dev/";
-const ENCLAVE_VOICE_WORKER_URL = "https://enclave-voice.gpvyw7wnf8.workers.dev/";
+
 
 // NEXUS Engine - caricamento dinamico
 let nexusEnginePromise = null;
