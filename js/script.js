@@ -11103,13 +11103,31 @@ async function executeEnclaveAIEngineTool(tool, args = {}) {
                 contactName: args.recipient_name
             });
         case "prepare_message": {
+            const contacts = await window.EnclaveMessaging?.listContacts?.();
+            if (!Array.isArray(contacts)) throw new Error("La rubrica Enclave non è disponibile.");
+            const requested = String(args.recipient_name || "").trim().normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
+            const matches = contacts.filter(contact =>
+                [contact.name, ...(contact.aliases || [])].some(name =>
+                    String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                        .toLowerCase().replace(/\s+/g, " ").trim() === requested
+                )
+            );
+            if (matches.length !== 1) throw new Error("Non posso preparare la bozza: il destinatario non è univoco.");
+            const contact = matches[0];
             const result = await executeEnclaveAIAction({
                 type: "open_private_chat",
                 contactName: args.recipient_name
             });
+            const deadline = Date.now() + 3000;
+            while (currentChatUserUid !== contact.uid && Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
             const draft = String(args.message || "").trim();
             if (!draft || draft.length > 4000) throw new Error("Testo della bozza non valido.");
-            if (!messageInput) throw new Error("Il campo messaggio della chat non è disponibile.");
+            if (currentChatUserUid !== contact.uid || !messageInput) {
+                throw new Error("La chat non è pronta: non ho inserito la bozza.");
+            }
             messageInput.value = draft;
             messageInput.dispatchEvent(new Event("input", { bubbles: true }));
             return result + " Ho preparato la bozza, senza inviarla.";
