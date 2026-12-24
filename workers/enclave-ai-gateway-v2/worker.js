@@ -151,6 +151,135 @@ async function handlePermissionRoute(request, env, cors) {
   }
 }
 
+async function handleConfirmationApproval(request, env, cors) {
+  if (!env.FIREBASE_API_KEY || !env.GATEWAY_SHARED_SECRET || !env.ENCLAVE_AI_ENGINE ||
+      !env.ENCLAVE_AI_CONVERSATIONS || !env.ENCLAVE_AI_LIMITER) {
+    return json({ error: { code: "CONFIRMATION_SERVICE_NOT_CONFIGURED" } }, 503, cors);
+  }
+  const token = bearerToken(request);
+  if (!token || token.length > 8_192) return json({ error: { code: "AUTH_REQUIRED" } }, 401, cors);
+
+  let body;
+  try { body = JSON.parse(await readBoundedBody(request, 2_048)); }
+  catch { return json({ error: { code: "INVALID_CONFIRMATION_REQUEST" } }, 400, cors); }
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      typeof body.confirmation_id !== "string" || !/^[a-f0-9-]{36}$/i.test(body.confirmation_id) ||
+      typeof body.conversation_id !== "string" || !body.conversation_id.trim() ||
+      body.conversation_id.length > 128 || body.approved !== true ||
+      Object.keys(body).some((key) => !["confirmation_id", "conversation_id", "approved"].includes(key))) {
+    return json({ error: { code: "EXPLICIT_CONFIRMATION_REQUIRED" } }, 400, cors);
+  }
+
+  let identity;
+  try { identity = await verifyFirebaseToken(token, env.FIREBASE_API_KEY); }
+  catch { identity = null; }
+  if (!identity) return json({ error: { code: "FIREBASE_TOKEN_REJECTED" } }, 401, cors);
+  try {
+    const limit = await env.ENCLAVE_AI_LIMITER.limit({ key: `uid:${identity.uid}` });
+    if (!limit.success) return json({ error: { code: "RATE_LIMITED" } }, 429, cors);
+  } catch {
+    return json({ error: { code: "RATE_LIMITER_UNAVAILABLE" } }, 503, cors);
+  }
+
+  const objectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(
+    `conversation:${identity.uid}:${body.conversation_id}`,
+  );
+  const conversationStub = env.ENCLAVE_AI_CONVERSATIONS.get(objectId);
+  let consumed;
+  try {
+    const approved = await conversationStub.fetch("https://conversation.internal/confirmations/approve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirmation_id: body.confirmation_id, approved: true }),
+    });
+    if (!approved.ok) {
+      const detail = await approved.json().catch(() => ({}));
+      return json(detail, approved.status, cors);
+    }
+    const response = await conversationStub.fetch("https://conversation.internal/confirmations/consume", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirmation_id: body.confirmation_id }),
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      return json(detail, response.status, cors);
+    }
+    consumed = await response.json();
+  } catch {
+    return json({ error: { code: "CONFIRMATION_STORE_UNAVAILABLE" } }, 503, cors);
+  }
+  if (!consumed || !Array.isArray(consumed.steps) || typeof consumed.content !== "string") {
+    return json({ error: { code: "CONFIRMATION_RECORD_INVALID" } }, 502, cors);
+  }
+
+  const permissionId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(`${identity.uid}:permissions`);
+  const permissionStub = env.ENCLAVE_AI_CONVERSATIONS.get(permissionId);
+  let grantedPermissions = [];
+  try {
+    const response = await permissionStub.fetch("https://permissions.internal/permissions");
+    if (!response.ok) throw new Error("PERMISSION_READ_FAILED");
+    const data = await response.json();
+    if (!data.permissions || typeof data.permissions !== "object") throw new Error("PERMISSION_DATA_INVALID");
+    grantedPermissions = Object.keys(data.permissions);
+  } catch {
+    return json({ error: { code: "PERMISSION_STORE_UNAVAILABLE" } }, 503, cors);
+  }
+
+  const historyResponse = await conversationStub.fetch("https://conversation.internal/history");
+  if (!historyResponse.ok) return json({ error: { code: "CONVERSATION_STORAGE_UNAVAILABLE" } }, 503, cors);
+  const history = await historyResponse.json();
+  if (!Array.isArray(history.messages)) return json({ error: { code: "CONVERSATION_HISTORY_INVALID" } }, 502, cors);
+
+  const corePayload = {
+    request_id: crypto.randomUUID(),
+    conversation_id: body.conversation_id,
+    user_id: identity.uid,
+    input_type: "text",
+    content: consumed.content,
+    mode: "normal",
+    context: history.messages,
+    granted_permissions: grantedPermissions,
+    confirmed_step_ids: consumed.steps.map((_, index) => String(index)),
+    approved_plan: consumed.steps,
+    directory_candidates: await fetchTrustedDirectoryCandidates(token, identity.uid, env.FIREBASE_PROJECT_ID),
+  };
+
+  let coreResponse;
+  try {
+    coreResponse = await env.ENCLAVE_AI_ENGINE.fetch(
+      "https://enclave-ai-engine.internal/internal/v1/agent",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-enclave-gateway-secret": env.GATEWAY_SHARED_SECRET,
+        },
+        body: JSON.stringify(corePayload),
+      },
+    );
+  } catch {
+    return json({ error: { code: "AGENT_ENGINE_UNAVAILABLE" } }, 502, cors);
+  }
+  let result;
+  try { result = await coreResponse.json(); }
+  catch { return json({ error: { code: "INVALID_ENGINE_RESPONSE" } }, 502, cors); }
+  if (!coreResponse.ok) return json(result, coreResponse.status, cors);
+
+  try {
+    await conversationStub.fetch("https://conversation.internal/append", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        request_id: corePayload.request_id,
+        items: [{ role: "assistant", content: typeof result.answer === "string" ? result.answer : "Conferma ricevuta." }],
+      }),
+    });
+  } catch { /* The consumed confirmation remains one-time even if history append fails. */ }
+
+  return json(result, coreResponse.status, cors);
+}
+
 async function readBoundedBody(request, maxBytes) {
   if (!request.body) return "";
   const reader = request.body.getReader();
