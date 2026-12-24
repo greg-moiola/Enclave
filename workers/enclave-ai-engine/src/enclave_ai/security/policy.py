@@ -27,6 +27,7 @@ TOOL_POLICIES: dict[str, ToolPolicy] = {
 class PolicyDecision:
     allowed: bool
     requires_confirmation: bool
+    requires_clarification: bool
     reason: str
 
 
@@ -39,15 +40,15 @@ def evaluate_tool(
 ) -> PolicyDecision:
     policy = TOOL_POLICIES.get(tool_name)
     if policy is None:
-        return PolicyDecision(False, False, "TOOL_NOT_REGISTERED")
+        return PolicyDecision(False, False, False, "TOOL_NOT_REGISTERED")
 
     if policy.permission not in granted_permissions:
-        return PolicyDecision(False, False, "PERMISSION_NOT_GRANTED")
+        return PolicyDecision(False, False, False, "PERMISSION_NOT_GRANTED")
 
     if not target_is_unambiguous:
-        return PolicyDecision(False, True, "TARGET_AMBIGUOUS")
+        return PolicyDecision(False, False, True, "TARGET_AMBIGUOUS")
 
     if policy.confirmation_required and not explicit_confirmation:
-        return PolicyDecision(False, True, "CONFIRMATION_REQUIRED")
+        return PolicyDecision(False, True, False, "CONFIRMATION_REQUIRED")
 
-    return PolicyDecision(True, False, "ALLOWED")
+    return PolicyDecision(True, False, False, "ALLOWED")
