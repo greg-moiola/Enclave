@@ -73,6 +73,24 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["engine"]["tools_executed"], 0)
         self.assertTrue(result["engine"]["authorization_checked"])
 
+    def test_agent_keeps_authorized_plan_ready_without_executing(self):
+        steps = [{
+            "tool": "open_chat",
+            "arguments": {
+                "recipient_name": "Luca",
+                "recipient_uid": "uid-luca",
+            },
+            "reason": "Aprire la chat identificata.",
+        }]
+        ai = FakeAI(self.model_plan("action_plan", "Piano pronto.", steps))
+        request = self.request("Apri la chat di Luca.")
+        request["granted_permissions"] = ["chats.open"]
+        result = asyncio.run(Agent(ai).handle(request))
+        self.assertEqual(result["status"], "plan_ready")
+        self.assertEqual(len(result["plan"]["steps"]), 1)
+        self.assertEqual(result["actions"], [])
+        self.assertEqual(result["engine"]["tools_executed"], 0)
+
     def test_agent_rejects_malformed_context_before_model_call(self):
         ai = FakeAI(self.model_plan("conversation", "Ciao."))
         request = self.request()
