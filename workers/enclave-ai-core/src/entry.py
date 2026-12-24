@@ -85,6 +85,11 @@ class Default(WorkerEntrypoint):
             {"role": "system", "content": CORE_SYSTEM_PROMPT},
             *body["messages"],
         ]
+        if body.get("mode") == "voice":
+            messages.insert(1, {
+                "role": "system",
+                "content": "Questa richiesta arriva dalla voce: rispondi in italiano parlato, naturale e diretto. Preferisci frasi brevi, senza markdown, emoji o elenchi salvo necessità. Mantieni però tutte le informazioni importanti e usa gli strumenti quando l'intenzione dell'utente è chiara; non fingere di aver eseguito azioni.",
+            })
 
         user_context = body.get("user_context") or {}
         if user_context:
