@@ -1,0 +1,46 @@
+name: Smoke Test EnclaveAI Gateway
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - enclaveai-total-rebuild
+    paths:
+      - "workers/enclave-ai-gateway/**"
+      - "workers/enclave-ai-core/**"
+      - ".github/workflows/smoke-enclaveai-gateway.yml"
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Gateway and Python Core deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://enclave-ai-gateway.gpvyw7wnf8.workers.dev/health"
+          for attempt in $(seq 1 30); do
+            status="$(curl -sS --max-time 10 -o /tmp/enclave-health.json -w '%{http_code}' "$url" || true)"
+            if [ "$status" = "200" ] && grep -q '"runtime":"cloudflare-python-workers"' /tmp/enclave-health.json; then
+              cat /tmp/enclave-health.json
+              exit 0
+            fi
+            echo "Gateway/Core non ancora pronti (tentativo $attempt, HTTP $status)."
+            sleep 5
+          done
+          cat /tmp/enclave-health.json || true
+          exit 1
+
+      - name: Verify Firebase authentication guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl -sS --max-time 10 -o /tmp/enclave-auth.json -w '%{http_code}' \
+            -X POST \
+            -H 'Origin: https://greg-moiola.github.io' \
+            -H 'Content-Type: application/json' \
+            --data '{"mode":"text","messages":[{"role":"user","content":"smoke test"}]}' \
+            'https://enclave-ai-gateway.gpvyw7wnf8.workers.dev/v1/chat')"
+          cat /tmp/enclave-auth.json
+          test "$status" = "401"
+          grep -q '"code":"AUTH_REQUIRED"' /tmp/enclave-auth.json
