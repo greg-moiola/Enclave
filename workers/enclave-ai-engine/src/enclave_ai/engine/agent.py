@@ -1,6 +1,8 @@
 """Agent loop: understand, assemble context, authorize, and never fake execution."""
 from __future__ import annotations
 
+import json
+
 from enclave_ai.contracts import agent_response
 from enclave_ai.directory import resolve_recipient
 from enclave_ai.engine.context import ContextError, build_context
@@ -30,7 +32,17 @@ class Agent:
         messages.append({"role": "user", "content": request["content"]})
 
         try:
-            raw_plan = await self._model.generate(messages)
+            approved_plan = request.get("approved_plan")
+            if approved_plan is not None:
+                # This path is reachable only through the authenticated Gateway's
+                # private Service Binding after its Durable Object consumed approval.
+                raw_plan = json.dumps({
+                    "kind": "action_plan",
+                    "answer": "Piano approvato dall'utente.",
+                    "steps": approved_plan,
+                }, ensure_ascii=False)
+            else:
+                raw_plan = await self._model.generate(messages)
         except ModelError:
             return agent_response(
                 request["request_id"],
