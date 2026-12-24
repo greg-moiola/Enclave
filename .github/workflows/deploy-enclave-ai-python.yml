@@ -1,0 +1,35 @@
+name: Deploy EnclaveAI Python Worker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Python Agent Engine
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/enclave-ai-python
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install Python Worker tooling
+        run: uv sync
+
+      - name: Deploy to Cloudflare
+        run: uv run pywrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
