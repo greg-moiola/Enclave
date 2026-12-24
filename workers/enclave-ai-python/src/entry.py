@@ -2,7 +2,7 @@ import json
 from urllib.parse import urlparse
 
 from js import Object, Response
-from pyodide.ffi import to_js
+from pyodide.ffi import to_js, to_py
 from workers import WorkerEntrypoint
 
 
@@ -70,7 +70,7 @@ def validate_tools(tools):
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
-        parsed = urlparse(request.url)
+        parsed = urlparse(str(request.url))
         path = parsed.path.rstrip("/") or "/"
 
         if request.method == "GET" and path == "/health":
@@ -93,7 +93,7 @@ class Default(WorkerEntrypoint):
                 return json_response({"error": "Dimensione della richiesta non valida."}, 400)
 
         try:
-            body = await request.json()
+            body = to_py(await request.json())
         except Exception:
             return json_response({"error": "Corpo JSON non valido."}, 400)
 
@@ -124,7 +124,7 @@ class Default(WorkerEntrypoint):
         ]
 
         try:
-            result = await self.env.AI.run(
+            result = to_py(await self.env.AI.run(
                 MODEL,
                 {
                     "messages": model_messages,
@@ -135,7 +135,7 @@ class Default(WorkerEntrypoint):
                     "max_tokens": 2000,
                     "chat_template_kwargs": {"enable_thinking": False},
                 },
-            )
+            ))
 
             choices = result.get("choices") if isinstance(result, dict) else None
             if not isinstance(choices, list) or not choices:
