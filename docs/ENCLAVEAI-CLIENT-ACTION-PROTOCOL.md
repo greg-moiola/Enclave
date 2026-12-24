@@ -1,6 +1,6 @@
 # EnclaveAI Client Action Protocol
 
-Status: Durable Object ticket storage, authenticated Gateway ticket routes, ticket claim/report runner, and isolated PWA adapters for opening chats and preparing drafts implemented and tested; wiring these adapters into the live PWA request path remains pending  
+Status: Durable Object ticket storage, authenticated Gateway ticket routes, ticket claim/report runner and PWA DOM adapters for opening chats and preparing drafts implemented and tested; connecting the Gateway chat response to this adapter path remains pending  
 Branch: `enclaveai-architecture`
 
 ## Purpose
@@ -60,7 +60,7 @@ The model cannot select an execution location or provide a callback name. Tool-t
 
 1. [x] Implement and test ticket storage, expiry, atomic claim, and one-time result reporting in the conversation Durable Object.
 2. [x] Add authenticated Gateway claim/report routes with strict body limits, per-user rate limits, and origin checks. Tickets are issued only for a complete `plan_ready` plan containing `open_chat` and/or `prepare_message` steps.
-3. [x] Implement and test the isolated ticket runner and PWA adapter factories for `open_chat` and `prepare_message` only. The runner claims frozen tickets, validates tool/conversation binding, dispatches only server-returned arguments, and reports verified/failed/uncertain outcomes. The PWA adapter resolves the exact recipient UID, opens that conversation, and prepares a draft without sending. Live DOM wiring remains pending.
+3. [x] Implement and test the isolated ticket runner and PWA adapter factories for `open_chat` and `prepare_message` only. The runner claims frozen tickets, validates tool/conversation binding, dispatches only server-returned arguments, and reports verified/failed/uncertain outcomes. The PWA adapter resolves the exact recipient UID, opens that conversation, and prepares a draft without sending. The live PWA exposes this narrow adapter bridge; the Gateway response path is not yet connected.
 4. [ ] Connect Gateway response dispatch to the frontend while retaining the legacy AI path as rollback.
 5. [ ] Add Firebase idempotency and read-back verification before enabling reminders or message sending.
 6. [ ] Enable destructive actions only after a separate recovery and confirmation review.
