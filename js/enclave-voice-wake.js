@@ -1,4 +1,5 @@
 const GREETINGS = new Set(["ehi", "ei", "hey", "hei", "e"]);
+const FILLERS = new Set(["ok", "okay", "ciao", "oh"]);
 const ALIASES = new Set(["enclave", "encalve", "enclav", "enclabe", "enclaves", "encleiv", "enclaiv", "enclaive", "encleve", "enklave", "inclave", "incleiv", "anclave", "enclava"]);
 
 function editDistance(left, right) {
@@ -24,7 +25,8 @@ export function parseEnclaveWakePrefix(value) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   if (!words.length) return { matched: false, remainder: "" };
-  const nameIndex = GREETINGS.has(words[0]) ? 1 : 0;
+  let nameIndex = GREETINGS.has(words[0]) ? 1 : 0;
+  if (nameIndex === 0 && FILLERS.has(words[0]) && GREETINGS.has(words[1])) nameIndex = 2;
   const candidate = words[nameIndex] || "";
   const remainder = words.slice(nameIndex + 1).join(" ");
   if (/^(?:ai|ia|a i|ei ai)$/.test(remainder)) return { matched: false, remainder: "" };
