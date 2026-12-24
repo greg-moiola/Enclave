@@ -10196,7 +10196,6 @@ function loadConversations() {
 // =========================
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
-const // Preview Cloudflare dedicata: instrada solo questa branch al gateway di test Python.
 
 
 // NEXUS Engine - caricamento dinamico
