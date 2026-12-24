@@ -165,3 +165,73 @@ test("confirmation cannot be approved after expiry or with implicit consent", as
   });
   assert.equal(approve.status, 404);
 });
+
+const actionTicketId = "223e4567-e89b-42d3-a456-426614174000";
+const actionTicket = {
+  ticket_id: actionTicketId,
+  tool: "prepare_message",
+  conversation_id: "conversation-1",
+  request_id: "request-1",
+  step_index: 0,
+  idempotency_key: "idem-key-123456789",
+  expires_at: Date.now() + 60_000,
+  arguments: { recipient_uid: "trusted-uid-1", recipient_name: "Luca", message: "Ciao" },
+};
+
+test("client action ticket stores immutable allowlisted arguments and can be claimed once", async () => {
+  const { instance } = makeStore();
+  const created = await callPath(instance, "/actions", "POST", actionTicket);
+  assert.equal(created.status, 201);
+  const invalidTool = await callPath(instance, "/actions", "POST", {
+    ...actionTicket, ticket_id: "223e4567-e89b-42d3-a456-426614174001", tool: "system.exec",
+  });
+  assert.equal(invalidTool.status, 400);
+
+  const claimed = await callPath(instance, "/actions/claim", "POST", {
+    ticket_id: actionTicketId, arguments: { message: "override" },
+  });
+  assert.equal(claimed.status, 400);
+  const firstClaim = await callPath(instance, "/actions/claim", "POST", { ticket_id: actionTicketId });
+  assert.equal(firstClaim.status, 200);
+  const body = await firstClaim.json();
+  assert.deepEqual(body.arguments, actionTicket.arguments);
+  assert.equal(body.idempotency_key, actionTicket.idempotency_key);
+
+  const replay = await callPath(instance, "/actions/claim", "POST", { ticket_id: actionTicketId });
+  assert.equal(replay.status, 409);
+});
+
+test("client action ticket requires verified terminal report and rejects replay", async () => {
+  const { instance } = makeStore();
+  assert.equal((await callPath(instance, "/actions", "POST", actionTicket)).status, 201);
+  const beforeClaim = await callPath(instance, "/actions/report", "POST", {
+    ticket_id: actionTicketId, outcome: "succeeded", verified: true,
+  });
+  assert.equal(beforeClaim.status, 409);
+  assert.equal((await callPath(instance, "/actions/claim", "POST", { ticket_id: actionTicketId })).status, 200);
+
+  const unverified = await callPath(instance, "/actions/report", "POST", {
+    ticket_id: actionTicketId, outcome: "succeeded", verified: false,
+  });
+  assert.equal(unverified.status, 400);
+  const reported = await callPath(instance, "/actions/report", "POST", {
+    ticket_id: actionTicketId, outcome: "succeeded", verified: true, verification_ref: "chat:conversation-1",
+  });
+  assert.equal(reported.status, 200);
+  assert.equal((await reported.json()).status, "completed");
+  const replay = await callPath(instance, "/actions/report", "POST", {
+    ticket_id: actionTicketId, outcome: "failed", verified: false,
+  });
+  assert.equal(replay.status, 409);
+});
+
+test("client action tickets expire and reject duplicate IDs", async () => {
+  const { instance } = makeStore();
+  assert.equal((await callPath(instance, "/actions", "POST", actionTicket)).status, 201);
+  assert.equal((await callPath(instance, "/actions", "POST", actionTicket)).status, 409);
+  const expiredId = "223e4567-e89b-42d3-a456-426614174001";
+  const expired = await callPath(instance, "/actions", "POST", {
+    ...actionTicket, ticket_id: expiredId, expires_at: Date.now() - 1,
+  });
+  assert.equal(expired.status, 400);
+});
