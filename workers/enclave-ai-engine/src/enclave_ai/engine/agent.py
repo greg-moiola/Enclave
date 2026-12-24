@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from enclave_ai.contracts import agent_response
+from enclave_ai.directory import resolve_recipient
 from enclave_ai.engine.context import ContextError, build_context
 from enclave_ai.engine.planner import PLANNER_SYSTEM_PROMPT, PlanError, parse_plan
 from enclave_ai.models.gemma import Gemma4Provider, ModelError
@@ -62,11 +63,31 @@ class Agent:
                     "failed",
                     error={"code": "INVALID_PERMISSION_CONTEXT", "retryable": False},
                 )
-            authorization = authorize_plan(plan["steps"], set(permissions))
-            status = "plan_ready" if authorization.status == "authorized" else authorization.status
-            steps = plan["steps"] if status in {
-                "plan_ready", "permission_required", "awaiting_confirmation"
-            } else []
+            resolved_steps = []
+            directory = request.get("directory_candidates", [])
+            for step in plan["steps"]:
+                prepared = {"tool": step["tool"], "arguments": dict(step["arguments"]), "reason": step["reason"]}
+                if step["tool"] in {"open_chat", "prepare_message", "send_message"}:
+                    match = resolve_recipient(prepared["arguments"].get("recipient_name", ""), directory)
+                    if match.status != "resolved":
+                        status = "clarification_required"
+                        answer = (
+                            "Ho trovato più contatti compatibili. Puoi indicarmi il nome completo o l'Enclave ID?"
+                            if match.status == "ambiguous"
+                            else "Non riesco a identificare con certezza questo contatto tra quelli disponibili. Puoi indicarmi il nome completo o l'Enclave ID?"
+                        )
+                        resolved_steps = []
+                        break
+                    prepared["arguments"]["recipient_uid"] = match.uid
+                resolved_steps.append(prepared)
+            else:
+                authorization = authorize_plan(resolved_steps, set(permissions))
+                status = "plan_ready" if authorization.status == "authorized" else authorization.status
+                steps = resolved_steps if status in {
+                    "plan_ready", "permission_required", "awaiting_confirmation"
+                } else []
+            if status == "clarification_required":
+                steps = []
             if status == "plan_ready":
                 answer = "Ho preparato il piano. Non ho ancora eseguito nessuna azione."
             elif status == "permission_required":
@@ -89,7 +110,7 @@ class Agent:
                 "tools_executed": 0,
                 "plan_validated": True,
                 "authorization_checked": plan["kind"] == "action_plan",
-                "authorization_reason": authorization.reason if plan["kind"] == "action_plan" else None,
+                "authorization_reason": authorization.reason if plan["kind"] == "action_plan" and "authorization" in locals() else None,
                 "context_messages": len(context.messages),
             },
         )
