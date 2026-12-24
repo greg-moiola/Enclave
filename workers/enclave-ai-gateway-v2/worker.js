@@ -92,14 +92,19 @@ export default {
       return json({ error: { code: "AUTH_REQUIRED" } }, 401, cors);
     }
 
-    const contentLength = Number(request.headers.get("content-length") || 0);
-    if (contentLength > 32_000) {
+    let rawBody;
+    try {
+      rawBody = await request.text();
+    } catch {
+      return json({ error: { code: "INVALID_BODY" } }, 400, cors);
+    }
+    if (new TextEncoder().encode(rawBody).byteLength > 32_000) {
       return json({ error: { code: "PAYLOAD_TOO_LARGE" } }, 413, cors);
     }
 
     let body;
     try {
-      body = await request.json();
+      body = JSON.parse(rawBody);
     } catch {
       return json({ error: { code: "INVALID_JSON" } }, 400, cors);
     }
@@ -121,13 +126,21 @@ export default {
       return json({ error: { code: "FIREBASE_TOKEN_REJECTED" } }, 401, cors);
     }
 
+    if (body.mode !== undefined && !["normal", "future"].includes(body.mode)) {
+      return json({ error: { code: "INVALID_MODE" } }, 400, cors);
+    }
+    if (body.conversation_id !== undefined &&
+        (typeof body.conversation_id !== "string" || body.conversation_id.length > 128)) {
+      return json({ error: { code: "INVALID_CONVERSATION_ID" } }, 400, cors);
+    }
+
     const corePayload = {
       request_id: crypto.randomUUID(),
-      conversation_id: typeof body.conversation_id === "string" ? body.conversation_id : "",
+      conversation_id: body.conversation_id || crypto.randomUUID(),
       user_id: identity.uid,
       input_type: "text",
       content: body.content,
-      mode: body.mode === "future" ? "future" : "normal",
+      mode: body.mode || "normal",
       context: Array.isArray(body.context) ? body.context : [],
     };
 
