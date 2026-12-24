@@ -86,6 +86,7 @@ export class EnclaveVoiceClient extends EventTarget {
   }
 
   async toggleRecording() {
+    if (["requesting-permission", "transcribing", "thinking"].includes(this.state)) return false;
     if (this.recorder?.state === "recording") return this.stopRecording();
     if (this.state === "speaking") {
       this.cancelSpeech();
