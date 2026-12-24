@@ -1,6 +1,6 @@
 # EnclaveAI Client Action Protocol
 
-Status: Durable Object ticket storage and authenticated Gateway ticket routes implemented; frontend adapters remain pending  
+Status: Durable Object ticket storage, authenticated Gateway ticket routes, and a tested frontend ticket-claim/report runner implemented; PWA UI dispatch and verification adapters remain pending  
 Branch: `enclaveai-architecture`
 
 ## Purpose
@@ -60,7 +60,7 @@ The model cannot select an execution location or provide a callback name. Tool-t
 
 1. [x] Implement and test ticket storage, expiry, atomic claim, and one-time result reporting in the conversation Durable Object.
 2. [x] Add authenticated Gateway claim/report routes with strict body limits, per-user rate limits, and origin checks. Tickets are issued only for a complete `plan_ready` plan containing `open_chat` and/or `prepare_message` steps.
-3. [ ] Add a client adapter registry for `open_chat` and `prepare_message` only. These are non-sending UI actions.
+3. [ ] Complete the PWA adapter registry for `open_chat` and `prepare_message` only. The isolated frontend runner now claims frozen tickets, validates tool/conversation binding, dispatches through injected adapters, and reports verified/failed/uncertain outcomes. DOM dispatch and read-back verification remain pending.
 4. [ ] Connect Gateway response dispatch to the frontend while retaining the legacy AI path as rollback.
 5. [ ] Add Firebase idempotency and read-back verification before enabling reminders or message sending.
 6. [ ] Enable destructive actions only after a separate recovery and confirmation review.
@@ -74,6 +74,8 @@ The model cannot select an execution location or provide a callback name. Tool-t
 - No production cutover as part of this protocol design.
 
 ## Acceptance tests
+
+- The isolated frontend ticket runner sends Firebase-authenticated claim/report requests, dispatches only the frozen server-returned arguments, rejects tool/conversation mismatches, and reports success only with a verification reference.
 
 - A ticket cannot be claimed by a different Firebase UID or conversation.
 - A ticket cannot be claimed after expiry or claimed twice.
