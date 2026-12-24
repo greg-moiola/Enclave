@@ -239,7 +239,7 @@ export class EnclaveVoiceClient extends EventTarget {
     const user = this.auth.currentUser;
     if (!user || !user.emailVerified) throw this.fail("AUTH_REQUIRED", "Accedi a Enclave con un account verificato.");
     if (blob.size > 8 * 1024 * 1024) throw this.fail("AUDIO_TOO_LARGE", "Registrazione troppo grande. Prova con una frase più breve.");
-    const idToken = await user.getIdToken();
+    const idToken = await user.getIdToken(true);
     const form = new FormData();
     const extension = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
     form.append("audio", blob, `enclave-voice.${extension}`);
