@@ -311,8 +311,8 @@ export default {
       // Client-supplied history is not trusted as assistant context.
       // History is loaded from the per-user Durable Object above.
       context: [],
-      // Permission grants are server-owned. Until the consent store is connected,
-      // all actions fail closed rather than inheriting client-supplied privileges.
+      // Permission grants come only from the authenticated user's Durable Object.
+      // Browser-supplied permission fields are deliberately ignored.
       granted_permissions: grantedPermissions,
       confirmed_step_ids: [],
       directory_candidates: await fetchTrustedDirectoryCandidates(token, identity.uid, env.FIREBASE_PROJECT_ID),
