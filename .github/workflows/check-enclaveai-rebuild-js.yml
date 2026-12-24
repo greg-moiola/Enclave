@@ -5,6 +5,8 @@ on:
     branches:
       - enclaveai-total-rebuild
     paths:
+      - "index.html"
+      - "js/legal-consent.js"
       - "js/enclave-ai-client.js"
       - "js/script.js"
       - "js/enclave-voice-ui.js"
@@ -17,13 +19,14 @@ on:
     branches:
       - enclaveai-total-rebuild
     paths:
+      - "index.html"
+      - "js/legal-consent.js"
       - "js/enclave-ai-client.js"
       - "js/script.js"
       - "js/enclave-voice-ui.js"
       - "js/enclave-ai-agent.js"
       - "js/enclave-voice-client.js"
       - "tests/enclave-ai-agent.test.mjs"
-      - "js/enclave-voice-client.js"
       - "workers/enclave-ai-gateway/**"
       - ".github/workflows/check-enclaveai-rebuild-js.yml"
 
@@ -37,6 +40,8 @@ jobs:
           node-version: "22"
       - name: Check EnclaveAI application module
         run: node --input-type=module --check < js/script.js
+      - name: Check legal-consent integration
+        run: node --input-type=module --check < js/legal-consent.js
       - name: Check EnclaveAI client module
         run: node --input-type=module --check < js/enclave-ai-client.js
       - name: Check Voice UI adapter
