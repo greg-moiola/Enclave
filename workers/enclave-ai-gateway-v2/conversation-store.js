@@ -88,9 +88,11 @@ export class EnclaveConversationStore {
         return json({ error: { code: "INVALID_CONFIRMATION_RECORD" } }, 400);
       }
       const allowedTools = new Set(["search_users", "open_chat", "prepare_message", "send_message", "create_reminder", "delete_conversation"]);
-      const validSteps = payload.steps.every((step) =>
+      const validSteps = JSON.stringify(payload.steps).length <= 16_000 && payload.steps.every((step) =>
         step && typeof step === "object" && allowedTools.has(step.tool) &&
         step.arguments && typeof step.arguments === "object" && !Array.isArray(step.arguments) &&
+        Object.keys(step.arguments).length <= 8 &&
+        Object.values(step.arguments).every((value) => typeof value === "string" && value.length <= 4_000) &&
         typeof step.reason === "string" && step.reason.length <= 500 &&
         Object.keys(step).every((key) => ["tool", "arguments", "reason"].includes(key))
       );
