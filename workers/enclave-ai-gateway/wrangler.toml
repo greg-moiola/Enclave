@@ -16,3 +16,6 @@ service = "enclave-ai-core"
 
 [observability]
 enabled = true
+
+[observability.traces]
+enabled = true
