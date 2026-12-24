@@ -54,6 +54,8 @@ class ToolArgumentsError(ValueError):
 
 
 def validate_tool_arguments(tool_name: str, arguments: object) -> dict[str, str]:
+    if not isinstance(tool_name, str):
+        raise ToolArgumentsError("UNREGISTERED_TOOL")
     definition = TOOL_REGISTRY.get(tool_name)
     if definition is None:
         raise ToolArgumentsError("UNREGISTERED_TOOL")
