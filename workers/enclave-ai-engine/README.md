@@ -8,7 +8,8 @@ Private Python Worker for the EnclaveAI rebuild. This directory is isolated from
 - Strict payload and context validation.
 - Gemma 4 provider adapter through the Cloudflare Workers AI binding.
 - Agent response envelope with explicit failure states.
-- Server-owned tool policy catalogue; unknown tools and missing permissions are blocked.
+- Server-owned tool registry with strict argument schemas; unknown tools and extra or missing arguments are blocked.
+- Structured intent planner that distinguishes normal conversation, clarification requests and multi-step action proposals. Proposed plans are validated but never executed.
 - Shared-secret check intended for the private Gateway-to-Core Service Binding.
 - Consent-first memory admission policy with category, purpose, scope, origin and sensitivity-review checks (no persistence yet).
 - Mode-independent voice state, event and error contracts for Normal Mode and Future Mode.
