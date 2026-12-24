@@ -11,13 +11,32 @@
     {
       "name": "ENCLAVE_AI_LIMITER",
       "namespace_id": "2026122401",
-      "simple": { "limit": 30, "period": 60 }
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ],
   "services": [
     {
       "binding": "ENCLAVE_AI_ENGINE",
       "service": "enclave-ai-engine"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ENCLAVE_AI_CONVERSATIONS",
+        "class_name": "EnclaveConversationStore"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "EnclaveConversationStore"
+      ]
     }
   ]
 }
