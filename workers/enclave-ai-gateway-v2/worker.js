@@ -52,6 +52,32 @@ async function verifyFirebaseToken(idToken, apiKey) {
   };
 }
 
+async function readBoundedBody(request, maxBytes) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      const error = new Error("PAYLOAD_TOO_LARGE");
+      error.code = "PAYLOAD_TOO_LARGE";
+      throw error;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 function bearerToken(request) {
   const value = request.headers.get("authorization") || "";
   const match = value.match(/^Bearer\s+(.+)$/i);
@@ -107,12 +133,12 @@ export default {
 
     let rawBody;
     try {
-      rawBody = await request.text();
-    } catch {
+      rawBody = await readBoundedBody(request, 32_000);
+    } catch (error) {
+      if (error?.code === "PAYLOAD_TOO_LARGE") {
+        return json({ error: { code: "PAYLOAD_TOO_LARGE" } }, 413, cors);
+      }
       return json({ error: { code: "INVALID_BODY" } }, 400, cors);
-    }
-    if (new TextEncoder().encode(rawBody).byteLength > 32_000) {
-      return json({ error: { code: "PAYLOAD_TOO_LARGE" } }, 413, cors);
     }
 
     let body;
