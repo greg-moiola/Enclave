@@ -1,9 +1,11 @@
-"""Agent loop: understand, plan, validate, and return without side effects."""
+"""Agent loop: understand, assemble context, authorize, and never fake execution."""
 from __future__ import annotations
 
 from enclave_ai.contracts import agent_response
+from enclave_ai.engine.context import ContextError, build_context
 from enclave_ai.engine.planner import PLANNER_SYSTEM_PROMPT, PlanError, parse_plan
 from enclave_ai.models.gemma import Gemma4Provider, ModelError
+from enclave_ai.security.authorization import authorize_plan
 
 
 class Agent:
@@ -11,8 +13,17 @@ class Agent:
         self._model = Gemma4Provider(ai_binding)
 
     async def handle(self, request: dict) -> dict:
+        try:
+            context = build_context(request.get("context", []), request["content"])
+        except ContextError as exc:
+            return agent_response(
+                request["request_id"],
+                "failed",
+                error={"code": str(exc), "retryable": False},
+            )
+
         messages = [{"role": "system", "content": PLANNER_SYSTEM_PROMPT}]
-        messages.extend(request["context"][-8:])
+        messages.extend(context.messages)
         messages.append({"role": "user", "content": request["content"]})
 
         try:
@@ -35,25 +46,39 @@ class Agent:
 
         if plan["kind"] == "conversation":
             status = "completed"
-            actions = []
+            steps = []
         elif plan["kind"] == "clarification":
             status = "clarification_required"
-            actions = []
+            steps = []
         else:
-            # A plan is only a proposal. Permission checks, confirmation and execution
-            # belong to later deterministic layers and are deliberately not wired yet.
-            status = "plan_ready"
-            actions = plan["steps"]
+            # Permissions are injected only by trusted server-side identity/storage.
+            # No client field can grant itself access or confirmation.
+            permissions = request.get("granted_permissions", [])
+            if not isinstance(permissions, (list, tuple, set, frozenset)) or not all(
+                isinstance(value, str) for value in permissions
+            ):
+                return agent_response(
+                    request["request_id"],
+                    "failed",
+                    error={"code": "INVALID_PERMISSION_CONTEXT", "retryable": False},
+                )
+            authorization = authorize_plan(plan["steps"], set(permissions))
+            status = authorization.status
+            steps = plan["steps"] if status in {
+                "permission_required", "awaiting_confirmation", "clarification_required"
+            } else []
 
         return agent_response(
             request["request_id"],
             status,
             answer=plan["answer"],
-            plan={"kind": plan["kind"], "steps": actions},
+            plan={"kind": plan["kind"], "steps": steps},
             actions=[],
             engine={
                 "model": "gemma-4",
                 "tools_executed": 0,
                 "plan_validated": True,
+                "authorization_checked": plan["kind"] == "action_plan",
+                "context_messages": len(context.messages),
             },
         )
