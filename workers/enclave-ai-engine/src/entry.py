@@ -1,4 +1,6 @@
 """Private Cloudflare Python Worker entry point for EnclaveAI."""
+import hmac
+
 from workers import WorkerEntrypoint, Response
 
 from enclave_ai.contracts import ContractError, agent_response, validate_agent_request
@@ -27,7 +29,7 @@ class Default(WorkerEntrypoint):
 
         expected = getattr(self.env, "GATEWAY_SHARED_SECRET", None)
         supplied = request.headers.get("x-enclave-gateway-secret")
-        if not expected or not supplied or supplied != expected:
+        if not expected or not supplied or not hmac.compare_digest(str(supplied), str(expected)):
             return json_response({"error": {"code": "INTERNAL_AUTH_REQUIRED"}}, 401)
 
         try:
