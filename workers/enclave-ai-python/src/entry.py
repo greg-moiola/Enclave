@@ -1,7 +1,8 @@
 import json
 from urllib.parse import urlparse
 
-from js import Response
+from js import Object, Response
+from pyodide.ffi import to_js
 from workers import WorkerEntrypoint
 
 
@@ -23,8 +24,7 @@ Queste istruzioni integrano il prompt principale di EnclaveAI e non lo sostituis
 
 
 def json_response(payload, status=200):
-    return Response.new(
-        json.dumps(payload),
+    init = to_js(
         {
             "status": status,
             "headers": {
@@ -32,7 +32,9 @@ def json_response(payload, status=200):
                 "cache-control": "no-store",
             },
         },
+        dict_converter=Object.fromEntries,
     )
+    return Response.new(json.dumps(payload), init)
 
 
 def is_valid_message(message):
