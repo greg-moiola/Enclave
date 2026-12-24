@@ -66,7 +66,8 @@ class ActionExecutor:
             except Exception:
                 return ExecutionReport("partially_completed" if completed else "failed",
                                        tuple(completed), index, "TOOL_EXECUTION_FAILED")
-            if (not isinstance(result, ToolResult) or not result.ok or not result.verified\n                    or not isinstance(result.output, dict)):
+            if (not isinstance(result, ToolResult) or not result.ok or not result.verified
+                    or not isinstance(result.output, dict)):
                 code = result.error_code if isinstance(result, ToolResult) else None
                 return ExecutionReport("partially_completed" if completed else "failed",
                                        tuple(completed), index, code or "TOOL_RESULT_UNVERIFIED")
