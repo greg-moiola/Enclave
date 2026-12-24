@@ -9,7 +9,7 @@ Isolated public edge gateway for the new Python Agent Engine. It is not deployed
 - GATEWAY_SHARED_SECRET: random secret configured independently as a secret on Gateway and Core; never commit it.
 - ALLOWED_ORIGINS: comma-separated exact browser origins. The initial config includes the Enclave GitHub Pages origin only.
 
-The Gateway verifies Firebase ID tokens through Firebase Identity Toolkit, rejects disabled or unverified accounts, derives the UID from Firebase's response (never from browser input), and calls the Core through a Service Binding.
+The Gateway verifies Firebase ID tokens through Firebase Identity Toolkit, rejects disabled or unverified accounts, derives the UID from Firebase's response (never from browser input), and calls the Core through a Service Binding. Client-supplied conversation history is deliberately not forwarded as trusted assistant context; server-owned context retrieval will be added with durable storage.
 
 ## Rate limiting and deployment gate
 
