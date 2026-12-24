@@ -275,7 +275,37 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
 
     if (request.method === "GET" && path === "/health") {
-      return jsonResponse({ ok: true, service: "enclave-ai-gateway", contract: "v1" }, 200, origin);
+      try {
+        const coreResponse = await env.ENCLAVE_AI_CORE.fetch(
+          new Request("https://enclave-ai-core.internal/health")
+        );
+        const core = await coreResponse.json().catch(() => null);
+        if (!coreResponse.ok || !core?.ok) {
+          return jsonResponse({
+            ok: false,
+            service: "enclave-ai-gateway",
+            core: { ok: false, error: core?.error || "Python Core non raggiungibile." }
+          }, 503, origin);
+        }
+        return jsonResponse({
+          ok: true,
+          service: "enclave-ai-gateway",
+          core: {
+            ok: true,
+            service: core.service,
+            runtime: core.runtime,
+            model: core.model,
+            contract: core.contract
+          }
+        }, 200, origin);
+      } catch (error) {
+        console.error("EnclaveAI Core health check failed:", String(error?.message || error).slice(0, 250));
+        return jsonResponse({
+          ok: false,
+          service: "enclave-ai-gateway",
+          core: { ok: false, error: "Service Binding Python non disponibile." }
+        }, 503, origin);
+      }
     }
     if (request.method === "OPTIONS") {
       if (!ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
