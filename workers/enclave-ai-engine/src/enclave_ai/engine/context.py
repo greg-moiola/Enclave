@@ -9,8 +9,8 @@ from dataclasses import dataclass
 
 
 MAX_TURNS = 8
-MAX_MESSAGE_CHARS = 4_000
-MAX_TOTAL_CHARS = 12_000
+MAX_MESSAGE_CHARS = 8_000
+MAX_TOTAL_CHARS = 16_000
 VALID_ROLES = {"user", "assistant"}
 
 
