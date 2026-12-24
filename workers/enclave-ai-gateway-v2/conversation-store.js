@@ -83,9 +83,10 @@ export class EnclaveConversationStore {
           !/^[a-f0-9-]{36}$/i.test(payload.confirmation_id) ||
           !Array.isArray(payload.steps) || payload.steps.length < 1 || payload.steps.length > 8 ||
           typeof payload.content !== "string" || !payload.content.trim() || payload.content.length > 8_000 ||
+          !["normal", "future"].includes(payload.mode) ||
           typeof payload.expires_at !== "number" || payload.expires_at <= Date.now() ||
           payload.expires_at > Date.now() + 10 * 60 * 1000 ||
-          Object.keys(payload).some((key) => !["confirmation_id", "steps", "content", "expires_at"].includes(key))) {
+          Object.keys(payload).some((key) => !["confirmation_id", "steps", "content", "mode", "expires_at"].includes(key))) {
         return json({ error: { code: "INVALID_CONFIRMATION_RECORD" } }, 400);
       }
       const allowedTools = new Set(["search_users", "open_chat", "prepare_message", "send_message", "create_reminder", "delete_conversation"]);
@@ -104,6 +105,7 @@ export class EnclaveConversationStore {
       await this.state.storage.put(key, {
         steps: payload.steps,
         content: payload.content.trim(),
+        mode: payload.mode,
         expires_at: payload.expires_at,
         status: "pending",
         created_at: Date.now(),
@@ -154,11 +156,11 @@ export class EnclaveConversationStore {
         }
         if (record.status !== "approved") return { status: record.status === "consumed" ? "already_consumed" : record.status };
         await txn.put(key, { ...record, status: "consumed", consumed_at: Date.now() });
-        return { status: "consumed", steps: record.steps, content: record.content };
+        return { status: "consumed", steps: record.steps, content: record.content, mode: record.mode };
       });
       if (result.status === "not_found") return json({ error: { code: "CONFIRMATION_NOT_FOUND_OR_EXPIRED" } }, 404);
       if (result.status !== "consumed") return json({ error: { code: "CONFIRMATION_NOT_APPROVED" } }, 409);
-      return json({ ok: true, steps: result.steps, content: result.content });
+      return json({ ok: true, steps: result.steps, content: result.content, mode: result.mode });
     }
 
     if (request.method === "GET" && url.pathname === "/history") {
