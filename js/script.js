@@ -51,6 +51,7 @@ import {
 } from "./legal-consent.js";
 
 import { createEnclaveAIGatewayClient } from "./enclave-ai-gateway-client.js";
+import { ENCLAVE_AI_GATEWAY_URL } from "./enclave-ai-config.js";
 import { createEnclavePwaActionAdapters } from "./enclave-ai-pwa-adapters.js";
 
 
@@ -9009,7 +9010,7 @@ window.EnclaveAIClientAdapters = Object.freeze({
 // Unico punto d'ingresso per testo e voce: nessun fallback al vecchio Worker Groq.
 const enclaveAIGatewayConversationId = crypto.randomUUID();
 const enclaveAIGatewayClient = createEnclaveAIGatewayClient({
-    gatewayUrl: window.ENCLAVE_AI_GATEWAY_URL || "",
+    gatewayUrl: ENCLAVE_AI_GATEWAY_URL,
     getIdToken: async () => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
