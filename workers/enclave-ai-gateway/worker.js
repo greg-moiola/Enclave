@@ -14,7 +14,7 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 const MAX_BODY_BYTES = 1_000_000;
-const MAX_MESSAGES = 20;
+const MAX_MESSAGES = 40;
 
 function corsHeaders(origin) {
   return {
