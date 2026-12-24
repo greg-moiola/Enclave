@@ -192,6 +192,9 @@ export default {
       // Client-supplied history is not trusted as assistant context.
       // Server-owned conversation retrieval will populate this after storage is added.
       context: [],
+      // Permission grants are server-owned. Until the consent store is connected,
+      // all actions fail closed rather than inheriting client-supplied privileges.
+      granted_permissions: [],
     };
 
     let coreResponse;
