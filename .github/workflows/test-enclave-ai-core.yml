@@ -20,6 +20,8 @@ jobs:
     defaults:
       run:
         working-directory: workers/enclave-ai-core
+    env:
+      PYTHONPATH: src
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
