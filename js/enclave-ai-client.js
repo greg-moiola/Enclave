@@ -12,6 +12,14 @@ export class EnclaveAIClient {
     this.maxHistory = Math.max(2, Math.min(40, Number(maxHistory) || 20));
     this.history = [];
     this.pending = false;
+    this.authUid = auth.currentUser?.uid || null;
+    if (typeof auth.onAuthStateChanged === "function") {
+      auth.onAuthStateChanged(user => {
+        const nextUid = user?.uid || null;
+        if (nextUid !== this.authUid) this.reset();
+        this.authUid = nextUid;
+      });
+    }
   }
 
   reset() {
