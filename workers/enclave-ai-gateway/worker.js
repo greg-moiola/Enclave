@@ -67,7 +67,7 @@ function validMessages(messages) {
     && messages[messages.length - 1].role === "user";
 }
 
-async function handleChat(body, env, uid, origin) {
+async function handleChat(body, env, origin) {
   if (!validMessages(body.messages)) {
     return jsonResponse({
       code: "INVALID_CONVERSATION",
@@ -88,7 +88,7 @@ async function handleChat(body, env, uid, origin) {
     body: JSON.stringify({
       mode: body.mode === "voice" ? "voice" : "text",
       messages: body.messages,
-      tools: Array.isArray(body.tools) ? body.tools : [],
+      // Tools stay disabled until a server-side allowlist and executor are installed.\n      tools: [],
       // UID is passed only as a server-side scope key, never as model-visible identity.
       user_context: {
         authenticated: true,
@@ -200,7 +200,7 @@ export default {
       if (!body || typeof body !== "object" || Array.isArray(body)) {
         return jsonResponse({ code: "INVALID_JSON", error: "Corpo JSON non valido." }, 400, origin);
       }
-      return await handleChat(body, env, verification.uid, origin);
+      return await handleChat(body, env, origin);
     } catch (error) {
       console.error("EnclaveAI Gateway error:", String(error?.message || error).slice(0, 350));
       return jsonResponse({ code: "GATEWAY_INTERNAL_ERROR", error: "Errore interno del servizio EnclaveAI." }, 500, origin);
