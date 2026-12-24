@@ -1,4 +1,4 @@
-const MAX_MESSAGES = 16;
+const MAX_MESSAGES = 8;
 const MAX_MESSAGE_CHARS = 8_000;
 const MAX_TOTAL_CHARS = 16_000;
 const MAX_REQUEST_IDS = 64;
