@@ -205,7 +205,7 @@ test("client action ticket requires verified terminal report and rejects replay"
   const { instance } = makeStore();
   assert.equal((await callPath(instance, "/actions", "POST", actionTicket)).status, 201);
   const beforeClaim = await callPath(instance, "/actions/report", "POST", {
-    ticket_id: actionTicketId, outcome: "succeeded", verified: true,
+    ticket_id: actionTicketId, outcome: "succeeded", verified: true, verification_ref: "draft:test",
   });
   assert.equal(beforeClaim.status, 409);
   assert.equal((await callPath(instance, "/actions/claim", "POST", { ticket_id: actionTicketId })).status, 200);
