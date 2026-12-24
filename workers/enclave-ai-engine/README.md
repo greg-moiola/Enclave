@@ -11,7 +11,7 @@ Private Python Worker for the EnclaveAI rebuild. This directory is isolated from
 - Server-owned tool registry with strict argument schemas; unknown tools and extra or missing arguments are blocked.
 - Structured intent planner that distinguishes normal conversation, clarification requests and multi-step action proposals. Proposed plans are validated but never executed.
 - Bounded context assembler that accepts only server-supplied user/assistant turns and rejects system-role or malformed history.
-- Deterministic authorization gate for every proposed tool: server-granted permissions, unique recipient resolution and explicit confirmation are checked separately. Missing grants fail closed.
+- Deterministic authorization gate for every proposed tool: server-granted permissions, unique recipient resolution and explicit confirmation are checked separately.\n- Bounded sequential ActionExecutor primitive: only injected trusted adapters can run; each step receives a server-generated idempotency key, execution stops on first failure, and unverified results are never reported as success. Missing grants fail closed.
 - Shared-secret check intended for the private Gateway-to-Core Service Binding.
 - Consent-first memory admission policy with category, purpose, scope, origin and sensitivity-review checks (no persistence yet).
 - Mode-independent voice state, event and error contracts for Normal Mode and Future Mode.
@@ -19,7 +19,7 @@ Private Python Worker for the EnclaveAI rebuild. This directory is isolated from
 
 ## Not enabled yet
 
-This first slice does not execute Enclave actions, persist memory, or expose a public endpoint. The Gateway must authenticate Firebase users and pass only verified identity claims. The Core must be deployed without a public workers.dev route and called only through a Service Binding. Configure the same GATEWAY_SHARED_SECRET as a secret on Gateway and Core before deployment.
+The ActionExecutor primitive is covered by unit tests, but no production Enclave tool adapters are registered yet; the Agent therefore still returns validated plans rather than executing app actions. This slice does not persist memory or expose a public Core endpoint. The Gateway must authenticate Firebase users and pass only verified identity claims. The Core must be deployed without a public workers.dev route and called only through a Service Binding. Configure the same GATEWAY_SHARED_SECRET as a secret on Gateway and Core before deployment.
 
 ## Development
 
