@@ -240,6 +240,7 @@ export default {
       // Permission grants are server-owned. Until the consent store is connected,
       // all actions fail closed rather than inheriting client-supplied privileges.
       granted_permissions: [],
+      confirmed_step_ids: [],
       directory_candidates: await fetchTrustedDirectoryCandidates(token, identity.uid, env.FIREBASE_PROJECT_ID),
     };
 
