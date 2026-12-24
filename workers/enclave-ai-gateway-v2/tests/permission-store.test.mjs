@@ -8,6 +8,7 @@ function makeStore(seed = {}) {
     async get(key) { return values.get(key); },
     async put(key, value) { values.set(key, structuredClone(value)); },
     async deleteAll() { values.clear(); },
+    async delete(key) { values.delete(key); },
     async transaction(callback) { return callback({
       get: async (key) => values.get(key),
       put: async (key, value) => values.set(key, structuredClone(value)),
@@ -63,4 +64,92 @@ test("expired and unknown persisted grants are removed on read", async () => {
   const response = await call(instance, "GET");
   assert.deepEqual((await response.json()).permissions, {});
   assert.deepEqual(values.get("permission_grants"), {});
+});
+
+async function callPath(instance, path, method, body) {
+  return instance.fetch(new Request("https://unit.test" + path, {
+    method,
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
+}
+
+const confirmationId = "123e4567-e89b-42d3-a456-426614174000";
+const sampleSteps = [{
+  tool: "create_reminder",
+  arguments: { title: "Test", when: "2026-12-25T10:00:00Z" },
+  reason: "Richiesto dall'utente",
+}];
+
+test("confirmation record requires a bounded, allowlisted plan", async () => {
+  const { instance } = makeStore();
+  const invalid = await callPath(instance, "/confirmations", "POST", {
+    confirmation_id: confirmationId,
+    steps: [{ tool: "system.exec", arguments: {}, reason: "bad" }],
+    expires_at: Date.now() + 60_000,
+  });
+  assert.equal(invalid.status, 400);
+  const created = await callPath(instance, "/confirmations", "POST", {
+    confirmation_id: confirmationId,
+    steps: sampleSteps,
+    expires_at: Date.now() + 60_000,
+  });
+  assert.equal(created.status, 201);
+});
+
+test("confirmation must be explicitly approved and can be consumed only once", async () => {
+  const { instance } = makeStore();
+  const created = await callPath(instance, "/confirmations", "POST", {
+    confirmation_id: confirmationId,
+    steps: sampleSteps,
+    expires_at: Date.now() + 60_000,
+  });
+  assert.equal(created.status, 201);
+
+  const unapproved = await callPath(instance, "/confirmations/consume", "POST", {
+    confirmation_id: confirmationId,
+  });
+  assert.equal(unapproved.status, 409);
+
+  const approved = await callPath(instance, "/confirmations/approve", "POST", {
+    confirmation_id: confirmationId,
+    approved: true,
+  });
+  assert.equal(approved.status, 200);
+
+  const consumed = await callPath(instance, "/confirmations/consume", "POST", {
+    confirmation_id: confirmationId,
+  });
+  assert.equal(consumed.status, 200);
+  assert.deepEqual((await consumed.json()).steps, sampleSteps);
+
+  const replay = await callPath(instance, "/confirmations/consume", "POST", {
+    confirmation_id: confirmationId,
+  });
+  assert.equal(replay.status, 409);
+});
+
+test("confirmation cannot be approved after expiry or with implicit consent", async () => {
+  const { instance } = makeStore();
+  const expiredId = "123e4567-e89b-42d3-a456-426614174001";
+  const created = await callPath(instance, "/confirmations", "POST", {
+    confirmation_id: expiredId,
+    steps: sampleSteps,
+    expires_at: Date.now() + 60_000,
+  });
+  assert.equal(created.status, 201);
+  const implicit = await callPath(instance, "/confirmations/approve", "POST", {
+    confirmation_id: expiredId,
+    approved: false,
+  });
+  assert.equal(implicit.status, 400);
+  const key = "confirmation:" + expiredId;
+  const record = instance.state.storage;
+  // Simulate expiry without relying on wall-clock delays.
+  await record.put(key, { steps: sampleSteps, expires_at: Date.now() - 1, status: "pending" });
+  const approve = await callPath(instance, "/confirmations/approve", "POST", {
+    confirmation_id: expiredId,
+    approved: true,
+  });
+  assert.equal(approve.status, 404);
 });
