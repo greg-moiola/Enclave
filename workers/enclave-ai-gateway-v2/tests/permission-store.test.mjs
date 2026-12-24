@@ -124,8 +124,9 @@ test("confirmation must be explicitly approved and can be consumed only once", a
     confirmation_id: confirmationId,
   });
   assert.equal(consumed.status, 200);
-  assert.deepEqual((await consumed.json()).steps, sampleSteps);
-  assert.equal((await consumed.clone().json()).content, "Invia il messaggio a Luca.");
+  const consumedBody = await consumed.json();
+  assert.deepEqual(consumedBody.steps, sampleSteps);
+  assert.equal(consumedBody.content, "Invia il messaggio a Luca.");
 
   const replay = await callPath(instance, "/confirmations/consume", "POST", {
     confirmation_id: confirmationId,
