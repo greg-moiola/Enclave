@@ -166,7 +166,7 @@ export const ENCLAVE_AI_TOOLS = [
     type: "function",
     function: {
       name: "save_memory",
-      description: "Salva una sola informazione personale stabile e utile, come preferenza, abitudine o dato di profilo. Non salvare domande casuali, opinioni momentanee o dettagli sensibili. Per impegni con una data usa attività, calendario o promemoria.",
+      description: "Usa questo strumento soltanto quando l’utente chiede esplicitamente di ricordare o salvare un’informazione stabile per il futuro. Salva preferenze e abitudini dichiarate dall’utente; non dedurre ricordi da normali domande o conversazioni, non salvare dettagli sensibili e non trasformare un singolo quesito in una preferenza permanente.",
       parameters: {
         type: "object",
         properties: {
