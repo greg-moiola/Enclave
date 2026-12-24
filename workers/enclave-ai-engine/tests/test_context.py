@@ -36,7 +36,7 @@ class ContextTests(unittest.TestCase):
 
     def test_rejects_oversized_history(self):
         with self.assertRaises(ContextError):
-            build_context([{"role": "user", "content": "x" * 4_001}], "Ciao")
+            build_context([{"role": "user", "content": "x" * 8_001}], "Ciao")
 
     def test_rejects_invalid_current_message(self):
         with self.assertRaises(ContextError):
