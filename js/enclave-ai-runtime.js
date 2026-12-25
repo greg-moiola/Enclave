@@ -187,7 +187,7 @@ export function createEnclaveAIRuntime({
                     throw new Error("Per programmare il messaggio servono un testo e un orario futuro validi.");
                 }
                 if (typeof actions.scheduleMessage !== "function") throw new Error("Programmazione dei messaggi non disponibile.");
-                const approved = await confirmImpl("Vuoi programmare l'invio a " + contact.name + "?\\n\\n" + message + "\\n" + new Date(whenMs).toLocaleString("it-IT"));
+                const approved = await confirmImpl("Vuoi programmare l'invio a " + contact.name + "?\n\n" + message + "\n" + new Date(whenMs).toLocaleString("it-IT"));
                 if (!approved) return { ok: true, cancelled: true, message: "Invio programmato annullato. Non ho salvato nulla." };
                 const saved = await actions.scheduleMessage({ uid: contact.uid, name: contact.name, message, whenMs });
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio del messaggio programmato.");
