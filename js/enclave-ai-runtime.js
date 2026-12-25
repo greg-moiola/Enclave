@@ -1,0 +1,173 @@
+const ALLOWED_ACTIONS = new Set([
+    "set_bubble_color",
+    "open_chat",
+    "prepare_message",
+    "send_message",
+    "set_nickname",
+    "set_chat_wallpaper"
+]);
+
+function normalizeName(value) {
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function resolveContact(query, contacts) {
+    const needle = normalizeName(query);
+    if (!needle) return { error: "Non ho capito quale contatto intendi." };
+    const exact = contacts.filter(contact =>
+        [contact.name, ...(Array.isArray(contact.aliases) ? contact.aliases : [])]
+            .some(name => normalizeName(name) === needle)
+    );
+    const matches = exact.length ? exact : contacts.filter(contact =>
+        [contact.name, ...(Array.isArray(contact.aliases) ? contact.aliases : [])]
+            .some(name => normalizeName(name).includes(needle) || needle.includes(normalizeName(name)))
+    );
+    if (matches.length === 1) return { contact: matches[0] };
+    if (matches.length > 1) return { error: "Ho trovato più contatti compatibili: " + matches.map(item => item.name).join(", ") + ". Quale intendi?" };
+    const suggestions = contacts.slice(0, 8).map(item => item.name).filter(Boolean);
+    return { error: suggestions.length
+        ? "Non trovo un contatto chiamato “" + query + "”. Tra i contatti disponibili vedo: " + suggestions.join(", ") + ". Chi intendi?"
+        : "Non trovo questo contatto nella rubrica delle chat private." };
+}
+
+export function createEnclaveAIRuntime({
+    workerUrl,
+    getIdToken,
+    getContext = async () => ({}),
+    actions = {},
+    fetchImpl = globalThis.fetch,
+    confirmImpl = message => globalThis.confirm?.(message) === true,
+    maxActionRounds = 2
+} = {}) {
+    if (!workerUrl || typeof getIdToken !== "function" || typeof fetchImpl !== "function") {
+        throw new Error("Configurazione del nuovo motore EnclaveAI incompleta.");
+    }
+
+    async function request(messages) {
+        const token = await getIdToken();
+        if (typeof token !== "string" || !token) throw new Error("Sessione Enclave non autenticata.");
+        const context = await getContext();
+        const response = await fetchImpl(workerUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+            body: JSON.stringify({ action: "chat", messages: messages.slice(-12), context }),
+            cache: "no-store"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            const error = new Error(payload.error || "EnclaveAI non disponibile (" + response.status + ").");
+            error.code = payload.code || "ENCLAVE_AI_REQUEST_FAILED";
+            error.status = response.status;
+            throw error;
+        }
+        return payload;
+    }
+
+    async function executeAction(action, context) {
+        if (!action || !ALLOWED_ACTIONS.has(action.name) || !action.args ||
+            typeof action.args !== "object" || Array.isArray(action.args)) {
+            return { ok: false, message: "Il motore ha proposto un'azione non valida. Non è stato eseguito nulla." };
+        }
+        const args = action.args;
+        try {
+            if (action.name === "set_bubble_color") {
+                const color = String(args.color || "").trim();
+                if (!color || typeof actions.setBubbleColor !== "function" || typeof actions.getBubbleColorName !== "function") {
+                    throw new Error("Modifica del colore delle bolle non disponibile.");
+                }
+                const saved = await actions.setBubbleColor(color);
+                const actual = actions.getBubbleColorName();
+                if (normalizeName(actual) !== normalizeName(saved || color)) throw new Error("Non sono riuscito a verificare il nuovo colore.");
+                return { ok: true, message: "Colore delle bolle modificato in " + actual + "." };
+            }
+            if (action.name === "set_nickname") {
+                const nickname = String(args.nickname || "").trim();
+                if (!nickname || nickname.length > 40 || typeof actions.setNickname !== "function") throw new Error("Nickname non valido.");
+                const saved = await actions.setNickname(nickname);
+                if (typeof actions.getMyNickname === "function" && normalizeName(actions.getMyNickname()) !== normalizeName(saved || nickname)) {
+                    throw new Error("Non sono riuscito a verificare il nuovo nickname.");
+                }
+                return { ok: true, message: "Nickname aggiornato." };
+            }
+            if (action.name === "set_chat_wallpaper") {
+                const wallpaper = String(args.wallpaper || "").trim();
+                if (!wallpaper || typeof actions.setChatWallpaper !== "function") throw new Error("Sfondo non valido o funzione non disponibile.");
+                const saved = await actions.setChatWallpaper(wallpaper);
+                return { ok: true, message: "Sfondo della chat aggiornato" + (saved ? " a " + saved : "") + "." };
+            }
+
+            const recipientName = String(args.recipient_name || "").trim();
+            const resolved = resolveContact(recipientName, Array.isArray(context.contacts) ? context.contacts : []);
+            if (!resolved.contact) return { ok: false, clarification: true, message: resolved.error };
+            const contact = resolved.contact;
+
+            if (action.name === "open_chat") {
+                if (typeof actions.openChatByUid !== "function") throw new Error("Apertura chat non disponibile.");
+                await actions.openChatByUid(contact.uid);
+                return { ok: true, message: "Ho aperto la chat con " + contact.name + "." };
+            }
+            const message = String(args.message || "").trim();
+            if (!message || message.length > 4000) throw new Error("Il testo del messaggio non è valido.");
+            if (action.name === "prepare_message") {
+                if (typeof actions.prepareMessage !== "function") throw new Error("Preparazione della bozza non disponibile.");
+                await actions.prepareMessage(contact.uid, message);
+                return { ok: true, message: "Ho preparato una bozza nella chat con " + contact.name + ". Non l'ho inviata." };
+            }
+            if (action.name === "send_message") {
+                const approved = confirmImpl("Vuoi inviare questo messaggio a " + contact.name + "?\n\n" + message);
+                if (!approved) return { ok: true, cancelled: true, message: "Invio annullato. Non ho inviato il messaggio." };
+                if (typeof actions.sendMessage !== "function") throw new Error("Invio messaggi non disponibile.");
+                const result = await actions.sendMessage(contact.uid, message, globalThis.crypto?.randomUUID?.());
+                if (!result?.messageId) throw new Error("Non ho ricevuto la conferma del salvataggio del messaggio.");
+                return { ok: true, message: "Messaggio inviato a " + contact.name + "." };
+            }
+            return { ok: false, message: "Azione non supportata." };
+        } catch (error) {
+            return { ok: false, message: error?.message || "L'azione non è riuscita." };
+        }
+    }
+
+    return Object.freeze({
+        async chat(history) {
+            if (!Array.isArray(history) || !history.length) throw new Error("La conversazione EnclaveAI è vuota.");
+            let messages = history.filter(item =>
+                item && ["user", "assistant"].includes(item.role) && typeof item.content === "string"
+            ).slice(-12);
+            let actionsExecuted = 0;
+            let lastOutcomes = [];
+
+            for (let round = 0; round < Math.max(1, Math.min(3, maxActionRounds)); round++) {
+                const result = await request(messages);
+                const proposed = Array.isArray(result.actions) ? result.actions.slice(0, 4) : [];
+                if (!proposed.length) {
+                    return {
+                        answer: typeof result.answer === "string" ? result.answer.trim() : "",
+                        actionsExecuted,
+                        status: "completed"
+                    };
+                }
+
+                const context = await getContext();
+                lastOutcomes = [];
+                for (const action of proposed) {
+                    const outcome = await executeAction(action, context);
+                    lastOutcomes.push(outcome);
+                    if (outcome.ok && !outcome.cancelled) actionsExecuted++;
+                    if (!outcome.ok || outcome.cancelled || outcome.clarification) break;
+                }
+                messages = [
+                    ...messages,
+                    { role: "assistant", content: "Esito delle operazioni richieste: " + JSON.stringify(lastOutcomes) + ". Rispondi all'utente in modo naturale e veritiero." }
+                ].slice(-12);
+            }
+
+            return {
+                answer: lastOutcomes.map(item => item.message).filter(Boolean).join("\n") ||
+                    "Ho completato i passaggi disponibili, ma non ho ricevuto una risposta finale.",
+                actionsExecuted,
+                status: lastOutcomes.some(item => item.clarification) ? "clarification_required" : "completed"
+            };
+        }
+    });
+}

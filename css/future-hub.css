@@ -233,6 +233,42 @@ html:not([data-enclave-mode="future"]) .enclave-ai-menu-option { display: none !
 html:not([data-enclave-mode="future"]) .enclave-ai-menu-option { display: flex !important; }
 
 
+/* Enclave Voice is an invisible hit-area on the orb: no glyph, badge or caption. */
+.future-voice-trigger {
+  position: absolute; left: 50%; top: 50%; z-index: 8;
+  width: clamp(118px, 24vmin, 220px); height: clamp(118px, 24vmin, 220px);
+  transform: translate(-50%,-50%); border: 0; border-radius: 50%;
+  background: transparent; color: transparent; cursor: pointer;
+  opacity: 0; visibility: hidden; pointer-events: none; -webkit-tap-highlight-color: transparent;
+}
+/* The hit-area is enabled only after the live particle orb has completed formation. */
+#futureHub.is-active.is-voice-ready .future-voice-trigger {
+  opacity: 1; visibility: visible; pointer-events: auto;
+}
+#futureHub.is-opening .future-voice-trigger {
+  opacity: 0; visibility: hidden; pointer-events: none;
+}
+.future-voice-trigger:focus-visible { outline: 1px solid rgba(90,210,255,.42); outline-offset: 5px; }
+/* The voice hit-area stays visually empty; the particle canvas alone draws the orb. */
+#futureHub.is-listening #futureParticleField {
+  filter: saturate(1.12) brightness(1.08);
+}
+#futureHub.is-speaking #futureParticleField { filter: saturate(1.42) brightness(1.22); }
+
+/* Enclave Voice: state is communicated only through the orb's light. */
+#futureHub.is-voice-session.is-listening #futureParticleField {
+  filter: saturate(1.18) brightness(1.1);
+}
+#futureHub.is-voice-session.is-speaking #futureParticleField {
+  filter: saturate(1.42) brightness(1.22);
+}
+
+/* Live speech feedback: the orb reacts to interim speech, not just mic permission. */
+#futureHub.is-hearing #futureParticleField {
+  filter: saturate(1.28) brightness(1.16);
+}
+
+
 /* FUTURE MODE — impostazioni in continuità con l'interfaccia scura. */
 html[data-enclave-mode="future"] #enclaveSettingsOverlay {
   background: rgba(2, 6, 14, .78) !important;

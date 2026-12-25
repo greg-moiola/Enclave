@@ -1,0 +1,37 @@
+name: EnclaveAI Core Tests
+
+on:
+  push:
+    branches:
+      - enclaveai-architecture
+    paths:
+      - "js/enclave-ai-runtime.js"
+      - "js/script.js"
+      - "workers/enclave-ai/worker.js"
+      - "js/tests/enclave-ai-runtime.test.mjs"
+      - ".github/workflows/enclaveai-core-tests.yml"
+  pull_request:
+    paths:
+      - "js/enclave-ai-runtime.js"
+      - "js/script.js"
+      - "workers/enclave-ai/worker.js"
+      - "js/tests/enclave-ai-runtime.test.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test the new EnclaveAI runtime
+        run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs
+      - name: Check JavaScript syntax
+        run: |
+          node --input-type=module --check < js/enclave-ai-runtime.js
+          node --input-type=module --check < js/script.js
+          node --input-type=module --check < workers/enclave-ai/worker.js

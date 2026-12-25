@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createEnclaveAIRuntime } from "../enclave-ai-runtime.js";
+
+function response(payload) {
+    return { ok: true, status: 200, json: async () => payload };
+}
+
+test("changes the bubble color through the app adapter and asks for a final answer", async () => {
+    const calls = [];
+    let color = "Blu";
+    const queue = [
+        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
+        { answer: "Ho cambiato il colore delle bolle in rosso." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [], bubbleColors: ["Rosso", "Blu"] }),
+        actions: {
+            setBubbleColor: async value => { color = value; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async (_url, init) => { calls.push(JSON.parse(init.body)); return response(queue.shift()); }
+    });
+    const result = await runtime.chat([{ role: "user", content: "Cambia il colore delle bolle in rosso." }]);
+    assert.equal(color, "Rosso");
+    assert.equal(result.actionsExecuted, 1);
+    assert.match(result.answer, /rosso/i);
+    assert.equal(calls.length, 2);
+});
+
+test("resolves a contact nickname alias before opening the chat", async () => {
+    let opened = "";
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: ["comunista"] }] }),
+        actions: { openChatByUid: async uid => { opened = uid; } },
+        fetchImpl: async () => response({ actions: [{ name: "open_chat", args: { recipient_name: "comunista" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Apri la chat con comunista." }]);
+    assert.equal(opened, "u1");
+    assert.match(result.answer, /Ho aperto la chat/);
+});
+
+test("asks for clarification instead of guessing between matching contacts", async () => {
+    let opened = false;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [
+            { uid: "u1", name: "Luca", aliases: ["comunista"] },
+            { uid: "u2", name: "Marco", aliases: ["comunista"] }
+        ] }),
+        actions: { openChatByUid: async () => { opened = true; } },
+        fetchImpl: async () => response({ actions: [{ name: "open_chat", args: { recipient_name: "comunista" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Apri la chat con comunista." }]);
+    assert.equal(opened, false);
+    assert.equal(result.status, "clarification_required");
+    assert.match(result.answer, /più contatti/i);
+});
+
+test("requires explicit confirmation before sending a message", async () => {
+    let sent = false;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { sendMessage: async () => { sent = true; return { messageId: "m1" }; } },
+        confirmImpl: () => false,
+        fetchImpl: async () => response({ actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ciao!" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Invia a Luca: Ciao!" }]);
+    assert.equal(sent, false);
+    assert.match(result.answer, /Invio annullato/i);
+});
+
+test("rejects malformed or unknown actions without dispatching them", async () => {
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        fetchImpl: async () => response({ actions: [{ name: "delete_everything", args: {} }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "..." }]);
+    assert.equal(result.actionsExecuted, 0);
+    assert.match(result.answer, /azione non valida/i);
+});
