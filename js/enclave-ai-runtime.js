@@ -1,5 +1,6 @@
 const ALLOWED_ACTIONS = new Set([
     "set_bubble_color",
+    "set_future_mode",
     "open_chat",
     "prepare_message",
     "send_message",
@@ -85,6 +86,15 @@ export function createEnclaveAIRuntime({
                 const actual = actions.getBubbleColorName();
                 if (normalizeName(actual) !== normalizeName(saved || color)) throw new Error("Non sono riuscito a verificare il nuovo colore.");
                 return { ok: true, message: "Colore delle bolle modificato in " + actual + "." };
+            }
+            if (action.name === "set_future_mode") {
+                const enabled = args.enabled === true;
+                if (typeof actions.setFutureMode !== "function" || typeof actions.getFutureMode !== "function") {
+                    throw new Error("Controllo della modalità FUTURE non disponibile.");
+                }
+                await actions.setFutureMode(enabled);
+                if (actions.getFutureMode() !== enabled) throw new Error("Non sono riuscito a verificare la modalità FUTURE.");
+                return { ok: true, message: enabled ? "Ho attivato la modalità FUTURE." : "Ho disattivato la modalità FUTURE." };
             }
             if (action.name === "set_nickname") {
                 const nickname = String(args.nickname || "").trim();
