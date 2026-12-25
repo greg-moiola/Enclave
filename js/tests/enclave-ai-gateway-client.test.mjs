@@ -3,19 +3,23 @@ import assert from "node:assert/strict";
 import { createEnclaveAIGatewayClient } from "../enclave-ai-gateway-client.js";
 
 const conversationId = "conversation-preview";
-function makeClient({ response = {}, dispatch = async () => {}, verify = async () => ({ verified: true, reference: "pwa:chat:uid-1" }), statusCode = 200 } = {}) {
+function makeClient({ response = {}, confirmationResponse = {}, dispatch = async () => {}, verify = async () => ({ verified: true, reference: "pwa:chat:uid-1" }), statusCode = 200, ticketTool = "open_chat" } = {}) {
     const calls = [];
     const fetchImpl = async (url, init) => {
         calls.push({ url, init, body: JSON.parse(init.body) });
         if (url.endsWith("/v1/chat")) return new Response(JSON.stringify(response), { status: statusCode, headers: { "content-type": "application/json" } });
+        if (url.endsWith("/v1/confirmations/approve")) return new Response(JSON.stringify(confirmationResponse), { status: 200, headers: { "content-type": "application/json" } });
         if (url.endsWith("/v1/actions/claim")) {
             const body = JSON.parse(init.body);
             return new Response(JSON.stringify({
                 ticket_id: body.ticket_id,
                 conversation_id: conversationId,
-                tool: "open_chat",
+                tool: ticketTool,
                 step_index: 0,
-                arguments: { recipient_uid: "uid-1", recipient_name: "Luca" }
+                idempotency_key: "223e4567-e89b-42d3-a456-426614174001",
+                arguments: ticketTool === "send_message"
+                    ? { recipient_uid: "uid-1", recipient_name: "Luca", message: "Ciao!" }
+                    : { recipient_uid: "uid-1", recipient_name: "Luca" }
             }), { status: 200, headers: { "content-type": "application/json" } });
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
@@ -79,15 +83,42 @@ test("does not execute plans when the Gateway has not issued supported tickets",
     assert.match(result.answer, /non ancora collegata/);
 });
 
-test("never executes an action while explicit confirmation UI is pending", async () => {
-    let dispatched = false;
-    const { client } = makeClient({
-        response: { status: "awaiting_confirmation", answer: "Conferma richiesta." },
-        dispatch: async () => { dispatched = true; }
+test("confirmation approval executes only the newly issued send-message ticket", async () => {
+    let dispatched = 0;
+    const { client, calls } = makeClient({
+        response: { status: "awaiting_confirmation", answer: "Conferma richiesta.", confirmation: { id: "123e4567-e89b-42d3-a456-426614174000" } },
+        confirmationResponse: {
+            status: "plan_ready",
+            answer: "Piano approvato.",
+            client_execution: { status: "tickets_issued", count: 1 },
+            client_actions: [{ ticket_id: "223e4567-e89b-42d3-a456-426614174000", tool: "send_message", step_index: 0 }]
+        },
+        ticketTool: "send_message",
+        dispatch: async (tool, args, key) => {
+            assert.equal(tool, "send_message");
+            assert.equal(args.message, "Ciao!");
+            assert.equal(key, "223e4567-e89b-42d3-a456-426614174001");
+            dispatched += 1;
+            return { messageId: "message-1" };
+        },
+        verify: async (tool, args, result) => ({ verified: tool === "send_message" && result.messageId === "message-1", reference: "firestore:message-1" })
     });
-    const result = await client.chat("Elimina la chat");
-    assert.equal(dispatched, false);
-    assert.match(result.answer, /non ho eseguito/);
+    const pending = await client.chat("Invia Ciao a Luca");
+    assert.equal(pending.status, "awaiting_confirmation");
+    assert.equal(dispatched, 0);
+    const completed = await client.confirm("123e4567-e89b-42d3-a456-426614174000");
+    assert.equal(dispatched, 1);
+    assert.equal(completed.status, "completed");
+    assert.match(completed.answer, /Ho inviato il messaggio/);
+    assert.ok(calls.some(call => call.url.endsWith("/v1/confirmations/approve")));
+});
+
+test("explicit permission grant is sent to the Gateway", async () => {
+    const { client, calls } = makeClient({ response: { status: "completed", answer: "ok" } });
+    await client.grantPermission("messages.send");
+    const grant = calls.find(call => call.url.endsWith("/v1/permissions"));
+    assert.equal(grant.body.permission, "messages.send");
+    assert.equal(grant.body.consent, true);
 });
 
 test("does not silently fall back when the new Gateway is not configured", async () => {
