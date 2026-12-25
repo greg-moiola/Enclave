@@ -8,6 +8,7 @@ const ALLOWED_ACTIONS = new Set([
     "set_chat_wallpaper",
     "create_calendar_event",
     "schedule_reminder",
+    "schedule_message",
     "list_calendar_events",
     "list_reminders"
 ]);
@@ -177,6 +178,20 @@ export function createEnclaveAIRuntime({
                 if (typeof actions.openChatByUid !== "function") throw new Error("Apertura chat non disponibile.");
                 await actions.openChatByUid(contact.uid);
                 return { ok: true, message: "Ho aperto la chat con " + contact.name + "." };
+            }
+            if (action.name === "schedule_message") {
+                const message = String(args.message || "").trim();
+                const sendAt = String(args.send_at || "").trim();
+                const whenMs = Date.parse(sendAt);
+                if (!message || message.length > 4000 || !Number.isFinite(whenMs) || whenMs < Date.now() + 15000) {
+                    throw new Error("Per programmare il messaggio servono un testo e un orario futuro validi.");
+                }
+                if (typeof actions.scheduleMessage !== "function") throw new Error("Programmazione dei messaggi non disponibile.");
+                const approved = await confirmImpl("Vuoi programmare l'invio a " + contact.name + "?\\n\\n" + message + "\\n" + new Date(whenMs).toLocaleString("it-IT"));
+                if (!approved) return { ok: true, cancelled: true, message: "Invio programmato annullato. Non ho salvato nulla." };
+                const saved = await actions.scheduleMessage({ uid: contact.uid, name: contact.name, message, whenMs });
+                if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio del messaggio programmato.");
+                return { ok: true, message: "Messaggio per " + contact.name + " programmato per " + new Date(whenMs).toLocaleString("it-IT") + "." };
             }
             const message = String(args.message || "").trim();
             if (!message || message.length > 4000) throw new Error("Il testo del messaggio non è valido.");
