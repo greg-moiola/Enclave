@@ -5,7 +5,11 @@ const ALLOWED_ACTIONS = new Set([
     "prepare_message",
     "send_message",
     "set_nickname",
-    "set_chat_wallpaper"
+    "set_chat_wallpaper",
+    "create_calendar_event",
+    "schedule_reminder",
+    "list_calendar_events",
+    "list_reminders"
 ]);
 
 function normalizeName(value) {
@@ -77,6 +81,52 @@ export function createEnclaveAIRuntime({
         }
         const args = action.args;
         try {
+            if (action.name === "create_calendar_event") {
+                const title = String(args.title || "").trim();
+                const startAt = String(args.start_at || "").trim();
+                const whenMs = Date.parse(startAt);
+                if (!title || title.length > 180 || !Number.isFinite(whenMs) || whenMs <= Date.now()) {
+                    throw new Error("Per creare l'evento servono un titolo e una data futura validi.");
+                }
+                if (typeof actions.createCalendarEvent !== "function") throw new Error("Enclave Calendar non è disponibile.");
+                const details = String(args.details || "").trim().slice(0, 1200);
+                const location = String(args.location || "").trim().slice(0, 300);
+                const approved = await confirmImpl("Vuoi salvare questo evento in Enclave Calendar?\\n\\n" + title + "\\n" + new Date(whenMs).toLocaleString("it-IT") + (location ? "\\n" + location : ""));
+                if (!approved) return { ok: true, cancelled: true, message: "Creazione dell'evento annullata. Non ho salvato nulla." };
+                const saved = await actions.createCalendarEvent({ title, startAt: new Date(whenMs), location, details });
+                if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio dell'evento.");
+                return { ok: true, message: "Evento «" + title + "» salvato in Enclave Calendar per " + new Date(whenMs).toLocaleString("it-IT") + "." };
+            }
+            if (action.name === "schedule_reminder") {
+                const text = String(args.text || "").trim();
+                const when = String(args.when || "").trim();
+                const whenMs = Date.parse(when);
+                if (!text || text.length > 4000 || !Number.isFinite(whenMs) || whenMs < Date.now() + 15000) {
+                    throw new Error("Per programmare il promemoria servono un testo e un orario futuro validi.");
+                }
+                if (typeof actions.createReminder !== "function") throw new Error("Enclave Reminder non è disponibile.");
+                const approved = await confirmImpl("Vuoi programmare questo promemoria?\\n\\n" + text + "\\n" + new Date(whenMs).toLocaleString("it-IT"));
+                if (!approved) return { ok: true, cancelled: true, message: "Promemoria non programmato." };
+                const saved = await actions.createReminder({ text, whenMs });
+                if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio del promemoria.");
+                return { ok: true, message: "Promemoria programmato per " + new Date(whenMs).toLocaleString("it-IT") + "." };
+            }
+            if (action.name === "list_calendar_events") {
+                if (typeof actions.listCalendarEvents !== "function") throw new Error("Enclave Calendar non è disponibile.");
+                const items = await actions.listCalendarEvents();
+                const summary = Array.isArray(items) && items.length
+                    ? items.map(item => "• " + item.title + " — " + item.when + (item.location ? " — " + item.location : "")).join("\\n")
+                    : "Non hai eventi futuri salvati in Enclave Calendar.";
+                return { ok: true, message: summary };
+            }
+            if (action.name === "list_reminders") {
+                if (typeof actions.listReminders !== "function") throw new Error("Enclave Reminder non è disponibile.");
+                const items = await actions.listReminders();
+                const summary = Array.isArray(items) && items.length
+                    ? items.map(item => "• " + item.text + " — " + item.when).join("\\n")
+                    : "Non hai promemoria programmati.";
+                return { ok: true, message: summary };
+            }
             if (action.name === "set_bubble_color") {
                 const color = String(args.color || "").trim();
                 if (!color || typeof actions.setBubbleColor !== "function" || typeof actions.getBubbleColorName !== "function") {
