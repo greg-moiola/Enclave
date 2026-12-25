@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "enclave-ai-engine",
+  "account_id": "ec98c2097e839b580c2bf81b6db838c5",
   "main": "worker.js",
   "compatibility_date": "2026-12-25",
   "workers_dev": true,
