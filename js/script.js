@@ -10957,7 +10957,8 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
             if (messageInput.value !== message) throw new Error("La bozza non è stata inserita correttamente.");
             return { uid, prepared: true };
         },
-        sendMessage: (uid, message, idempotencyKey) => sendPrivateMessageByUid(uid, message, idempotencyKey)
+        sendMessage: (uid, message, idempotencyKey) => sendPrivateMessageByUid(uid, message, idempotencyKey),
+        verifyMessage: (uid, message, result) => verifyPrivateMessageByUid(uid, message, result)
     }
 });
 
