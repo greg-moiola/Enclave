@@ -8,12 +8,13 @@ const ALLOWED_ORIGINS = new Set([
   "https://congenial-winner-x5rp99pwwjg52g44-8000.app.github.dev"
 ]);
 const ALLOWED_ACTIONS = new Set([
-  "set_bubble_color", "open_chat", "prepare_message",
+  "set_bubble_color", "set_future_mode", "open_chat", "prepare_message",
   "send_message", "set_nickname", "set_chat_wallpaper"
 ]);
 
 const CHAT_TOOLS = [
   { type: "function", function: { name: "set_bubble_color", description: "Cambia il colore delle bolle dei messaggi dell'utente.", parameters: { type: "object", properties: { color: { type: "string", enum: ["Rosso", "Arancione", "Giallo oro", "Verde", "Blu", "Tiffany", "Viola", "Rosa", "Marrone", "Nero"] } }, required: ["color"], additionalProperties: false } } },
+  { type: "function", function: { name: "set_future_mode", description: "Attiva o disattiva la modalità FUTURE dell’interfaccia Enclave.", parameters: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"], additionalProperties: false } } },
   { type: "function", function: { name: "open_chat", description: "Apre una chat privata esistente con un contatto della rubrica.", parameters: { type: "object", properties: { recipient_name: { type: "string" } }, required: ["recipient_name"], additionalProperties: false } } },
   { type: "function", function: { name: "prepare_message", description: "Prepara una bozza in una chat privata esistente senza inviarla.", parameters: { type: "object", properties: { recipient_name: { type: "string" }, message: { type: "string" } }, required: ["recipient_name", "message"], additionalProperties: false } } },
   { type: "function", function: { name: "send_message", description: "Invia un messaggio a un contatto. L'app chiederà conferma esplicita prima dell'invio.", parameters: { type: "object", properties: { recipient_name: { type: "string" }, message: { type: "string" } }, required: ["recipient_name", "message"], additionalProperties: false } } },
@@ -146,7 +147,7 @@ function buildSystemPrompt(context) {
     "Comprendi richieste formulate in linguaggio naturale: non imporre comandi fissi e non interpretare il testo successivo come parte di un messaggio se l'utente sta chiedendo un'altra azione.",
     "Rispondi in italiano salvo diversa richiesta. Sii naturale, diretto e onesto.",
     "Puoi eseguire le azioni dell'app soltanto usando gli strumenti disponibili. Non dichiarare mai completata un'azione prima che l'app ti restituisca il risultato.",
-    "Per cambiare il colore delle bolle usa set_bubble_color e scegli esclusivamente un valore della tavolozza disponibile.",
+    "Per cambiare il colore delle bolle usa set_bubble_color e scegli esclusivamente un valore della tavolozza disponibile. Per attivare o disattivare la modalità FUTURE usa set_future_mode.",
     "Per aprire una chat, preparare una bozza o inviare un messaggio usa un contatto presente nella rubrica fornita. Se il nome è ambiguo o non corrisponde a un contatto, fai una sola domanda di chiarimento e non inventare destinatari.",
     "L'invio di messaggi richiede una conferma esplicita nell'app. Non cercare di aggirarla.",
     "Per richieste di sola informazione rispondi normalmente senza strumenti.",
