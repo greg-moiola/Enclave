@@ -163,6 +163,52 @@ test("authenticated approval consumes a frozen plan and forwards it once to Core
 
 
 
+
+
+test("plan_ready issues a one-time ticket for a calendar event", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("identitytoolkit.googleapis.com")) return new Response(JSON.stringify({ users: [{ localId: "uid-calendar", email: "test@example.com", emailVerified: true }] }), { status: 200, headers: { "content-type": "application/json" } });
+    if (url.includes(":runQuery")) return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    throw new Error("Unexpected external fetch: " + url);
+  };
+  try {
+    const conversations = makeNamespace();
+    const event = {
+      title: "Visita",
+      start_at: "2026-12-26T11:00:00+01:00",
+      end_at: "2026-12-26T12:00:00+01:00",
+      details: "Controllo",
+      location: "Verona"
+    };
+    const steps = [{ tool: "create_calendar_event", arguments: event, reason: "Aggiungere l'evento richiesto." }];
+    const env = {
+      FIREBASE_API_KEY: "test-api-key", FIREBASE_PROJECT_ID: "enclave-v2", GATEWAY_SHARED_SECRET: "test-shared-secret",
+      ALLOWED_ORIGINS: "https://greg-moiola.github.io", ENCLAVE_AI_CONVERSATIONS: conversations,
+      ENCLAVE_AI_LIMITER: { async limit() { return { success: true }; } },
+      ENCLAVE_AI_ENGINE: { async fetch() { return new Response(JSON.stringify({ status: "plan_ready", answer: "Evento pronto.", plan: { kind: "action_plan", steps }, actions: [], engine: { tools_executed: 0 } }), { status: 200, headers: { "content-type": "application/json" } }); } },
+    };
+    const headers = { origin: "https://greg-moiola.github.io", authorization: "Bearer firebase-test-token", "content-type": "application/json" };
+    const response = await worker.fetch(new Request("https://gateway.test/v1/chat", {
+      method: "POST", headers,
+      body: JSON.stringify({ content: "Aggiungi una visita domani alle 11", conversation_id: "conv-calendar", mode: "normal" })
+    }), env);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.client_execution.status, "tickets_issued");
+    assert.equal(result.client_actions[0].tool, "create_calendar_event");
+    const claim = await worker.fetch(new Request("https://gateway.test/v1/actions/claim", {
+      method: "POST", headers,
+      body: JSON.stringify({ ticket_id: result.client_actions[0].ticket_id, conversation_id: "conv-calendar" })
+    }), env);
+    assert.equal(claim.status, 200);
+    const ticket = await claim.json();
+    assert.deepEqual(ticket.arguments, event);
+    assert.ok(ticket.idempotency_key);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("plan_ready issues a one-time ticket for a scheduled reminder", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
