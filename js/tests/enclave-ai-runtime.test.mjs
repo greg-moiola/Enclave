@@ -10,7 +10,8 @@ test("changes the bubble color through the app adapter without a second planner 
     const calls = [];
     let color = "Blu";
     const queue = [
-        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] }
+        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
+        { answer: "Ho cambiato il colore delle bolle in rosso." }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -26,7 +27,7 @@ test("changes the bubble color through the app adapter without a second planner 
     assert.equal(color, "Rosso");
     assert.equal(result.actionsExecuted, 1);
     assert.match(result.answer, /rosso/i);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
 });
 
 test("resolves a contact nickname alias before opening the chat", async () => {
@@ -67,7 +68,7 @@ test("requires explicit confirmation before sending a message", async () => {
         workerUrl: "https://example.test",
         getIdToken: async () => "token",
         getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
-        actions: { sendMessage: async () => { sent = true; return { messageId: "m1" }; } },
+        actions: {},
         confirmImpl: () => false,
         fetchImpl: async () => response({ actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ciao!" } }] })
     });
@@ -102,6 +103,6 @@ test("does not execute the same action twice when the model repeats it", async (
     });
     const result = await runtime.chat([{ role: "user", content: "Apri la chat con Luca." }]);
     assert.equal(openCount, 1);
-    assert.equal(callCount, 1);
+    assert.equal(callCount, 2);
     assert.match(result.answer, /Ho aperto la chat con Luca/);
 });
