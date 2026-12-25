@@ -7,6 +7,7 @@ function makePwa() {
     let draft = "";
     const opened = [];
     const sent = [];
+    const reminders = [];
     const adapters = createEnclavePwaActionAdapters({
         listContacts: async () => [{ uid: "uid-luca", name: "Luca", aliases: ["Luca Rossi"] }],
         openChatByUid: async uid => { opened.push(uid); activeUid = uid; },
@@ -15,9 +16,11 @@ function makePwa() {
         getDraft: () => draft,
         sendMessageByUid: async (uid, message, key) => { sent.push({ uid, message, key }); return { chatId: "chat-1", messageId: "message-1" }; },
         verifySentMessage: async (uid, message, result) => ({ verified: uid === "uid-luca" && message === "Ciao!" && result?.messageId === "message-1", reference: "firestore:message-1" }),
+        createReminder: async (text, whenMs, key) => { reminders.push({ text, whenMs, key }); return "reminder-1"; },
+        verifyReminder: async (text, whenMs, id) => ({ verified: text === "Chiama mamma\\nDopo pranzo" && Number.isFinite(whenMs) && id === "reminder-1", reference: "firestore:reminder-1" }),
         wait: async () => {}
     });
-    return { adapters, opened, sent, get draft() { return draft; }, get activeUid() { return activeUid; } };
+    return { adapters, opened, sent, reminders, get draft() { return draft; }, get activeUid() { return activeUid; } };
 }
 
 test("open_chat resolves the exact UID and verifies the active conversation", async () => {
@@ -57,6 +60,22 @@ test("send_message uses the server ticket idempotency key and verifies the store
     assert.deepEqual(pwa.sent, [{ uid: "uid-luca", message: "Ciao!", key }]);
     assert.equal(result.verified, true);
     assert.equal(result.reference, "firestore:message-1");
+});
+
+
+
+test("create_reminder schedules a timezone-aware reminder with an idempotency key", async () => {
+    const pwa = makePwa();
+    const when = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const key = "323e4567-e89b-42d3-a456-426614174000";
+    const args = { title: "Chiama mamma", details: "Dopo pranzo", when };
+    const result = await pwa.adapters.dispatch("create_reminder", args, key);
+    const verification = await pwa.adapters.verify("create_reminder", args, result);
+    assert.equal(pwa.reminders.length, 1);
+    assert.equal(pwa.reminders[0].text, "Chiama mamma\nDopo pranzo");
+    assert.equal(pwa.reminders[0].key, key);
+    assert.equal(verification.verified, true);
+    assert.equal(verification.reference, "firestore:reminder-1");
 });
 
 test("rejects unknown tools and missing recipient identity", async () => {
