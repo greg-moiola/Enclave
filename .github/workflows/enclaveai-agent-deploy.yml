@@ -6,6 +6,7 @@ on:
       - enclaveai-architecture
     paths:
       - "workers/enclave-ai-agent/**"
+      - "workers/enclave-ai-engine/**"
       - ".github/workflows/enclaveai-agent-deploy.yml"
   workflow_dispatch:
 
@@ -32,6 +33,10 @@ jobs:
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         working-directory: workers/enclave-ai-agent
         run: uv run pywrangler deploy
+      - name: Deploy EnclaveAI gateway with the Python service binding
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        working-directory: workers/enclave-ai-engine
+        run: npx --yes wrangler@4.177.0 deploy
       - name: Report missing deployment credential
         if: ${{ env.CLOUDFLARE_API_TOKEN == '' }}
         run: echo "::error::GitHub repository secret CLOUDFLARE_API_TOKEN is not configured; Python Agent Engine was tested but not deployed."
