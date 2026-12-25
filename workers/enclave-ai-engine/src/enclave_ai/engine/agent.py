@@ -199,5 +199,6 @@ class Agent:
                 "authorization_checked": plan["kind"] == "action_plan",
                 "authorization_reason": authorization.reason if plan["kind"] == "action_plan" and "authorization" in locals() else None,
                 "context_messages": len(context.messages),
+                "planner_retries": planner_retries,
             },
         )
