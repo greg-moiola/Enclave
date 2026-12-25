@@ -1,8 +1,6 @@
 import json
 from urllib.parse import urlparse
 
-from js import Object
-from pyodide.ffi import to_js
 from workers import Response, WorkerEntrypoint
 
 from agent import (
@@ -19,17 +17,14 @@ MAX_BODY_BYTES = 160_000
 
 
 def json_response(payload, status=200):
-    init = to_js(
-        {
-            "status": status,
-            "headers": {
-                "content-type": "application/json; charset=utf-8",
-                "cache-control": "no-store",
-            },
+    return Response(
+        json.dumps(payload, ensure_ascii=False),
+        status=status,
+        headers={
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
         },
-        dict_converter=Object.fromEntries,
     )
-    return Response.new(json.dumps(payload, ensure_ascii=False), init)
 
 
 class Default(WorkerEntrypoint):
