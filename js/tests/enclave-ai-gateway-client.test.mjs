@@ -181,6 +181,16 @@ test("confirmed calendar event is dispatched only after explicit approval", asyn
     assert.match(completed.answer, /Ho aggiunto l'evento al calendario/);
 });
 
+test("cancels a pending confirmation through the authenticated Gateway", async () => {
+    const { client, calls } = makeClient();
+    const result = await client.cancelConfirmation("123e4567-e89b-42d3-a456-426614174000");
+    assert.equal(result.status, "cancelled");
+    assert.match(result.answer, /non ho eseguito nulla/);
+    const call = calls.find(item => item.url.endsWith("/v1/confirmations/cancel"));
+    assert.equal(call.body.confirmation_id, "123e4567-e89b-42d3-a456-426614174000");
+    assert.equal(call.body.conversation_id, conversationId);
+});
+
 test("explicit permission grant is sent to the Gateway", async () => {
     const { client, calls } = makeClient({ response: { status: "completed", answer: "ok" } });
     await client.grantPermission("messages.send");
