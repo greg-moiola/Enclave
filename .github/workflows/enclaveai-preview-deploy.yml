@@ -2,6 +2,14 @@ name: EnclaveAI Preview Deployment
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - enclaveai-architecture
+    paths:
+      - "workers/enclave-ai-engine/**"
+      - "workers/enclave-ai-gateway-v2/**"
+      - "js/enclave-ai-config.js"
+      - ".github/workflows/enclaveai-preview-deploy.yml"
 
 permissions:
   contents: read
@@ -12,6 +20,7 @@ concurrency:
 
 jobs:
   deploy-preview:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-preview]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
