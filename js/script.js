@@ -10505,6 +10505,7 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         contacts: (await listEnclaveContacts()).slice(0, 40).map(({ uid, name, aliases }) => ({ uid, name, aliases: aliases || [] })),
         currentBubbleColor: getBubbleColorName(),
         currentNickname: getMyNickname(),
+        futureModeEnabled: document.body.classList.contains("enclave-future-mode"),
         bubbleColors: ENCLAVE_CHAT_THEMES.map(theme => theme.name)
     }),
     actions: {
@@ -10537,6 +10538,8 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
             return { uid, prepared: true };
         },
         sendMessage: (uid, message, idempotencyKey) => sendPrivateMessageByUid(uid, message, idempotencyKey),
+        setFutureMode: enabled => window.EnclaveFutureMode?.setEnabled(enabled),
+        getFutureMode: () => document.body.classList.contains("enclave-future-mode"),
         verifyMessage: (uid, message, result) => verifyPrivateMessageByUid(uid, message, result)
     }
 });
