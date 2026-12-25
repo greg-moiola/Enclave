@@ -33,13 +33,61 @@ class PlanError(ValueError):
     """Raised when model output cannot be converted into a safe plan."""
 
 
+def _decode_single_plan_object(raw: str) -> dict[str, Any]:
+    """Accept a JSON object even when the model wraps it in markdown or prose.
+
+    The extracted object is still validated strictly below; this only removes
+    presentation noise and never repairs or invents action arguments.
+    """
+    candidate = raw.strip()
+    if candidate.startswith("```"):
+        lines = candidate.splitlines()
+        if len(lines) >= 3 and lines[-1].strip() == "```":
+            candidate = "\n".join(lines[1:-1]).strip()
+
+    start = candidate.find("{")
+    if start < 0:
+        raise PlanError("INVALID_PLAN_JSON")
+
+    depth = 0
+    in_string = False
+    escaped = False
+    end = -1
+    for index in range(start, len(candidate)):
+        char = candidate[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                end = index + 1
+                break
+
+    if end < 0:
+        raise PlanError("INVALID_PLAN_JSON")
+    try:
+        data = json.loads(candidate[start:end])
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise PlanError("INVALID_PLAN_JSON") from exc
+    if not isinstance(data, dict):
+        raise PlanError("INVALID_PLAN_SHAPE")
+    return data
+
+
 def parse_plan(raw: str) -> dict[str, Any]:
     if not isinstance(raw, str) or not raw.strip():
         raise PlanError("EMPTY_PLAN")
-    try:
-        data = json.loads(raw)
-    except (TypeError, json.JSONDecodeError) as exc:
-        raise PlanError("INVALID_PLAN_JSON") from exc
+    data = _decode_single_plan_object(raw)
 
     if not isinstance(data, dict):
         raise PlanError("INVALID_PLAN_SHAPE")
