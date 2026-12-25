@@ -1551,7 +1551,257 @@ function createEnclaveSettingsPanel() {
     rememberStatus.setAttribute("role", "status");
     rememberStatus.textContent = "La preferenza vale solo per questo dispositivo. Se premi Esci, dovrai accedere di nuovo.";
 
-    normalSection.append(nicknameButton, themeButton, wallpaperButton);
+
+    const extraFunctionsButton = document.createElement("button");
+    extraFunctionsButton.type = "button";
+    extraFunctionsButton.className = "settings-option";
+    extraFunctionsButton.setAttribute("aria-expanded", "false");
+    extraFunctionsButton.innerHTML = '<span class="settings-option-icon" aria-hidden="true">✦</span><span class="settings-option-text"><span class="settings-option-title">Altre funzioni</span><span class="settings-option-description"></span></span><span class="settings-option-chevron" aria-hidden="true">›</span>';
+    const extraFunctionsSection = document.createElement("div");
+    extraFunctionsSection.className = "settings-extra-functions hidden";
+    const featureGrid = document.createElement("div");
+    featureGrid.className = "settings-feature-grid";
+    const featureDetail = document.createElement("section");
+    featureDetail.className = "settings-feature-detail hidden";
+    featureDetail.setAttribute("aria-live", "polite");
+    let activeFeatureType = null;
+
+    const createFeatureShortcut = (icon, name, description, type) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "settings-feature-card";
+        button.innerHTML = '<span class="settings-feature-icon" aria-hidden="true">' + icon + '</span><span class="settings-feature-copy"><span class="settings-feature-title">' + name + '</span><span class="settings-feature-description">' + description + '</span></span><span class="settings-feature-arrow" aria-hidden="true">›</span>';
+        button.addEventListener("click", () => void openFeatureDetail(type));
+        return button;
+    };
+    featureGrid.append(
+        createFeatureShortcut("▦", "Enclave Calendar", "Consulta gli eventi salvati nel tuo calendario", "calendar"),
+        createFeatureShortcut("◷", "Enclave Reminder", "Visualizza e gestisci tutti i tuoi promemoria", "reminders")
+    );
+    extraFunctionsSection.append(featureGrid, featureDetail);
+    normalSection.append(nicknameButton, themeButton, wallpaperButton, extraFunctionsButton, extraFunctionsSection);
+
+    async function openFeatureDetail(type) {
+        activeFeatureType = type;
+        featureDetail.replaceChildren();
+        const toolbar = document.createElement("div");
+        toolbar.className = "settings-feature-toolbar";
+        const back = document.createElement("button");
+        back.type = "button";
+        back.className = "settings-feature-back";
+        back.textContent = "← Altre funzioni";
+        back.addEventListener("click", () => {
+            featureDetail.classList.add("hidden");
+            featureGrid.classList.remove("hidden");
+        });
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "settings-feature-add";
+        add.textContent = "+";
+        add.setAttribute("aria-label", type === "calendar" ? "Aggiungi evento" : "Aggiungi promemoria");
+        const refresh = document.createElement("button");
+        refresh.type = "button";
+        refresh.className = "settings-feature-refresh";
+        refresh.textContent = "Aggiorna";
+        toolbar.append(back, add, refresh);
+        const heading = document.createElement("h3");
+        heading.className = "settings-feature-detail-title";
+        heading.textContent = type === "calendar" ? "Enclave Calendar" : "Enclave Reminder";
+        const description = document.createElement("p");
+        description.className = "settings-feature-detail-description";
+        description.textContent = type === "calendar"
+            ? "I tuoi eventi salvati su Enclave, in ordine cronologico."
+            : "Tutti i promemoria personali che hai programmato.";
+        const status = document.createElement("p");
+        status.className = "settings-feature-detail-status";
+        status.setAttribute("role", "status");
+        const list = document.createElement("div");
+        list.className = "settings-feature-list";
+        const form = document.createElement("form");
+        form.className = "settings-feature-create-form hidden";
+        form.noValidate = true;
+        const field = (labelText, inputType, placeholder = "", optional = false) => {
+            const label = document.createElement("label");
+            label.className = "settings-feature-field";
+            const caption = document.createElement("span");
+            caption.textContent = labelText;
+            const input = document.createElement(inputType === "textarea" ? "textarea" : "input");
+            if (inputType === "textarea") input.rows = 3;
+            else input.type = inputType;
+            input.placeholder = placeholder;
+            input.required = !optional;
+            label.append(caption, input);
+            form.appendChild(label);
+            return input;
+        };
+        const titleInput = field("Nome evento", "text", "Es. Visita dal dentista");
+        const dateInput = field("Data e ora", "datetime-local");
+        const locationInput = field("Luogo (facoltativo)", "text", "Dove si svolge?", true);
+        const detailsInput = field("Dettagli (facoltativi)", "textarea", "Aggiungi una nota…", true);
+        const reminderInput = field("Testo del promemoria", "text", "Es. Ricordati di chiamare Marco");
+        const reminderDateInput = field("Quando vuoi riceverlo?", "datetime-local");
+        const error = document.createElement("p");
+        error.className = "settings-feature-create-error";
+        error.setAttribute("role", "alert");
+        const formActions = document.createElement("div");
+        formActions.className = "settings-feature-create-actions";
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "settings-feature-create-cancel";
+        cancel.textContent = "Annulla";
+        const save = document.createElement("button");
+        save.type = "submit";
+        save.className = "settings-feature-create-submit";
+        save.textContent = type === "calendar" ? "Salva evento" : "Salva promemoria";
+        formActions.append(cancel, save);
+        form.append(error, formActions);
+        const setFormMode = () => {
+            const calendar = type === "calendar";
+            [titleInput, dateInput, locationInput, detailsInput].forEach(input => input.closest(".settings-feature-field").classList.toggle("hidden", !calendar));
+            [reminderInput, reminderDateInput].forEach(input => input.closest(".settings-feature-field").classList.toggle("hidden", calendar));
+            form.reset();
+            error.textContent = "";
+            const min = new Date(Date.now() + 60000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+            (calendar ? dateInput : reminderDateInput).min = min;
+        };
+        add.addEventListener("click", () => {
+            setFormMode();
+            form.classList.remove("hidden");
+            add.classList.add("hidden");
+            (type === "calendar" ? titleInput : reminderInput).focus();
+        });
+        cancel.addEventListener("click", () => {
+            form.classList.add("hidden");
+            add.classList.remove("hidden");
+            error.textContent = "";
+        });
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            const user = auth.currentUser;
+            if (!user || !user.emailVerified) {
+                error.textContent = "Accedi con il tuo account Enclave verificato.";
+                return;
+            }
+            const calendar = type === "calendar";
+            const whenMs = new Date((calendar ? dateInput : reminderDateInput).value).getTime();
+            if (!Number.isFinite(whenMs) || whenMs < Date.now() + (calendar ? 0 : 15000)) {
+                error.textContent = calendar ? "Inserisci una data futura valida." : "Scegli un orario futuro, almeno 15 secondi da adesso.";
+                return;
+            }
+            save.disabled = cancel.disabled = true;
+            error.textContent = "Salvataggio…";
+            try {
+                if (calendar) {
+                    if (!titleInput.value.trim()) throw new Error("Inserisci il nome dell'evento.");
+                    await createEnclaveCalendarEvent({
+                        title: titleInput.value.trim(),
+                        startAt: new Date(whenMs),
+                        location: locationInput.value.trim(),
+                        details: detailsInput.value.trim()
+                    });
+                } else {
+                    if (!reminderInput.value.trim()) throw new Error("Inserisci il testo del promemoria.");
+                    await createScheduledItem({ kind: "reminder", text: reminderInput.value.trim().slice(0, 4000), whenMs });
+                }
+                form.classList.add("hidden");
+                add.classList.remove("hidden");
+                await loadFeatureDetail();
+            } catch (saveError) {
+                error.textContent = saveError?.message || "Non è stato possibile salvare. Riprova.";
+            } finally {
+                save.disabled = cancel.disabled = false;
+            }
+        });
+        async function loadFeatureDetail() {
+            if (activeFeatureType !== type) return;
+            list.replaceChildren();
+            status.textContent = "Caricamento…";
+            refresh.disabled = true;
+            try {
+                const user = auth.currentUser;
+                if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+                let items = [];
+                if (type === "calendar") {
+                    const snapshot = await getDocs(query(
+                        collection(db, "users", user.uid, "enclaveCalendar"),
+                        where("startAt", ">=", new Date(Date.now() - 86400000)),
+                        orderBy("startAt", "asc"),
+                        limit(100)
+                    ));
+                    items = snapshot.docs.map(item => ({ id: item.id, ...item.data() })).map(item => {
+                        const date = item.startAt?.toDate ? item.startAt.toDate() : new Date(item.startAt);
+                        return { ...item, when: Number.isFinite(date.getTime()) ? date.toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" }) : "Data non disponibile" };
+                    });
+                } else {
+                    items = (await listScheduledItems()).filter(item => item.kind === "reminder")
+                        .map(item => ({ ...item, when: item.whenMs ? new Date(item.whenMs).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" }) : "Data non disponibile" }));
+                }
+                if (activeFeatureType !== type) return;
+                status.textContent = items.length ? items.length + (type === "calendar" ? (items.length === 1 ? " evento in programma" : " eventi in programma") : (items.length === 1 ? " promemoria salvato" : " promemoria salvati")) : "";
+                if (!items.length) {
+                    const empty = document.createElement("p");
+                    empty.className = "settings-feature-empty";
+                    empty.textContent = type === "calendar" ? "Il calendario è ancora vuoto. Puoi aggiungere un evento con il pulsante + o chiedendolo a EnclaveAI." : "Non hai ancora promemoria salvati. Puoi crearne uno con il pulsante + o chiedendolo a EnclaveAI.";
+                    list.appendChild(empty);
+                }
+                items.forEach(item => {
+                    const card = document.createElement("article");
+                    card.className = "settings-feature-item";
+                    const title = document.createElement("h4");
+                    title.className = "settings-feature-item-title";
+                    title.textContent = type === "calendar" ? (item.title || "Evento senza titolo") : (item.text || "Promemoria");
+                    const meta = document.createElement("p");
+                    meta.className = "settings-feature-item-meta";
+                    meta.textContent = item.when;
+                    card.append(title, meta);
+                    const extra = [item.location, item.details].filter(Boolean).join(" · ");
+                    if (extra) {
+                        const note = document.createElement("p");
+                        note.className = "settings-feature-item-description";
+                        note.textContent = extra;
+                        card.appendChild(note);
+                    }
+                    const remove = document.createElement("button");
+                    remove.type = "button";
+                    remove.className = "settings-feature-item-action";
+                    remove.textContent = type === "calendar" ? "Elimina evento" : "Elimina promemoria";
+                    remove.addEventListener("click", async () => {
+                        if (!window.confirm(type === "calendar" ? "Vuoi eliminare questo evento dal calendario?" : "Vuoi eliminare questo promemoria?")) return;
+                        remove.disabled = true;
+                        try {
+                            if (type === "calendar") await deleteDoc(doc(db, "users", user.uid, "enclaveCalendar", item.id));
+                            else await cancelScheduledItem(item.id);
+                            await loadFeatureDetail();
+                        } catch (deleteError) {
+                            status.textContent = deleteError?.message || "Non è stato possibile eliminare l'elemento.";
+                            remove.disabled = false;
+                        }
+                    });
+                    card.appendChild(remove);
+                    list.appendChild(card);
+                });
+            } catch (loadError) {
+                status.textContent = loadError?.message || "Non è stato possibile caricare i dati. Riprova.";
+            } finally {
+                refresh.disabled = false;
+            }
+        }
+        refresh.addEventListener("click", () => void loadFeatureDetail());
+        featureDetail.append(toolbar, heading, description, form, status, list);
+        featureGrid.classList.add("hidden");
+        featureDetail.classList.remove("hidden");
+        openSettingsSubpage(featureDetail, type === "calendar" ? "Enclave Calendar" : "Enclave Reminder");
+        await loadFeatureDetail();
+    }
+
+    extraFunctionsButton.addEventListener("click", () => {
+        const expanded = extraFunctionsSection.classList.contains("hidden");
+        extraFunctionsSection.classList.toggle("hidden", !expanded);
+        extraFunctionsButton.setAttribute("aria-expanded", String(expanded));
+        const chevron = extraFunctionsButton.querySelector(".settings-option-chevron");
+        if (chevron) chevron.textContent = expanded ? "⌄" : "›";
+    });
+
     const microphoneOption = document.createElement("div");
     microphoneOption.className = "settings-option notifications-settings-option";
     microphoneOption.innerHTML = '<span class="settings-option-icon" aria-hidden="true">' + enclaveIconSvg("microphone") + '</span><span class="settings-option-text"><span class="settings-option-title">Microfono</span><span class="settings-option-description"></span>';
