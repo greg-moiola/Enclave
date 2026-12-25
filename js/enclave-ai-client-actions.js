@@ -1,6 +1,6 @@
 // Authenticated bridge between Gateway-issued one-time tickets and the Enclave UI.
 // The browser never supplies action arguments: they are read only from the claimed ticket.
-const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message"]);
+const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message", "create_reminder"]);
 
 function endpoint(base, path) {
     const value = String(base || "").trim();
