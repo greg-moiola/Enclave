@@ -80,7 +80,7 @@ const TERMS_HTML = `
 <p>Sei responsabile dei messaggi, delle foto e dei vocali che invii. Condividi solo contenuti che hai il diritto di condividere.</p>
 
 <h4>5. EnclaveAI</h4>
-<p>Le risposte di EnclaveAI sono generate automaticamente e possono contenere errori. Verifica sempre le informazioni importanti: le risposte non costituiscono consulenza medica, legale o finanziaria. Quando alleghi volontariamente un'immagine a EnclaveAI per l'analisi, una copia ridimensionata viene inviata ai servizi esterni descritti nell'Informativa privacy.</p>
+<p>Le risposte di EnclaveAI sono generate automaticamente e possono contenere errori. Verifica sempre le informazioni importanti: le risposte non costituiscono consulenza medica, legale o finanziaria. NEXUS analizza immagini e video localmente sul dispositivo; quando chiedi di creare un'immagine, il prompt testuale viene inviato a Cloudflare Workers AI per la generazione.</p>
 
 <h4>6. Disponibilità e sospensione</h4>
 <p>Il servizio può subire interruzioni, aggiornamenti o modifiche. L’accesso può essere limitato o sospeso in caso di violazione di queste condizioni.</p>
@@ -101,7 +101,7 @@ const PRIVACY_HTML = `
 <li><strong>Account e profilo:</strong> indirizzo email, nickname, EnclaveID, data di creazione dell’account e preferenze del profilo. La password è gestita dal servizio di autenticazione e non è salvata nel profilo Enclave.</li>
 <li><strong>Contenuti:</strong> messaggi, conversazioni, gruppi, foto e messaggi vocali che invii o ricevi.</li>
 <li><strong>Notifiche:</strong> la tua preferenza e gli identificativi tecnici (token) dei dispositivi su cui attivi le notifiche push.</li>
-<li><strong>EnclaveAI:</strong> testi, risposte e immagini che scegli di allegare per l'analisi.</li>
+<li><strong>EnclaveAI:</strong> testi, risposte, prompt di generazione e risultati testuali dell'analisi locale NEXUS.</li>
 
 <li><strong>Sul tuo dispositivo:</strong> alcune preferenze, per esempio la modalità Future o «Rimani connesso», sono memorizzate nel browser.</li>
 <li><strong>Le tue conferme:</strong> la scelta fatta su questa schermata, con versione dei documenti e data di conferma.</li>
@@ -112,12 +112,12 @@ const PRIVACY_HTML = `
 
 <h4>4. EnclaveAI e analisi delle immagini</h4>
 <ul>
-<li><strong>Analisi delle immagini:</strong> quando alleghi un'immagine a EnclaveAI e chiedi di analizzarla, il dispositivo la ridimensiona e la converte in JPEG; la copia viene inviata al Worker EnclaveAI su Cloudflare e inoltrata a Groq per l'analisi multimodale. I risultati locali di NEXUS possono essere aggiunti come contesto. Il comando <code>/volti</code> usa invece l'analisi locale NEXUS e non invia l'immagine al modello visivo cloud. L'analisi video resta locale.</li>
+<li><strong>Analisi delle immagini:</strong> NEXUS esegue il rilevamento e l'analisi di immagini e video localmente sul dispositivo. Il file allegato non viene inviato al motore testuale. I risultati testuali prodotti da NEXUS possono essere trasmessi a EnclaveAI per formulare una risposta. Per la generazione immagini viene inviato a Cloudflare Workers AI soltanto il prompt testuale richiesto dall'utente.</li>
 </ul>
 <p>Non allegare immagini che non hai il diritto di condividere. Evita immagini contenenti dati altamente riservati o informazioni di altre persone senza una base legittima per condividerle.</p>
 
 <h4>5. Servizi esterni</h4>
-<p>Per funzionare Enclave si avvale, tra gli altri, di: Google Firebase (autenticazione, database e notifiche push), Cloudflare (Worker Enclave e archiviazione dei file multimediali) e Groq (chat EnclaveAI e analisi delle immagini). Ciascun servizio tratta i dati secondo le proprie condizioni e informative.</p>
+<p>Per funzionare Enclave si avvale, tra gli altri, di: Google Firebase (autenticazione, database e notifiche push) e Cloudflare (Workers AI per le risposte testuali e la generazione immagini, oltre all'archiviazione dei file multimediali). Ciascun servizio tratta i dati secondo le proprie condizioni e informative.</p>
 
 <h4>6. I tuoi diritti</h4>
 <p>Puoi chiedere accesso, rettifica o cancellazione dei tuoi dati personali scrivendo a ${LEGAL_SUPPORT_EMAIL}.  Hai inoltre diritto di rivolgerti all’autorità di controllo competente (in Italia, il Garante per la protezione dei dati personali).</p>

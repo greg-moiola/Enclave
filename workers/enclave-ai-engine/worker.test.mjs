@@ -75,3 +75,38 @@ test("rejects a request without Firebase authentication", async () => {
     );
     assert.equal(response.status, 401);
 });
+
+test("authenticated image generation returns the FLUX image payload", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({
+        users: [{ localId: "test-user", emailVerified: true, disabled: false }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    try {
+        const response = await worker.fetch(
+            new Request("https://enclave-ai-engine.workers.dev/", {
+                method: "POST",
+                headers: {
+                    Origin: ORIGIN,
+                    Authorization: "Bearer firebase-test-token",
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ action: "generate-image", prompt: "Un paesaggio futuristico." })
+            }),
+            {
+                FIREBASE_API_KEY: "test-public-key",
+                AI: {
+                    run: async (model, input) => {
+                        assert.equal(model, "@cf/black-forest-labs/flux-1-schnell");
+                        assert.equal(input.prompt, "Un paesaggio futuristico.");
+                        return { image: "ZmFrZS1pbWFnZQ==" };
+                    }
+                }
+            }
+        );
+        assert.equal(response.status, 200);
+        const payload = await response.json();
+        assert.equal(payload.imageBase64, "ZmFrZS1pbWFnZQ==");
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});

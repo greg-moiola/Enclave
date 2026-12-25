@@ -8,6 +8,7 @@ on:
       - "js/enclave-ai-runtime.js"
       - "js/script.js"
       - "workers/enclave-ai-engine/worker.js"
+      - "workers/enclave-ai-engine/worker.test.mjs"
       - "workers/enclave-ai-engine/wrangler.jsonc"
       - "js/legal-consent.js"
       - "js/future-mode.js"
@@ -31,7 +32,7 @@ jobs:
         with:
           node-version: "22"
       - name: Test the new EnclaveAI runtime
-        run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs
+        run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs workers/enclave-ai-engine/worker.test.mjs
       - name: Check JavaScript syntax
         run: |
           node --input-type=module --check < js/enclave-ai-runtime.js
