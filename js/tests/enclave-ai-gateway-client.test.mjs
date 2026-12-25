@@ -19,7 +19,9 @@ function makeClient({ response = {}, confirmationResponse = {}, dispatch = async
                 idempotency_key: "223e4567-e89b-42d3-a456-426614174001",
                 arguments: ticketTool === "send_message"
                     ? { recipient_uid: "uid-1", recipient_name: "Luca", message: "Ciao!" }
-                    : { recipient_uid: "uid-1", recipient_name: "Luca" }
+                    : ticketTool === "create_reminder"
+                        ? { title: "Chiama mamma", when: "2026-12-26T09:00:00+01:00", details: "Dopo pranzo" }
+                        : { recipient_uid: "uid-1", recipient_name: "Luca" }
             }), { status: 200, headers: { "content-type": "application/json" } });
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
@@ -111,6 +113,38 @@ test("confirmation approval executes only the newly issued send-message ticket",
     assert.equal(completed.status, "completed");
     assert.match(completed.answer, /Ho inviato il messaggio/);
     assert.ok(calls.some(call => call.url.endsWith("/v1/confirmations/approve")));
+});
+
+
+
+test("confirmed reminder is dispatched only after the Gateway approval response", async () => {
+    let dispatched = 0;
+    const { client } = makeClient({
+        response: { status: "awaiting_confirmation", answer: "Conferma richiesta.", confirmation: { id: "123e4567-e89b-42d3-a456-426614174000" } },
+        confirmationResponse: {
+            status: "plan_ready",
+            answer: "Piano approvato.",
+            client_execution: { status: "tickets_issued", count: 1 },
+            client_actions: [{ ticket_id: "223e4567-e89b-42d3-a456-426614174000", tool: "create_reminder", step_index: 0 }]
+        },
+        ticketTool: "create_reminder",
+        dispatch: async (tool, args, key) => {
+            assert.equal(tool, "create_reminder");
+            assert.equal(args.title, "Chiama mamma");
+            assert.equal(args.when, "2026-12-26T09:00:00+01:00");
+            assert.equal(key, "223e4567-e89b-42d3-a456-426614174001");
+            dispatched += 1;
+            return "reminder-1";
+        },
+        verify: async (tool, args, result) => ({ verified: tool === "create_reminder" && result === "reminder-1", reference: "firestore:reminder-1" })
+    });
+    const pending = await client.chat("Ricordami di chiamare mamma domani alle 9");
+    assert.equal(pending.status, "awaiting_confirmation");
+    assert.equal(dispatched, 0);
+    const completed = await client.confirm("123e4567-e89b-42d3-a456-426614174000");
+    assert.equal(dispatched, 1);
+    assert.equal(completed.status, "completed");
+    assert.match(completed.answer, /Ho creato il promemoria/);
 });
 
 test("explicit permission grant is sent to the Gateway", async () => {
