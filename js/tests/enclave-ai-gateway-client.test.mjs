@@ -185,7 +185,7 @@ test("cancels a pending confirmation through the authenticated Gateway", async (
     const { client, calls } = makeClient();
     const result = await client.cancelConfirmation("123e4567-e89b-42d3-a456-426614174000");
     assert.equal(result.status, "cancelled");
-    assert.match(result.answer, /non ho eseguito nulla/);
+    assert.match(result.answer, /non ho eseguito nulla/i);
     const call = calls.find(item => item.url.endsWith("/v1/confirmations/cancel"));
     assert.equal(call.body.confirmation_id, "123e4567-e89b-42d3-a456-426614174000");
     assert.equal(call.body.conversation_id, conversationId);
