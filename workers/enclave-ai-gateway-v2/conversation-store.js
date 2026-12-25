@@ -182,7 +182,7 @@ export class EnclaveConversationStore {
           typeof payload.expires_at !== "number" || payload.expires_at <= Date.now() ||
           payload.expires_at > Date.now() + 5 * 60 * 1000 ||
           !payload.arguments || typeof payload.arguments !== "object" || Array.isArray(payload.arguments) ||
-          Object.keys(payload.arguments).length > 4 ||
+          Object.keys(payload.arguments).length > 6 ||
           Object.values(payload.arguments).some((value) => typeof value !== "string" || value.length > 4_000) ||
           (["open_chat", "prepare_message", "send_message"].includes(payload.tool) &&
             (typeof payload.arguments.recipient_uid !== "string" || !payload.arguments.recipient_uid ||
