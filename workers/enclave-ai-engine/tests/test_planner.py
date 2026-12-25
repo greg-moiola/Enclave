@@ -62,6 +62,18 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(PlanError):
             parse_plan(json.dumps(plan))
 
+    def test_markdown_wrapped_json_plan_is_accepted(self):
+        raw = "```json\\n" + json.dumps(self.plan()) + "\\n```"
+        result = parse_plan(raw)
+        self.assertEqual(result["kind"], "action_plan")
+
+    def test_json_plan_surrounded_by_explanatory_text_is_accepted(self):
+        plan = self.plan(answer='Ho capito: il testo contiene {parentesi} e "virgolette".')
+        raw = "Ecco il piano richiesto:\\n" + json.dumps(plan) + "\\nFine."
+        result = parse_plan(raw)
+        self.assertIn("{parentesi}", result["answer"])
+        self.assertIn('"virgolette"', result["answer"])
+
     def test_invalid_json_is_rejected(self):
         with self.assertRaises(PlanError):
             parse_plan("Here is a plan: {}")
