@@ -6,7 +6,8 @@
   "workers_dev": true,
   "vars": {
     "ALLOWED_ORIGINS": "https://greg-moiola.github.io",
-    "FIREBASE_PROJECT_ID": "enclave-v2"
+    "FIREBASE_PROJECT_ID": "enclave-v2",
+    "FIREBASE_API_KEY": "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI"
   },
   "ratelimits": [
     {
