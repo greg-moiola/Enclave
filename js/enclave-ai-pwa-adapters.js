@@ -57,13 +57,13 @@ export function createEnclavePwaActionAdapters({
                 const when = typeof args.when === "string" ? args.when.trim() : "";
                 const whenMs = Date.parse(when);
                 if (!title || title.length > 180 || details.length > 1000 ||
-                    !/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(when) || !Number.isFinite(whenMs) || whenMs < Date.now() + 15000) {
+                    !/(?:Z|[+-]\d{2}:\d{2})$/i.test(when) || !Number.isFinite(whenMs) || whenMs < Date.now() + 15000) {
                     throw new Error("Testo o data del promemoria non validi.");
                 }
                 if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
                     throw new Error("Chiave idempotenza del promemoria non valida.");
                 }
-                const text = details ? title + "\\n" + details : title;
+                const text = details ? title + "\n" + details : title;
                 return createReminder(text, whenMs, idempotencyKey);
             }
             const contact = await resolveRecipient(args);
@@ -92,7 +92,7 @@ export function createEnclavePwaActionAdapters({
                 const title = typeof args.title === "string" ? args.title.trim() : "";
                 const details = typeof args.details === "string" ? args.details.trim() : "";
                 const whenMs = Date.parse(String(args.when || ""));
-                const expected = details ? title + "\\n" + details : title;
+                const expected = details ? title + "\n" + details : title;
                 return verifyReminder(expected, whenMs, dispatchResult);
             }
             const contact = await resolveRecipient(args);
