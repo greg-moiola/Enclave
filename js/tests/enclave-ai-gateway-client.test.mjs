@@ -21,7 +21,9 @@ function makeClient({ response = {}, confirmationResponse = {}, dispatch = async
                     ? { recipient_uid: "uid-1", recipient_name: "Luca", message: "Ciao!" }
                     : ticketTool === "create_reminder"
                         ? { title: "Chiama mamma", when: "2026-12-26T09:00:00+01:00", details: "Dopo pranzo" }
-                        : { recipient_uid: "uid-1", recipient_name: "Luca" }
+                        : ticketTool === "create_calendar_event"
+                            ? { title: "Visita", start_at: "2026-12-26T11:00:00+01:00", end_at: "2026-12-26T12:00:00+01:00", details: "Controllo", location: "Verona" }
+                            : { recipient_uid: "uid-1", recipient_name: "Luca" }
             }), { status: 200, headers: { "content-type": "application/json" } });
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
@@ -145,6 +147,38 @@ test("confirmed reminder is dispatched only after the Gateway approval response"
     assert.equal(dispatched, 1);
     assert.equal(completed.status, "completed");
     assert.match(completed.answer, /Ho creato il promemoria/);
+});
+
+
+
+test("confirmed calendar event is dispatched only after explicit approval", async () => {
+    let dispatched = 0;
+    const { client } = makeClient({
+        response: { status: "awaiting_confirmation", answer: "Conferma richiesta.", confirmation: { id: "123e4567-e89b-42d3-a456-426614174000" } },
+        confirmationResponse: {
+            status: "plan_ready",
+            answer: "Piano approvato.",
+            client_execution: { status: "tickets_issued", count: 1 },
+            client_actions: [{ ticket_id: "223e4567-e89b-42d3-a456-426614174000", tool: "create_calendar_event", step_index: 0 }]
+        },
+        ticketTool: "create_calendar_event",
+        dispatch: async (tool, args, key) => {
+            assert.equal(tool, "create_calendar_event");
+            assert.equal(args.title, "Visita");
+            assert.equal(args.location, "Verona");
+            assert.equal(key, "223e4567-e89b-42d3-a456-426614174001");
+            dispatched += 1;
+            return "event-1";
+        },
+        verify: async (tool, args, result) => ({ verified: tool === "create_calendar_event" && result === "event-1", reference: "firestore:event-1" })
+    });
+    const pending = await client.chat("Aggiungi una visita domani alle 11");
+    assert.equal(pending.status, "awaiting_confirmation");
+    assert.equal(dispatched, 0);
+    const completed = await client.confirm("123e4567-e89b-42d3-a456-426614174000");
+    assert.equal(dispatched, 1);
+    assert.equal(completed.status, "completed");
+    assert.match(completed.answer, /Ho aggiunto l'evento al calendario/);
 });
 
 test("explicit permission grant is sent to the Gateway", async () => {
