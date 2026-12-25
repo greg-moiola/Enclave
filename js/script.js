@@ -10232,24 +10232,13 @@ function loadNexusEngine() {
 // Comandi rapidi di EnclaveAI. Il comando resta visibile nel messaggio inviato,
 // ma viene interpretato qui per scegliere il motore o il tipo di risposta.
 const ENCLAVE_AI_COMMANDS = [
-    { name: "volti", label: "Analisi volti", description: "Rileva volti e stima le espressioni", icon: "◉" },
-    { name: "analizza", label: "Analisi immagine", description: "Riconosce oggetti e classifica la scena", icon: "⌕" },
-    { name: "immagine", label: "Crea immagine", description: "Genera un'immagine con FLUX", icon: "✦" },
-    { name: "spiega", label: "Spiega", description: "Spiegazione chiara, passo dopo passo", icon: "?" },
-    { name: "riassumi", label: "Riassumi", description: "Riassunto dei punti essenziali", icon: "≡" },
-    { name: "traduci", label: "Traduci", description: "Traduzione del testo", icon: "⇄" },
-    { name: "approfondisci", label: "Approfondisci", description: "Analisi più dettagliata di un argomento", icon: "＋" }
+    { name: "volti", label: "Analisi volti", description: "Rileva i volti nell'immagine", icon: "◉" },
+    { name: "analizza", label: "Analisi immagine", description: "Analizza oggetti e scena con NEXUS", icon: "⌕" },
+    { name: "immagine", label: "Crea immagine", description: "Genera un'immagine con EnclaveAI", icon: "✦" }
 ];
 
-const ENCLAVE_AI_COMMAND_INSTRUCTIONS = {
-    spiega: "Spiega in modo chiaro, graduale e comprensibile, definendo i termini difficili e usando un esempio quando utile.\n\nRichiesta: ",
-    riassumi: "Fai un riassunto fedele e ordinato, mettendo in evidenza i concetti e le informazioni essenziali.\n\nContenuto: ",
-    traduci: "Traduci il testo fornito in italiano, salvo diversa lingua esplicitamente richiesta. Mantieni significato e tono.\n\nTesto: ",
-    approfondisci: "Approfondisci l'argomento con dettagli, contesto e collegamenti utili, senza divagare.\n\nArgomento: "
-};
-
 function parseEnclaveAICommand(text) {
-    const match = String(text || "").match(/^\/(volti|analizza|immagine|spiega|riassumi|traduci|approfondisci)(?=\s|$)/i);
+    const match = String(text || "").match(/^\/(volti|analizza|immagine)(?=\s|$)/i);
     if (!match) return null;
     return {
         name: match[1].toLowerCase(),
@@ -10321,83 +10310,19 @@ function buildEnclaveAIPanel() {
             <div><div class="enclave-ai-eyebrow">ENCLAVE INTELLIGENCE</div><h2 id="enclaveAITitle">EnclaveAI</h2><div class="enclave-ai-status"><i></i> Pronto ad aiutarti</div></div>
           </div>
           <div class="enclave-ai-header-actions">
-            <button type="button" class="enclave-ai-settings-button" id="enclaveAISettingsButton" title="Impostazioni EnclaveAI" aria-label="Impostazioni EnclaveAI">⚙</button>
             <button type="button" class="enclave-ai-new" id="enclaveAINew" title="Nuova conversazione" aria-label="Nuova conversazione">↻</button>
             <button type="button" class="enclave-ai-close" id="enclaveAIClose" aria-label="Chiudi">×</button>
           </div>
         </header>
-        <section class="enclave-ai-settings-view" id="enclaveAISettingsView" hidden aria-label="Impostazioni EnclaveAI">
-          <div class="enclave-ai-settings-top">
-            <button type="button" id="enclaveAISettingsBack" class="enclave-ai-settings-back">← Torna alla chat</button>
-            <span class="enclave-ai-settings-kicker">PERSONALIZZAZIONE</span>
-            <h3>Impostazioni EnclaveAI</h3>
-            <p>Decidi quanto vuoi che EnclaveAI sia proattiva e quando può attirare la tua attenzione.</p>
-          </div>
-          <div class="enclave-ai-settings-form">
-            <label class="enclave-ai-settings-toggle">
-              <span><strong>Proattività attiva</strong><small>Consenti a EnclaveAI di proporti iniziative e suggerimenti spontanei.</small></span>
-              <input type="checkbox" id="enclaveAIProactivityEnabled">
-            </label>
-            <label class="enclave-ai-settings-field">
-              <span><strong>Livello di proattività</strong><small>Quanto spesso e quanto attivamente EnclaveAI può prendere iniziativa.</small></span>
-              <select id="enclaveAIProactivityLevel">
-                <option value="low">A — Leggera</option>
-                <option value="balanced" selected>B — Equilibrata</option>
-                <option value="high">C — Avanzata</option>
-              </select>
-            </label>
-            <label class="enclave-ai-settings-field">
-              <span><strong>Frequenza degli interventi</strong><small>Regola la quantità di suggerimenti, indipendentemente dal livello.</small></span>
-              <select id="enclaveAIProactivityFrequency">
-                <option value="low">Pochi interventi</option>
-                <option value="normal" selected>Normale</option>
-                <option value="high">Più frequenti</option>
-              </select>
-            </label>
-            <div class="enclave-ai-settings-field enclave-ai-quiet-hours-field">
-              <label class="enclave-ai-quiet-hours-heading">
-                <strong>Fascia di silenzio</strong>
-                <input type="checkbox" id="enclaveAIQuietHoursEnabled" checked aria-label="Attiva fascia di silenzio">
-              </label>
-              <div class="enclave-ai-quiet-hours-details">
-                <span class="enclave-ai-quiet-hours-caption">Attiva silenzio programmato</span>
-                <div class="enclave-ai-settings-time-row">
-                  <label>Da <input type="time" id="enclaveAIQuietStart" value="22:00"></label>
-                  <label>A <input type="time" id="enclaveAIQuietEnd" value="08:00"></label>
-                </div>
-              </div>
-            </div>
-            <label class="enclave-ai-settings-field">
-              <span><strong>Limite giornaliero</strong><small>Numero massimo di suggerimenti spontanei in un giorno.</small></span>
-              <select id="enclaveAIProactivityLimit">
-                <option value="1">1 suggerimento</option>
-                <option value="2">2 suggerimenti</option>
-                <option value="3" selected>3 suggerimenti</option>
-                <option value="5">5 suggerimenti</option>
-                <option value="8">8 suggerimenti</option>
-                <option value="10">10 suggerimenti</option>
-                <option value="unlimited">Nessun limite</option>
-              </select>
-            </label>
-            <p class="enclave-ai-settings-note">Queste preferenze riguardano i suggerimenti spontanei. I promemoria e le notifiche che programmi tu continueranno a funzionare normalmente.</p>
-            <p class="enclave-ai-settings-status" id="enclaveAISettingsStatus" role="status"></p>
-            <div class="enclave-ai-settings-actions">
-              <button type="button" id="enclaveAISettingsSave">Salva impostazioni</button>
-            </div>
-          </div>
-        </section>
         <div class="enclave-ai-content" id="enclaveAIContent">
           <div class="enclave-ai-welcome" id="enclaveAIWelcome">
             <div class="enclave-ai-orb"><span>✦</span><b></b></div>
             <div class="enclave-ai-welcome-kicker">IL TUO SPAZIO INTELLIGENTE</div>
             <h3>Da dove<br>iniziamo?</h3>
-            <p>Domande, idee, immagini e progetti. Posso ricordare le tue preferenze, organizzare attività e appuntamenti e aiutarti a portare a termine ciò che conta.</p>
+            <p>Domande, idee, immagini e progetti. Posso conversare con te, analizzare immagini con NEXUS e crearne di nuove.</p>
             <div class="enclave-ai-suggestions">
               <button type="button" data-ai-prompt="Cos’è Enclave?"><span>✦</span> Cos’è Enclave?</button>
               <button type="button" data-ai-prompt="Spiegami come si usa Enclave."><span>⟡</span> Come si usa</button>
-              <button type="button" data-ai-prompt="Mostrami le attività che ho in sospeso."><span>✓</span> Le mie attività</button>
-              <button type="button" data-ai-prompt="Quali appuntamenti ho nei prossimi 30 giorni?"><span>◷</span> Il mio calendario</button>
-              <button type="button" data-ai-prompt="Cosa ricordi di me?"><span>◇</span> La mia memoria</button>
               <button type="button" data-ai-prompt="Spiegami un concetto difficile in modo semplice."><span>✧</span> Spiegami qualcosa</button>
             </div>
           </div>
@@ -10509,98 +10434,6 @@ function buildEnclaveAIPanel() {
 
     overlay.querySelector("#enclaveAIClose").addEventListener("click", closeEnclaveAI);
     overlay.querySelector("#enclaveAINew").addEventListener("click", resetEnclaveAI);
-
-    const aiSettingsView = overlay.querySelector("#enclaveAISettingsView");
-    const aiContentView = overlay.querySelector("#enclaveAIContent");
-    const aiComposerView = overlay.querySelector("#enclaveAIForm");
-    const aiSettingsStatus = overlay.querySelector("#enclaveAISettingsStatus");
-    const aiSettingsDefaults = {
-        enabled: false,
-        level: "balanced",
-        frequency: "normal",
-        quietHoursEnabled: true,
-        quietStart: "22:00",
-        quietEnd: "08:00",
-        dailyLimit: 3
-    };
-
-    const showAISettings = async () => {
-        aiContentView.hidden = true;
-        aiComposerView.hidden = true;
-        aiSettingsView.hidden = false;
-        aiSettingsStatus.textContent = "Caricamento impostazioni…";
-        overlay.querySelector("#enclaveAISettingsSave").disabled = true;
-        let settingsLoaded = false;
-        try {
-            const user = auth.currentUser;
-            if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
-            const profile = await getDoc(doc(db, "users", user.uid));
-            const saved = profile.data()?.enclaveAIProactivitySettings || {};
-            const settings = { ...aiSettingsDefaults, ...saved };
-            overlay.querySelector("#enclaveAIProactivityEnabled").checked = settings.enabled === true;
-            overlay.querySelector("#enclaveAIProactivityLevel").value = ["low", "balanced", "high"].includes(settings.level) ? settings.level : "balanced";
-            overlay.querySelector("#enclaveAIProactivityFrequency").value = ["low", "normal", "high"].includes(settings.frequency) ? settings.frequency : "normal";
-            overlay.querySelector("#enclaveAIQuietHoursEnabled").checked = settings.quietHoursEnabled !== false;
-            overlay.querySelector("#enclaveAIQuietStart").value = /^([01]\d|2[0-3]):[0-5]\d$/.test(settings.quietStart) ? settings.quietStart : "22:00";
-            overlay.querySelector("#enclaveAIQuietEnd").value = /^([01]\d|2[0-3]):[0-5]\d$/.test(settings.quietEnd) ? settings.quietEnd : "08:00";
-            overlay.querySelector("#enclaveAIProactivityLimit").value = settings.dailyLimit === null || settings.dailyLimit === "unlimited"
-                ? "unlimited"
-                : (["1", "2", "3", "5", "8", "10"].includes(String(settings.dailyLimit)) ? String(settings.dailyLimit) : "3");
-            const times = overlay.querySelector(".enclave-ai-settings-time-row");
-            if (times) times.classList.toggle("is-disabled", !settings.quietHoursEnabled);
-            settingsLoaded = true;
-            aiSettingsStatus.textContent = "";
-        } catch (error) {
-            console.error("Caricamento impostazioni EnclaveAI non riuscito:", error);
-            aiSettingsStatus.textContent = error?.message || "Non è stato possibile caricare le impostazioni.";
-        } finally {
-            overlay.querySelector("#enclaveAISettingsSave").disabled = !settingsLoaded;
-        }
-    };
-
-    const hideAISettings = () => {
-        aiSettingsView.hidden = true;
-        aiContentView.hidden = false;
-        aiComposerView.hidden = false;
-    };
-
-    overlay.querySelector("#enclaveAISettingsButton").addEventListener("click", () => { void showAISettings(); });
-    overlay.querySelector("#enclaveAISettingsBack").addEventListener("click", hideAISettings);
-    overlay.querySelector("#enclaveAISettingsSave").addEventListener("click", async event => {
-        const button = event.currentTarget;
-        button.disabled = true;
-        aiSettingsStatus.textContent = "Salvataggio…";
-        try {
-            const user = auth.currentUser;
-            if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
-            const settings = {
-                enabled: overlay.querySelector("#enclaveAIProactivityEnabled").checked,
-                level: overlay.querySelector("#enclaveAIProactivityLevel").value,
-                frequency: overlay.querySelector("#enclaveAIProactivityFrequency").value,
-                quietHoursEnabled: overlay.querySelector("#enclaveAIQuietHoursEnabled").checked,
-                quietStart: overlay.querySelector("#enclaveAIQuietStart").value || "22:00",
-                quietEnd: overlay.querySelector("#enclaveAIQuietEnd").value || "08:00",
-                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-                dailyLimit: overlay.querySelector("#enclaveAIProactivityLimit").value === "unlimited"
-                    ? null
-                    : Number(overlay.querySelector("#enclaveAIProactivityLimit").value)
-            };
-            await updateDoc(doc(db, "users", user.uid), {
-                enclaveAIProactivitySettings: settings,
-                updatedAt: serverTimestamp()
-            });
-            aiSettingsStatus.textContent = "Impostazioni salvate correttamente.";
-        } catch (error) {
-            console.error("Salvataggio impostazioni EnclaveAI non riuscito:", error);
-            aiSettingsStatus.textContent = error?.message || "Non è stato possibile salvare. Riprova.";
-        } finally {
-            button.disabled = false;
-        }
-    });
-    overlay.querySelector("#enclaveAIQuietHoursEnabled").addEventListener("change", event => {
-        const times = overlay.querySelector(".enclave-ai-settings-time-row");
-        if (times) times.classList.toggle("is-disabled", !event.currentTarget.checked);
-    });
 
     overlay.addEventListener("pointerdown", e => { if (e.target === overlay) closeEnclaveAI(); });
     overlay.querySelectorAll("[data-ai-prompt]").forEach(button => button.addEventListener("click", () => {
