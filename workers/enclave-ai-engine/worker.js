@@ -8,7 +8,9 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 const ALLOWED_ACTIONS = new Set([
   "set_bubble_color", "set_future_mode", "open_chat", "prepare_message",
-  "send_message", "set_nickname", "set_chat_wallpaper"
+  "send_message", "set_nickname", "set_chat_wallpaper",
+  "create_calendar_event", "schedule_reminder", "schedule_message",
+  "list_calendar_events", "list_reminders"
 ]);
 
 function corsHeaders(origin) {
@@ -221,7 +223,7 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
     if (request.method === "GET" && url.pathname === "/health") {
-      return jsonResponse({ ok: true, service: "enclave-ai-engine", capabilities: ["chat", "generate-image"], model: "@cf/google/gemma-4-26b-a4b-it", imageModel: IMAGE_MODEL_ID }, 200, origin);
+      return jsonResponse({ ok: true, service: "enclave-ai-engine", capabilities: ["chat", "generate-image", "calendar", "reminders", "scheduled-messages"], model: "@cf/google/gemma-4-26b-a4b-it", imageModel: IMAGE_MODEL_ID }, 200, origin);
     }
     if (request.method !== "POST") {
       return jsonResponse({ error: "Metodo non supportato." }, 405, origin);
