@@ -285,6 +285,49 @@ async function handleConfirmationApproval(request, env, cors) {
   return json(result, coreResponse.status, cors);
 }
 
+async function handleConfirmationCancellation(request, env, cors) {
+  if (!env.FIREBASE_API_KEY || !env.ENCLAVE_AI_CONVERSATIONS || !env.ENCLAVE_AI_LIMITER) {
+    return json({ error: { code: "CONFIRMATION_SERVICE_NOT_CONFIGURED" } }, 503, cors);
+  }
+  const token = bearerToken(request);
+  if (!token || token.length > 8_192) return json({ error: { code: "AUTH_REQUIRED" } }, 401, cors);
+  let body;
+  try { body = JSON.parse(await readBoundedBody(request, 2_048)); }
+  catch { return json({ error: { code: "INVALID_CONFIRMATION_REQUEST" } }, 400, cors); }
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      typeof body.confirmation_id !== "string" || !/^[a-f0-9-]{36}$/i.test(body.confirmation_id) ||
+      typeof body.conversation_id !== "string" || !body.conversation_id.trim() ||
+      body.conversation_id.length > 128 ||
+      Object.keys(body).some((key) => !["confirmation_id", "conversation_id"].includes(key))) {
+    return json({ error: { code: "INVALID_CONFIRMATION_CANCELLATION" } }, 400, cors);
+  }
+  let identity;
+  try { identity = await verifyFirebaseToken(token, env.FIREBASE_API_KEY); }
+  catch { identity = null; }
+  if (!identity) return json({ error: { code: "FIREBASE_TOKEN_REJECTED" } }, 401, cors);
+  try {
+    const limit = await env.ENCLAVE_AI_LIMITER.limit({ key: "uid:" + identity.uid });
+    if (!limit.success) return json({ error: { code: "RATE_LIMITED" } }, 429, cors);
+  } catch {
+    return json({ error: { code: "RATE_LIMITER_UNAVAILABLE" } }, 503, cors);
+  }
+  const objectId = env.ENCLAVE_AI_CONVERSATIONS.idFromName(
+    "conversation:" + identity.uid + ":" + body.conversation_id,
+  );
+  const stub = env.ENCLAVE_AI_CONVERSATIONS.get(objectId);
+  try {
+    const response = await stub.fetch("https://conversation.internal/confirmations/cancel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirmation_id: body.confirmation_id }),
+    });
+    const result = await response.json().catch(() => ({}));
+    return json(result, response.status, cors);
+  } catch {
+    return json({ error: { code: "CONFIRMATION_STORE_UNAVAILABLE" } }, 503, cors);
+  }
+}
+
 async function issueClientActionTickets(conversationStub, conversationId, requestId, result) {
   if (result?.status !== "plan_ready" || !Array.isArray(result.plan?.steps) || !result.plan.steps.length) return;
   const allowedTools = new Set(["open_chat", "prepare_message", "send_message", "create_reminder", "create_calendar_event"]);
@@ -422,9 +465,10 @@ export default {
     const isPermissionRoute = url.pathname === "/v1/permissions" &&
       ["GET", "POST", "DELETE"].includes(request.method);
     const isConfirmationRoute = url.pathname === "/v1/confirmations/approve" && request.method === "POST";
+    const isConfirmationCancelRoute = url.pathname === "/v1/confirmations/cancel" && request.method === "POST";
     const isActionClaimRoute = url.pathname === "/v1/actions/claim" && request.method === "POST";
     const isActionReportRoute = url.pathname === "/v1/actions/report" && request.method === "POST";
-    if (!isChatRoute && !isPermissionRoute && !isConfirmationRoute && !isActionClaimRoute && !isActionReportRoute) {
+    if (!isChatRoute && !isPermissionRoute && !isConfirmationRoute && !isConfirmationCancelRoute && !isActionClaimRoute && !isActionReportRoute) {
       return json({ error: { code: "NOT_FOUND" } }, 404, cors);
     }
 
@@ -434,6 +478,7 @@ export default {
 
     if (isPermissionRoute) return handlePermissionRoute(request, env, cors);
     if (isConfirmationRoute) return handleConfirmationApproval(request, env, cors);
+    if (isConfirmationCancelRoute) return handleConfirmationCancellation(request, env, cors);
     if (isActionClaimRoute) return handleClientActionRoute(request, env, cors, "claim");
     if (isActionReportRoute) return handleClientActionRoute(request, env, cors, "report");
 
