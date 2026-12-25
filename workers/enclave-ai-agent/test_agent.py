@@ -17,7 +17,7 @@ class AgentEngineTests(unittest.TestCase):
         prompt = build_system_prompt({})
         self.assertIn("rispondi come una persona in una conversazione", prompt)
         self.assertIn("Non chiamare strumenti", prompt)
-        self.assertIn("non sei un parser di comandi", prompt)
+        self.assertIn("Non sei un parser di comandi", prompt)
 
     def test_vague_requests_require_clarification(self):
         prompt = build_system_prompt({})
