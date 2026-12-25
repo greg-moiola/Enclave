@@ -120,6 +120,10 @@ export function createEnclaveAIRuntime({
                 if (typeof actions.sendMessage !== "function") throw new Error("Invio messaggi non disponibile.");
                 const result = await actions.sendMessage(contact.uid, message, globalThis.crypto?.randomUUID?.());
                 if (!result?.messageId) throw new Error("Non ho ricevuto la conferma del salvataggio del messaggio.");
+                if (typeof actions.verifyMessage === "function") {
+                    const verification = await actions.verifyMessage(contact.uid, message, result);
+                    if (!verification?.verified) throw new Error("Il messaggio non è stato verificato nel database.");
+                }
                 return { ok: true, message: "Messaggio inviato a " + contact.name + "." };
             }
             return { ok: false, message: "Azione non supportata." };
@@ -136,6 +140,7 @@ export function createEnclaveAIRuntime({
             ).slice(-12);
             let actionsExecuted = 0;
             let lastOutcomes = [];
+            const seenActionKeys = new Set();
 
             for (let round = 0; round < Math.max(1, Math.min(3, maxActionRounds)); round++) {
                 const result = await request(messages);
@@ -151,6 +156,12 @@ export function createEnclaveAIRuntime({
                 const context = await getContext();
                 lastOutcomes = [];
                 for (const action of proposed) {
+                    const actionKey = JSON.stringify([action?.name, action?.args || {}]);
+                    if (seenActionKeys.has(actionKey)) {
+                        lastOutcomes.push({ ok: true, duplicate: true, message: "Questa azione è già stata eseguita in questa richiesta; non la ripeto." });
+                        continue;
+                    }
+                    seenActionKeys.add(actionKey);
                     const outcome = await executeAction(action, context);
                     lastOutcomes.push(outcome);
                     if (outcome.ok && !outcome.cancelled) actionsExecuted++;
