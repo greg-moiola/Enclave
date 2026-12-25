@@ -10793,219 +10793,8 @@ function addEnclaveAIMessage(role, text) {
     return item;
 }
 
-function addEnclaveAIControl(bubble, label, action) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "enclave-ai-action-button";
-    button.textContent = label;
-    button.style.cssText = "display:block;margin-top:12px;padding:10px 14px;border:1px solid rgba(75,220,255,.55);border-radius:12px;background:rgba(35,170,210,.14);color:inherit;font:inherit;font-weight:600;cursor:pointer;";
-    button.addEventListener("click", async () => {
-        button.disabled = true;
-        button.textContent = "Elaborazione…";
-        try {
-            const next = await action();
-            button.remove();
-            setEnclaveAIBubbleText(bubble, "assistant", next.answer || "Operazione completata.");
-            attachEnclaveAIResultControls(bubble, next, next.originalRequest || "");
-        } catch (error) {
-            button.disabled = false;
-            button.textContent = "Riprova";
-            const detail = document.createElement("div");
-            detail.textContent = error?.message || "Non è stato possibile completare l'operazione.";
-            detail.style.marginTop = "8px";
-            bubble.appendChild(detail);
-        }
-    });
-    bubble.appendChild(button);
-    return button;
-}
-
-function attachEnclaveAIResultControls(bubble, result, originalRequest) {
-    if (result?.status === "awaiting_confirmation") {
-        const confirmationId = result.raw?.confirmation?.id;
-        if (!confirmationId) return;
-        addEnclaveAIControl(bubble, "Conferma operazione", async () => {
-            const completed = await enclaveAIGatewayClient.confirm(confirmationId);
-            return { ...completed, originalRequest };
-        });
-        addEnclaveAIControl(bubble, "Annulla operazione", async () => {
-            const cancelled = await enclaveAIGatewayClient.cancelConfirmation(confirmationId);
-            return { ...cancelled, originalRequest };
-        });
-        return;
-    }
-    if (result?.status === "permission_required" && result.requiredPermission) {
-        const labels = {
-            "messages.send": "Autorizza l'invio dei messaggi",
-            "reminders.write": "Autorizza la gestione dei promemoria",
-            "calendar.write": "Autorizza la creazione di eventi nel calendario",
-            "conversations.delete": "Autorizza la gestione delle conversazioni",
-            "users.read": "Autorizza la ricerca degli utenti",
-            "chats.open": "Autorizza l'apertura delle chat",
-            "messages.draft": "Autorizza la preparazione delle bozze"
-        };
-        addEnclaveAIControl(bubble, labels[result.requiredPermission] || "Autorizza questa funzione", async () => {
-            await enclaveAIGatewayClient.grantPermission(result.requiredPermission);
-            const retried = await enclaveAIGatewayClient.chat(originalRequest);
-            return { ...retried, originalRequest };
-        });
-    }
-}
-
-function renderEnclaveAIResult(result, originalRequest) {
-    const message = addEnclaveAIMessage("assistant", result.answer || "Non ho una risposta disponibile.");
-    const bubble = message.querySelector(".enclave-ai-bubble");
-    attachEnclaveAIResultControls(bubble, { ...result, originalRequest }, originalRequest);
-    return message;
-}
-
-function enclaveAIUserCollection(name) {
-    const user = auth.currentUser;
-    if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
-    return collection(db, "users", user.uid, name);
-}
-
-function formatEnclaveAIDate(value) {
-    if (!value) return "senza scadenza";
-    const date = value?.toDate ? value.toDate() : new Date(value);
-    return Number.isNaN(date.getTime()) ? "data non disponibile" : date.toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
-}
-
-function parseEnclaveAIExplicitDate(value) {
-    if (typeof value !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(value.trim())) return NaN;
-    return Date.parse(value);
-}
-
-async function ensureEnclaveAIMemoryConsent() {
-    const user = auth.currentUser;
-    const profileRef = doc(db, "users", user.uid);
-    const profile = await getDoc(profileRef);
-    const memoryConsent = profile.data()?.enclaveAIMemoryConsent;
-    if (memoryConsent === true) return true;
-    if (memoryConsent === false) return false;
-    const accepted = window.confirm(
-        "Vuoi attivare la Memoria personale di EnclaveAI?\n\n" +
-        "EnclaveAI potrà salvare informazioni stabili che ritiene utili (preferenze, abitudini e dettagli di profilo) per usarle nelle conversazioni future. Non verrà salvata la cronologia generale delle chat. Potrai chiedermi di consultare, correggere o cancellare i ricordi, oppure di disattivare la memoria. Disattivarla non cancella automaticamente i dati già salvati."
-    );
-    if (!accepted) return false;
-    await updateDoc(profileRef, { enclaveAIMemoryConsent: true, enclaveAIMemoryConsentAt: serverTimestamp() });
-    return true;
-}
-
-async function executeEnclaveAIDataAction(action) {
-    const user = auth.currentUser;
-    if (!user || !user.emailVerified) throw new Error("Accedi a Enclave per usare questa funzione.");
-    const clean = (value, max = 1200) => typeof value === "string" ? value.trim().slice(0, max) : "";
-
-    switch (action.type) {
-        case "save_memory": {
-            if (!(await ensureEnclaveAIMemoryConsent())) return "Non ho salvato nulla: la Memoria personale non è stata attivata.";
-            const text = clean(action.text, 800);
-            const category = ["preference", "habit", "profile", "other"].includes(action.category) ? action.category : "other";
-            if (!text) throw new Error("Non c'è un'informazione valida da salvare.");
-            await addDoc(enclaveAIUserCollection("enclaveMemory"), { text, category, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-            return "Ho salvato questa informazione nella tua Memoria personale. Potrò tenerne conto nelle prossime conversazioni.";
-        }
-        case "list_memories": {
-            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), orderBy("createdAt", "desc"), limit(50)));
-            if (snapshot.empty) return "La tua Memoria personale non contiene ancora informazioni salvate.";
-            return "Ecco cosa ho nella tua Memoria personale:\n" + snapshot.docs.map((item, index) => `${index + 1}. ${item.data().text} (${item.data().category || "altro"})`).join("\n");
-        }
-        case "edit_memory": {
-            if (!(await ensureEnclaveAIMemoryConsent())) return "La Memoria personale non è attiva.";
-            const currentText = clean(action.currentText, 800).toLocaleLowerCase("it");
-            const newText = clean(action.newText, 800);
-            if (!currentText || !newText) throw new Error("Indica il ricordo da correggere e il nuovo contenuto.");
-            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), limit(100)));
-            const matches = snapshot.docs.filter(item => String(item.data().text || "").toLocaleLowerCase("it") === currentText);
-            if (!matches.length) return "Non ho trovato un ricordo con quel contenuto. Chiedimi di mostrarti la memoria per individuare quello corretto.";
-            if (matches.length > 1) return "Ho trovato più ricordi corrispondenti. Specifica meglio quale vuoi modificare.";
-            const category = ["preference", "habit", "profile", "other"].includes(action.category) ? action.category : matches[0].data().category || "other";
-            await updateDoc(matches[0].ref, { text: newText, category, updatedAt: serverTimestamp() });
-            return "Ho aggiornato il ricordo nella tua Memoria personale.";
-        }
-        case "delete_memory": {
-            const target = clean(action.text, 800);
-            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), limit(100)));
-            const matches = snapshot.docs.filter(item => String(item.data().text || "").toLocaleLowerCase("it") === target.toLocaleLowerCase("it"));
-            if (!matches.length) return "Non ho trovato un ricordo identico da cancellare.";
-            if (matches.length > 1) return "Ho trovato più ricordi corrispondenti. Specifica meglio quale vuoi cancellare.";
-            if (!window.confirm(`Vuoi cancellare questo ricordo?\n\n${matches[0].data().text}`)) return "Va bene, non ho cancellato il ricordo.";
-            await deleteDoc(matches[0].ref);
-            return "Ho cancellato il ricordo dalla tua Memoria personale.";
-        }
-        case "clear_memory": {
-            if (!window.confirm("Vuoi cancellare TUTTI i ricordi salvati nella Memoria personale? Questa operazione non può essere annullata.")) return "Va bene, non ho cancellato i ricordi.";
-            let removed = 0;
-            while (true) {
-                const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveMemory"), limit(100)));
-                if (snapshot.empty) break;
-                await Promise.all(snapshot.docs.map(item => deleteDoc(item.ref)));
-                removed += snapshot.size;
-                if (snapshot.size < 100) break;
-            }
-            return removed ? `Ho cancellato tutti i ${removed} ricordi dalla Memoria personale.` : "La Memoria personale era già vuota.";
-        }
-        case "enable_memory": {
-            const profileRef = doc(db, "users", user.uid);
-            const accepted = window.confirm("Vuoi riattivare la Memoria personale di EnclaveAI? Potrò salvare e consultare preferenze, abitudini e informazioni stabili. La cronologia generale delle chat non verrà salvata.");
-            if (!accepted) return "Va bene, la Memoria personale resta disattivata.";
-            await updateDoc(profileRef, { enclaveAIMemoryConsent: true, enclaveAIMemoryConsentAt: serverTimestamp() });
-            return "Memoria personale riattivata.";
-        }
-        case "disable_memory": {
-            const profileRef = doc(db, "users", user.uid);
-            if (!window.confirm("Vuoi disattivare la Memoria personale? I ricordi già salvati non verranno cancellati.")) return "Va bene, la Memoria personale resta attiva.";
-            await updateDoc(profileRef, { enclaveAIMemoryConsent: false, enclaveAIMemoryDisabledAt: serverTimestamp() });
-            return "Memoria personale disattivata. Non salverò né userò automaticamente altri ricordi. Potrai comunque chiedermi di ispezionare o cancellare quelli già salvati.";
-        }
-        case "create_task": {
-            const title = clean(action.title, 180);
-            const details = clean(action.details, 1200);
-            const dueAt = action.dueAt ? parseEnclaveAIExplicitDate(action.dueAt) : null;
-            if (!title) throw new Error("Indica il titolo dell'attività.");
-            if (action.dueAt && (!Number.isFinite(dueAt) || dueAt < Date.now() - 60000)) throw new Error("La scadenza dell'attività non è valida o è già passata.");
-            await addDoc(enclaveAIUserCollection("enclaveTasks"), { title, details, dueAt: dueAt ? new Date(dueAt) : null, status: "open", createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-            return `Attività creata: “${title}”${dueAt ? ` — scadenza ${formatEnclaveAIDate(dueAt)}` : " — senza scadenza"}.`;
-        }
-        case "list_tasks": {
-            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveTasks"), orderBy("createdAt", "desc"), limit(100)));
-            const tasks = snapshot.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => action.includeCompleted === true || item.status !== "completed");
-            if (!tasks.length) return "Non risultano attività aperte.";
-            return "Le tue attività:\n" + tasks.map((item, index) => `${index + 1}. ${item.title}${item.dueAt ? ` — ${formatEnclaveAIDate(item.dueAt)}` : ""}${item.status === "completed" ? " — completata" : ""}`).join("\n");
-        }
-        case "complete_task": {
-            const title = clean(action.title, 180).toLocaleLowerCase("it");
-            if (!title) throw new Error("Indica quale attività hai completato.");
-            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveTasks"), where("status", "==", "open"), limit(100)));
-            const matches = snapshot.docs.filter(item => String(item.data().title || "").toLocaleLowerCase("it") === title);
-            if (!matches.length) return `Non ho trovato un'attività aperta chiamata “${clean(action.title, 180)}”.`;
-            if (matches.length > 1) return "Ci sono più attività con quel titolo. Specifica quale intendi.";
-            await updateDoc(matches[0].ref, { status: "completed", completedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-            return `Perfetto, ho segnato “${matches[0].data().title}” come completata.`;
-        }
-        case "create_calendar_event": {
-            const title = clean(action.title, 180);
-            const details = clean(action.details, 1200);
-            const location = clean(action.location, 300);
-            const startAt = parseEnclaveAIExplicitDate(action.startAt);
-            const endAt = action.endAt ? parseEnclaveAIExplicitDate(action.endAt) : null;
-            if (!title || !Number.isFinite(startAt) || startAt < Date.now() - 60000) throw new Error("Per creare l'evento servono un titolo e una data futura valida.");
-            if (action.endAt && (!Number.isFinite(endAt) || endAt <= startAt)) throw new Error("L'orario di fine deve essere successivo all'inizio.");
-            await addDoc(enclaveAIUserCollection("enclaveCalendar"), { title, details, location, startAt: new Date(startAt), endAt: endAt ? new Date(endAt) : null, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-            return `Evento aggiunto al calendario: “${title}”, ${formatEnclaveAIDate(startAt)}${location ? `, ${location}` : ""}.`;
-        }
-        case "list_calendar_events": {
-            const days = Math.min(90, Math.max(1, Number(action.days) || 30));
-            const now = new Date();
-            const until = new Date(Date.now() + days * 86400000);
-            const snapshot = await getDocs(query(enclaveAIUserCollection("enclaveCalendar"), where("startAt", ">=", now), where("startAt", "<=", until), orderBy("startAt", "asc"), limit(100)));
-            if (snapshot.empty) return `Non risultano eventi nei prossimi ${days} giorni.`;
-            return `I tuoi prossimi eventi (${days} giorni):\n` + snapshot.docs.map((item, index) => { const data = item.data(); return `${index + 1}. ${data.title} — ${formatEnclaveAIDate(data.startAt)}${data.location ? ` — ${data.location}` : ""}`; }).join("\n");
-        }
-        default:
-            throw new Error("Questa azione EnclaveAI non è supportata.");
-    }
+function renderEnclaveAIResult(result) {
+    return addEnclaveAIMessage("assistant", result.answer || "Non ho una risposta disponibile.");
 }
 
 // Converte l'immagine in JPEG ridimensionato per rispettare i limiti del Worker.
@@ -11099,122 +10888,6 @@ function addEnclaveAIImageMessage(src, altText = "Immagine generata da EnclaveAI
     });
     return item;
 }
-
-// Public bridge for Enclave Voice. It reuses the authenticated EnclaveAI history
-// without opening the chat UI; Voice requests go only to its dedicated Worker.
-window.EnclaveAI = Object.freeze({
-    async transcribeFromVoice(audioBlob, filename = "enclave-voice.webm") {
-        if (!(audioBlob instanceof Blob) || audioBlob.size < 256) {
-            throw new Error("Registrazione vocale vuota o troppo breve.");
-        }
-        if (audioBlob.size > 20 * 1024 * 1024) {
-            throw new Error("Registrazione troppo lunga. Riprova con una frase più breve.");
-        }
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) {
-            throw new Error("Devi accedere a Enclave con un account verificato per utilizzare Enclave Voice.");
-        }
-        const idToken = await user.getIdToken();
-        const form = new FormData();
-        form.append("audio", audioBlob, filename);
-        // Indicazioni per Whisper: lingua e lessico dell'app (il Worker Voice deve
-        // inoltrarle a Groq; se le ignora, non cambia nulla).
-        form.append("language", "it");
-        form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, Ehi Enclave, apri chat, apri impostazioni, apri ricerca utenti, apri EnclaveAI, cosa puoi fare, Future Mode, Enclave ID.");
-        const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
-            method: "POST",
-            headers: { "Authorization": `Bearer ${idToken}` },
-            body: form
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            const error = new Error(result.error || `Trascrizione non disponibile (${response.status}).`);
-            error.code = result.code || `VOICE_TRANSCRIPTION_HTTP_${response.status}`;
-            error.status = response.status;
-            throw error;
-        }
-        const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
-        if (!transcript) throw new Error("Non ho riconosciuto parole nell'audio.");
-        return transcript;
-    },
-    async askFromVoice(text) {
-        const message = typeof text === "string" ? text.trim().slice(0, 4000) : "";
-        if (!message) throw new Error("Non ho ricevuto una richiesta vocale valida.");
-        if (enclaveAIWaiting) throw new Error("EnclaveAI sta già elaborando un'altra richiesta. Attendi un momento.");
-
-        if (enclaveAIPendingVoiceConfirmationId) {
-            const command = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-                .toLocaleLowerCase("it").replace(/[.,!?]/g, " ").replace(/\s+/g, " ").trim();
-            const positive = ["si", "confermo", "conferma", "ok", "va bene", "procedi", "si confermo", "ok confermo", "si procedi", "va bene confermo"];
-            const negative = ["no", "annulla", "stop", "non confermo", "annulla tutto"];
-            if (!positive.includes(command) && !negative.includes(command)) {
-                return "Ho un'operazione in attesa di conferma. Dimmi soltanto confermo oppure annulla.";
-            }
-            const pendingId = enclaveAIPendingVoiceConfirmationId;
-            enclaveAIWaiting = true;
-            try {
-                if (positive.includes(command)) {
-                    const completed = await enclaveAIGatewayClient.confirm(pendingId);
-                    enclaveAIPendingVoiceConfirmationId = null;
-                    const answer = completed.answer || "Operazione completata.";
-                    enclaveAIHistory.push({ role: "user", content: message }, { role: "assistant", content: answer });
-                    enclaveAIHistory = enclaveAIHistory.slice(-12);
-                    return answer;
-                }
-                const cancelled = await enclaveAIGatewayClient.cancelConfirmation(pendingId);
-                enclaveAIPendingVoiceConfirmationId = null;
-                enclaveAIHistory.push({ role: "user", content: message }, { role: "assistant", content: cancelled.answer });
-                enclaveAIHistory = enclaveAIHistory.slice(-12);
-                return cancelled.answer;
-            } catch (error) {
-                enclaveAIPendingVoiceConfirmationId = pendingId;
-                throw error;
-            } finally {
-                enclaveAIWaiting = false;
-            }
-        }
-
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) {
-            throw new Error("Devi accedere a Enclave con un account verificato per utilizzare EnclaveAI.");
-        }
-
-        enclaveAIWaiting = true;
-        const userEntry = { role: "user", content: message };
-        enclaveAIHistory.push(userEntry);
-        enclaveAIHistory = enclaveAIHistory.slice(-12);
-
-        try {
-            let answer = "";
-
-            // Testo e voce usano esclusivamente il nuovo Agent Engine tramite Gateway.
-            const agentResult = await enclaveAIGatewayClient.chat(message);
-            answer = agentResult.answer;
-            if (agentResult.status === "awaiting_confirmation") {
-                enclaveAIPendingVoiceConfirmationId = agentResult.raw?.confirmation?.id || null;
-                answer += enclaveAIPendingVoiceConfirmationId
-                    ? " Se vuoi procedere, dì confermo. Per annullare, dì annulla."
-                    : " Apri la chat EnclaveAI per confermare l’operazione prima che venga eseguita.";
-            } else if (agentResult.status === "permission_required") {
-                answer += " L’autorizzazione può essere concessa dalla chat EnclaveAI.";
-            }
-
-            if (!answer) throw new Error("Non sono riuscito a generare una risposta.");
-            enclaveAIHistory.push({ role: "assistant", content: answer });
-            enclaveAIHistory = enclaveAIHistory.slice(-12);
-            return answer;
-        } catch (error) {
-            // Do not leave a failed voice prompt in the shared conversation.
-            const last = enclaveAIHistory[enclaveAIHistory.length - 1];
-            if (last === userEntry) enclaveAIHistory.pop();
-            throw error;
-        } finally {
-            enclaveAIWaiting = false;
-        }
-    }
-});
-
-
 
 function setEnclaveAINexusStage(container, stage, detail, progress) {
     if (!container) return;
@@ -11560,7 +11233,7 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
     throw new Error("Formato allegato non supportato.");
 }
 
-async function sendEnclaveAIMessage(event) {
+
     event.preventDefault();
     if (enclaveAIWaiting) return;
 
@@ -11689,6 +11362,164 @@ async function sendEnclaveAIMessage(event) {
         console.error("EnclaveAI/NEXUS:", error);
         typing.remove();
         addEnclaveAIMessage("assistant", error.message || "Non riesco a completare l'analisi in questo momento.");
+        if (userMessageAdded) enclaveAIHistory.pop();
+    } finally {
+        enclaveAIWaiting = false;
+        if (enclaveAIOverlay?.isConnected) {
+            send.disabled = false;
+            input.focus();
+        }
+    }
+}
+const enclaveAIRuntime = createEnclaveAIRuntime({
+    workerUrl: ENCLAVE_AI_WORKER_URL,
+    getIdToken: async () => {
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+        return user.getIdToken();
+    },
+    getContext: async () => ({
+        contacts: (await listEnclaveContacts()).slice(0, 40).map(({ uid, name, aliases }) => ({ uid, name, aliases: aliases || [] })),
+        currentBubbleColor: getBubbleColorName(),
+        currentNickname: getMyNickname(),
+        bubbleColors: ENCLAVE_CHAT_THEMES.map(theme => theme.name)
+    }),
+    actions: {
+        setBubbleColor: setBubbleColorByName,
+        getBubbleColorName,
+        setNickname: setMyNickname,
+        getMyNickname,
+        setChatWallpaper: setChatWallpaperByName,
+        openChatByUid: async uid => {
+            const row = Array.from(document.querySelectorAll(".conversation-item")).find(item => item.dataset.contactUid === uid);
+            if (!row) throw new Error("La conversazione richiesta non è presente nell'elenco chat.");
+            row.click();
+            const deadline = Date.now() + 3000;
+            while (currentChatUserUid !== uid && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+            if (currentChatUserUid !== uid) throw new Error("La chat richiesta non si è aperta.");
+            return { uid };
+        },
+        prepareMessage: async (uid, message) => {
+            if (currentChatUserUid !== uid) {
+                const row = Array.from(document.querySelectorAll(".conversation-item")).find(item => item.dataset.contactUid === uid);
+                if (!row) throw new Error("La conversazione richiesta non è presente nell'elenco chat.");
+                row.click();
+                const deadline = Date.now() + 3000;
+                while (currentChatUserUid !== uid && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            if (currentChatUserUid !== uid || !messageInput) throw new Error("Non riesco a preparare la bozza nella chat richiesta.");
+            messageInput.value = message;
+            messageInput.dispatchEvent(new Event("input", { bubbles: true }));
+            if (messageInput.value !== message) throw new Error("La bozza non è stata inserita correttamente.");
+            return { uid, prepared: true };
+        },
+        sendMessage: (uid, message, idempotencyKey) => sendPrivateMessageByUid(uid, message, idempotencyKey)
+    }
+});
+
+async function sendEnclaveAIMessage(event) {
+    event.preventDefault();
+    if (enclaveAIWaiting) return;
+
+    const input = enclaveAIOverlay.querySelector("#enclaveAIInput");
+    const text = input.value.trim();
+    const command = parseEnclaveAICommand(text);
+    const commandName = command?.name || "";
+    const promptText = command ? command.prompt : text;
+    const hasAttachment = Boolean(enclaveAIAttachment);
+    if (!text && !hasAttachment) return;
+
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) {
+        addEnclaveAIMessage("assistant", "Devi accedere a Enclave per utilizzare EnclaveAI.");
+        return;
+    }
+    if (commandName === "immagine" && (!promptText || hasAttachment)) {
+        addEnclaveAIMessage("assistant", hasAttachment
+            ? "Rimuovi l'allegato prima di chiedermi di creare un'immagine."
+            : "Descrivi l'immagine che vuoi creare.");
+        return;
+    }
+    if ((commandName === "volti" || commandName === "analizza") && !hasAttachment) {
+        addEnclaveAIMessage("assistant", "Allega un'immagine o un video da analizzare con NEXUS.");
+        return;
+    }
+
+    input.value = "";
+    const commandMenu = enclaveAIOverlay.querySelector("#enclaveAICommandMenu");
+    if (commandMenu) { commandMenu.hidden = true; commandMenu.replaceChildren(); }
+    enclaveAIOverlay.querySelector("#enclaveAIWelcome").hidden = true;
+    addEnclaveAIMessage("user", text || "Analizza l'allegato selezionato.");
+
+    enclaveAIWaiting = true;
+    const send = enclaveAIOverlay.querySelector("#enclaveAISend");
+    send.disabled = true;
+    const isImageAttachment = Boolean(hasAttachment && enclaveAIAttachment?.type.startsWith("image/"));
+    const mode = commandName === "volti" ? "volti" : "analizza";
+    const typing = addEnclaveAIMessage("assistant", hasAttachment
+        ? "NEXUS sta analizzando l'allegato…"
+        : (commandName === "immagine" || isEnclaveAIImageGenerationRequest(text) ? "Preparo la generazione dell'immagine…" : "Sto elaborando…"));
+    typing.classList.add("is-typing");
+    let userMessageAdded = false;
+
+    try {
+        if (commandName === "immagine" || (!hasAttachment && isEnclaveAIImageGenerationRequest(text))) {
+            const prompt = promptText || text;
+            setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Sto creando la tua immagine…");
+            const generatedImage = await requestEnclaveAIImageGeneration(await user.getIdToken(), prompt);
+            enclaveAIHistory.push({ role: "user", content: prompt }, { role: "assistant", content: "Ho generato un'immagine in base alla richiesta." });
+            enclaveAIHistory = enclaveAIHistory.slice(-12);
+            typing.remove();
+            addEnclaveAIMessage("assistant", "Ecco l'immagine che ho creato per te.");
+            addEnclaveAIImageMessage(generatedImage, "Immagine generata da EnclaveAI: " + prompt);
+            return;
+        }
+
+        let analysisContext = "";
+        let cloudImageAnalysis = "";
+        if (hasAttachment) {
+            const activity = createEnclaveAINexusActivity();
+            typing.querySelector(".enclave-ai-bubble")?.replaceChildren(activity);
+            const analysis = await analyzeEnclaveAIAttachment((stage, detail, progress) => {
+                setEnclaveAINexusStage(activity, stage, detail, progress);
+            }, mode);
+            analysisContext = analysis.context || "";
+            enclaveAIAnalysisContext = analysisContext;
+            if (isImageAttachment && mode !== "volti") {
+                setEnclaveAINexusStage(activity, "ANALISI SCENA", "NEXUS ha completato la scansione locale. Analisi visiva complementare…", 94);
+                cloudImageAnalysis = await requestEnclaveAIImageAnalysis(await user.getIdToken(), enclaveAIAttachment, promptText, analysisContext);
+            }
+            const report = mode === "analizza"
+                ? renderEnclaveAINexusSceneReport(analysis.visualData)
+                : renderEnclaveAINexusReport(analysis.visualData);
+            if (report && typing.isConnected) enclaveAIOverlay.querySelector("#enclaveAIMessages").insertBefore(report, typing);
+            setEnclaveAINexusStage(activity, "ANALISI COMPLETATA", "NEXUS ha completato l'analisi.", 100);
+            activity.classList.add("is-complete");
+        }
+
+        let requestText = promptText || (hasAttachment ? "Analizza l'allegato selezionato." : "");
+        if (commandName === "volti") requestText += "\n\nCommenta i risultati di rilevamento dei volti e le stime delle espressioni con prudenza: non identificano le persone né determinano con certezza il loro stato emotivo.";
+        if (commandName === "analizza") requestText += "\n\nDescrivi la scena e interpreta con prudenza gli oggetti e le categorie rilevati localmente da NEXUS.";
+        const userContent = [
+            requestText,
+            analysisContext ? "\n\nRisultati dell'analisi locale NEXUS:\n" + analysisContext : "",
+            cloudImageAnalysis ? "\n\nAnalisi visiva complementare:\n" + cloudImageAnalysis : ""
+        ].join("");
+        enclaveAIHistory.push({ role: "user", content: userContent });
+        userMessageAdded = true;
+        enclaveAIHistory = enclaveAIHistory.slice(-12);
+
+        const agentResult = await enclaveAIRuntime.chat(enclaveAIHistory);
+        const answer = agentResult.answer || "Non sono riuscito a generare una risposta.";
+        typing.remove();
+        renderEnclaveAIResult({ ...agentResult, answer });
+        enclaveAIHistory.push({ role: "assistant", content: answer });
+        enclaveAIHistory = enclaveAIHistory.slice(-12);
+        if (hasAttachment) clearEnclaveAIAttachment();
+    } catch (error) {
+        console.error("EnclaveAI/NEXUS:", error);
+        typing.remove();
+        addEnclaveAIMessage("assistant", error.message || "Non riesco a completare la richiesta in questo momento.");
         if (userMessageAdded) enclaveAIHistory.pop();
     } finally {
         enclaveAIWaiting = false;
