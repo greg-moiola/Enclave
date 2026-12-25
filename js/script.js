@@ -266,7 +266,7 @@ const enclaveAIQuickButton =
     document.getElementById("enclaveAIQuickButton");
 
 
-// API condivisa: Enclave Voice può uscire da FUTURE senza aprire Impostazioni.
+// API condivisa per attivare o disattivare la modalità FUTURE.
 function setEnclaveFutureMode(enabled) {
     const nextEnabled = Boolean(enabled);
     localStorage.setItem("enclaveFutureMode", String(nextEnabled));
@@ -413,7 +413,7 @@ const ENCLAVE_VAPID_KEY =
 let foregroundMessageListenerRegistered = false;
 let userNotificationsEnabled = null;
 let notificationsPreferenceLoaded = false;
-// true finché la schermata Condizioni/Privacy/Voice non è stata confermata: il popup
+// true finché la schermata Condizioni/Privacy non è stata confermata: il popup
 // che chiede il permesso notifiche resta in attesa.
 let legalConfirmationPending = false;
 
@@ -922,7 +922,7 @@ async function loadUserProfile(user) {
     profileInitial.textContent =
         nickname.charAt(0).toUpperCase();
 
-    // Schermata Condizioni / Privacy / Enclave Voice: una sola volta (e a ogni nuova
+    // Schermata Condizioni / Privacy: una sola volta (e a ogni nuova
     // versione dei documenti), PRIMA della richiesta di permesso notifiche.
     // Non blocca il caricamento: si apre sopra l'app e si chiude a conferma salvata.
     const legalState = applyStoredLegalConsent(userData);
@@ -8847,7 +8847,7 @@ async function saveContactNickname(contactUid, nickname) {
 
 
 // =========================
-// MESSAGGI A VOCE (Enclave Voice)
+// RUBRICA E MESSAGGI ENCLAVEAI
 // =========================
 // Elenco dei contatti con cui si può scrivere a voce: le persone con una chat privata e
 // quelle a cui hai dato un soprannome. Il nome è quello MOSTRATO a te: il soprannome che hai
@@ -8972,7 +8972,7 @@ async function sendPrivateMessageByUid(contactUid, text, idempotencyKey = null) 
     };
     let messageReference = stableMessageReference;
     try {
-        // I ticket Gateway usano un ID stabile: un retry non duplica il messaggio.
+        // La chiave idempotenza usa un ID stabile: un retry non duplica il messaggio.
         const messageData = { ...baseMessage, viaAI: true };
         if (messageReference) await setDoc(messageReference, messageData);
         else messageReference = await addDoc(collection(db, "chats", chatId, "messages"), messageData);
@@ -8991,73 +8991,6 @@ async function sendPrivateMessageByUid(contactUid, text, idempotencyKey = null) 
     }).catch(error => console.error("Errore collegamento notifiche:", error));
 
     return { chatId, messageId: messageReference.id, duplicate: false };
-}
-
-async function verifyScheduledReminder(expectedText, expectedWhenMs, dispatchResult) {
-    const currentUser = auth.currentUser;
-    const reminderId = typeof dispatchResult === "string" ? dispatchResult : dispatchResult?.id;
-    if (!currentUser || typeof reminderId !== "string" || !reminderId) return { verified: false };
-    const reference = doc(db, "scheduledItems", reminderId);
-    const snapshot = await getDoc(reference);
-    if (!snapshot.exists()) return { verified: false };
-    const data = snapshot.data();
-    const actualWhen = data.sendAt?.toMillis ? data.sendAt.toMillis() : new Date(data.sendAt).getTime();
-    if (data.ownerUid !== currentUser.uid || data.kind !== "reminder" || data.text !== expectedText ||
-        !Number.isFinite(actualWhen) || Math.abs(actualWhen - expectedWhenMs) > 1000) return { verified: false };
-    return { verified: true, reference: "firestore:scheduledItems/" + reminderId };
-}
-
-async function createEnclaveCalendarEvent(event, idempotencyKey) {
-    const currentUser = auth.currentUser;
-    if (!currentUser || !currentUser.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
-    if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
-        throw new Error("Chiave idempotenza dell'evento non valida.");
-    }
-    const startMs = Date.parse(event.start_at);
-    const endMs = event.end_at ? Date.parse(event.end_at) : null;
-    if (!Number.isFinite(startMs) || startMs < Date.now() + 15000 ||
-        (event.end_at && (!Number.isFinite(endMs) || endMs <= startMs))) {
-        throw new Error("Data dell'evento non valida.");
-    }
-    const reference = doc(db, "users", currentUser.uid, "enclaveCalendar", idempotencyKey);
-    const existing = await getDoc(reference);
-    if (existing.exists()) {
-        const previous = existing.data();
-        const previousStart = previous.startAt?.toMillis ? previous.startAt.toMillis() : new Date(previous.startAt).getTime();
-        const previousEnd = previous.endAt?.toMillis ? previous.endAt.toMillis() : previous.endAt ? new Date(previous.endAt).getTime() : null;
-        if (previous.title !== event.title || previous.details !== (event.details || "") ||
-            previous.location !== (event.location || "") || Math.abs(previousStart - startMs) > 1000 ||
-            previousEnd !== endMs) {
-            throw new Error("La chiave idempotenza è già associata a un altro evento.");
-        }
-        return reference.id;
-    }
-    await setDoc(reference, {
-        title: event.title,
-        details: event.details || "",
-        location: event.location || "",
-        startAt: new Date(startMs),
-        endAt: endMs ? new Date(endMs) : null,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-    });
-    return reference.id;
-}
-
-async function verifyEnclaveCalendarEvent(event, dispatchResult) {
-    const currentUser = auth.currentUser;
-    const eventId = typeof dispatchResult === "string" ? dispatchResult : dispatchResult?.id;
-    if (!currentUser || typeof eventId !== "string" || !eventId) return { verified: false };
-    const snapshot = await getDoc(doc(db, "users", currentUser.uid, "enclaveCalendar", eventId));
-    if (!snapshot.exists()) return { verified: false };
-    const data = snapshot.data();
-    const toMillis = value => value?.toMillis ? value.toMillis() : value ? new Date(value).getTime() : null;
-    const startExpected = Date.parse(event.start_at);
-    const endExpected = event.end_at ? Date.parse(event.end_at) : null;
-    if (data.title !== event.title || data.details !== (event.details || "") ||
-        data.location !== (event.location || "") || Math.abs(toMillis(data.startAt) - startExpected) > 1000 ||
-        toMillis(data.endAt) !== endExpected) return { verified: false };
-    return { verified: true, reference: "firestore:users/" + currentUser.uid + "/enclaveCalendar/" + eventId };
 }
 
 async function verifyPrivateMessageByUid(contactUid, expectedText, dispatchResult) {
