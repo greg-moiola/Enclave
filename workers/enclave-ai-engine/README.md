@@ -24,9 +24,9 @@ Private Python Worker for the EnclaveAI rebuild. It is isolated from the existin
 
 ## Not yet complete
 
-- Trusted server-side Enclave tool adapters are not registered in the Python executor. The currently supported UI actions (open chat, prepare draft, and confirmed send-message) run through authenticated one-time client tickets and PWA-side verification.
+- Trusted server-side Enclave tool adapters are not registered in the Python executor. The currently supported PWA actions (open chat, prepare draft, confirmed send-message, scheduled reminder, and calendar event creation) run through authenticated one-time client tickets and PWA-side verification.
 - Persistent consent-aware memory storage and review/delete controls are not implemented.
-- Gateway permissions and explicit confirmations are now connected to the PWA chat UI; voice requests can identify pending approval but still need an equivalent voice confirmation interaction.
+- Gateway permissions and explicit confirmations are connected to the PWA chat UI and Enclave Voice; voice can approve or cancel a pending confirmation with a spoken response.
 - Full end-to-end Gateway-to-Core and PC/PWA voice acceptance tests remain outstanding.
 - Calendar, reminder and broader Enclave tool integrations remain to be implemented.
 
