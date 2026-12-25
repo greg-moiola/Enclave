@@ -88,7 +88,13 @@ export function createEnclaveAIRuntime({
                 return { ok: true, message: "Colore delle bolle modificato in " + actual + "." };
             }
             if (action.name === "set_future_mode") {
-                const enabled = args.enabled === true;
+                const normalizedEnabled = String(args.enabled).trim().toLowerCase();
+                const enabled = args.enabled === true || normalizedEnabled === "true"
+                    ? true
+                    : args.enabled === false || normalizedEnabled === "false"
+                        ? false
+                        : null;
+                if (enabled === null) throw new Error("Valore della modalità FUTURE non valido.");
                 if (typeof actions.setFutureMode !== "function" || typeof actions.getFutureMode !== "function") {
                     throw new Error("Controllo della modalità FUTURE non disponibile.");
                 }
