@@ -8914,7 +8914,7 @@ async function listVoiceContacts() {
 
 // Invia un messaggio in una chat privata già esistente (stesse operazioni di sendMessage,
 // ma senza dipendere dalla chat aperta o dalla casella di testo).
-async function sendPrivateMessageByUid(contactUid, text) {
+async function sendPrivateMessageByUid(contactUid, text, idempotencyKey = null) {
     const currentUser = auth.currentUser;
     if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
 
@@ -8924,6 +8924,20 @@ async function sendPrivateMessageByUid(contactUid, text) {
     if (!contactUid || contactUid === currentUser.uid) throw new Error("Destinatario non valido.");
 
     const chatId = createChatId(currentUser.uid, contactUid);
+    const stableMessageId = typeof idempotencyKey === "string" && /^[a-f0-9-]{36}$/i.test(idempotencyKey)
+        ? idempotencyKey : null;
+    const stableMessageReference = stableMessageId
+        ? doc(db, "chats", chatId, "messages", stableMessageId) : null;
+    if (stableMessageReference) {
+        const existingMessage = await getDoc(stableMessageReference);
+        if (existingMessage.exists()) {
+            const existingData = existingMessage.data();
+            if (existingData.senderId !== currentUser.uid || existingData.text !== message) {
+                throw new Error("La chiave idempotenza è già associata a un altro messaggio.");
+            }
+            return { chatId, messageId: stableMessageReference.id, duplicate: true };
+        }
+    }
     const chatReference = doc(db, "chats", chatId);
     const existingChat = await getDoc(chatReference);
 
@@ -8958,14 +8972,17 @@ async function sendPrivateMessageByUid(contactUid, text) {
         edited: false,
         readBy: [currentUser.uid]
     };
-    let messageReference;
+    let messageReference = stableMessageReference;
     try {
-        // viaAI: mostra «inviato con AI» sotto il messaggio.
-        messageReference = await addDoc(collection(db, "chats", chatId, "messages"), { ...baseMessage, viaAI: true });
+        // I ticket Gateway usano un ID stabile: un retry non duplica il messaggio.
+        const messageData = { ...baseMessage, viaAI: true };
+        if (messageReference) await setDoc(messageReference, messageData);
+        else messageReference = await addDoc(collection(db, "chats", chatId, "messages"), messageData);
     } catch (error) {
         // Regole Firestore che non conoscono ancora il campo: il messaggio parte comunque.
         if (error && error.code === "permission-denied") {
-            messageReference = await addDoc(collection(db, "chats", chatId, "messages"), baseMessage);
+            if (messageReference) await setDoc(messageReference, baseMessage);
+            else messageReference = await addDoc(collection(db, "chats", chatId, "messages"), baseMessage);
         } else {
             throw error;
         }
@@ -8975,12 +8992,27 @@ async function sendPrivateMessageByUid(contactUid, text) {
         if (outcome && !outcome.ok) console.error("Notifica non inviata:", outcome.result);
     }).catch(error => console.error("Errore collegamento notifiche:", error));
 
-    return { chatId, messageId: messageReference.id };
+    return { chatId, messageId: messageReference.id, duplicate: false };
+}
+
+async function verifyPrivateMessageByUid(contactUid, expectedText, dispatchResult) {
+    const currentUser = auth.currentUser;
+    const messageId = dispatchResult?.messageId;
+    if (!currentUser || typeof messageId !== "string" || !messageId) return { verified: false };
+    const chatId = createChatId(currentUser.uid, contactUid);
+    const snapshot = await getDoc(doc(db, "chats", chatId, "messages", messageId));
+    if (!snapshot.exists()) return { verified: false };
+    const data = snapshot.data();
+    if (data.senderId !== currentUser.uid || data.text !== String(expectedText || "").trim()) {
+        return { verified: false };
+    }
+    return { verified: true, reference: "firestore:chats/" + chatId + "/messages/" + messageId };
 }
 
 window.EnclaveMessaging = Object.freeze({
     listContacts: listVoiceContacts,
-    sendPrivateMessage: sendPrivateMessageByUid
+    sendPrivateMessage: sendPrivateMessageByUid,
+    verifyPrivateMessage: verifyPrivateMessageByUid
 });
 
 // Adapter DOM ristretto: il Gateway può richiamare soltanto chat private già esistenti
@@ -8999,7 +9031,9 @@ const enclaveAIPwaActions = createEnclavePwaActionAdapters({
         messageInput.value = value;
         messageInput.dispatchEvent(new Event("input", { bubbles: true }));
     },
-    getDraft: () => messageInput?.value || ""
+    getDraft: () => messageInput?.value || "",
+    sendMessageByUid: (uid, message, idempotencyKey) => window.EnclaveMessaging.sendPrivateMessage(uid, message, idempotencyKey),
+    verifySentMessage: (uid, message, dispatchResult) => window.EnclaveMessaging.verifyPrivateMessage(uid, message, dispatchResult)
 });
 
 window.EnclaveAIClientAdapters = Object.freeze({
