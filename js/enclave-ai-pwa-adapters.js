@@ -1,4 +1,4 @@
-// Narrow PWA-side adapters for Gateway-approved, non-sending UI actions.
+// Narrow PWA-side adapters for Gateway-approved chat, draft and confirmed send actions.
 const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message"]);
 
 function normalize(value) {
