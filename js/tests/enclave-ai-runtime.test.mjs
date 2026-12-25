@@ -110,7 +110,7 @@ test("does not execute the same action twice when the model repeats it", async (
 test("can enable Future Mode through a verified app action", async () => {
     let enabled = false;
     const queue = [
-        { actions: [{ name: "set_future_mode", args: { enabled: true } }] },
+        { actions: [{ name: "set_future_mode", args: { enabled: "true" } }] },
         { answer: "Ho attivato la modalità FUTURE." }
     ];
     const runtime = createEnclaveAIRuntime({
