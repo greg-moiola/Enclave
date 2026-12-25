@@ -1590,10 +1590,7 @@ function createEnclaveSettingsPanel() {
         back.type = "button";
         back.className = "settings-feature-back";
         back.textContent = "← Altre funzioni";
-        back.addEventListener("click", () => {
-            featureDetail.classList.add("hidden");
-            featureGrid.classList.remove("hidden");
-        });
+        back.addEventListener("click", () => settingsSubpageBack.click());
         const add = document.createElement("button");
         add.type = "button";
         add.className = "settings-feature-add";
@@ -1872,6 +1869,13 @@ function createEnclaveSettingsPanel() {
         content.scrollTop = 0;
     };
     settingsSubpageBack.addEventListener("click", closeSettingsSubpage);
+    settingsSubpageBack.addEventListener("click", () => {
+        if (featureDetail.parentNode === settingsSubpageBody) {
+            extraFunctionsSection.appendChild(featureDetail);
+            featureDetail.classList.add("hidden");
+            featureGrid.classList.remove("hidden");
+        }
+    });
 
     panel.append(header, content);
     content.append(settingsHome, settingsSubpage);
