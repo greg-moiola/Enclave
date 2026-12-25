@@ -1,4 +1,4 @@
-// Narrow PWA-side adapters for Gateway-approved chat, draft and confirmed send actions.
+// Narrow PWA-side adapters for Gateway-approved chat, draft, message, reminder and calendar actions.
 const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message", "create_reminder", "create_calendar_event"]);
 
 function normalize(value) {
