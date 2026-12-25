@@ -1,4 +1,5 @@
 // EnclaveAI engine: one authenticated endpoint for text reasoning and FLUX generation.
+// Public /health route is smoke-tested by the development CI workflow.
 const FIREBASE_PROJECT_ID = "enclave-v2";
 const FIREBASE_API_KEY = "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI";
 const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
