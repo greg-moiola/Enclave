@@ -5462,25 +5462,6 @@ select:focus {
 }
 
 
-/* Messaggi inviati tramite Enclave Voice */
-/* Etichetta dei messaggi inviati tramite Enclave Voice */
-.message-via-ai {
-    display: block;
-    width: fit-content;
-    max-width: 100%;
-    margin-top: 4px;
-    padding: 3px 7px;
-    border-radius: 7px;
-    background: rgba(12, 18, 28, .82);
-    border: 1px solid rgba(255, 255, 255, .18);
-    color: #fff;
-    font-size: 9px;
-    font-weight: 600;
-    font-style: italic;
-    letter-spacing: .02em;
-    line-height: 1.3;
-    opacity: 1;
-}
 
 
 /* =========================
@@ -5802,112 +5783,8 @@ select:focus {
 }
 
 
-/* =========================================================
-   ENCLAVEAI — IMPOSTAZIONI DI PROATTIVITÀ
-========================================================= */
-.enclave-ai-header-actions .enclave-ai-settings-button {
-    font-size: 17px;
-}
-.enclave-ai-settings-view {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding: 25px 28px 30px;
-    color: #eef2fa;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-}
-.enclave-ai-settings-view[hidden],
-#enclaveAIContent[hidden],
-#enclaveAIForm[hidden] {
-    display: none !important;
-}
-.enclave-ai-settings-top { max-width: 620px; width: 100%; margin: 0 auto 20px; }
-.enclave-ai-settings-back {
-    padding: 7px 0;
-    border: 0;
-    background: transparent;
-    color: var(--enclave-ai-accent-light, #b8afff);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 650;
-    cursor: pointer;
-}
-.enclave-ai-settings-kicker {
-    display: block;
-    margin-top: 20px;
-    color: var(--enclave-ai-accent-light, #b8afff);
-    font-size: 9px;
-    font-weight: 750;
-    letter-spacing: .16em;
-}
-.enclave-ai-settings-top h3 { margin: 7px 0 6px; color: #f5f6fb; font-size: 23px; letter-spacing: -.04em; }
-.enclave-ai-settings-top p { margin: 0; color: #9da9ba; font-size: 12px; line-height: 1.55; }
-.enclave-ai-settings-form { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 620px; margin: 0 auto; }
-.enclave-ai-settings-field,
-.enclave-ai-settings-toggle {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    padding: 14px 15px;
-    border: 1px solid rgba(255,255,255,.09);
-    border-radius: 13px;
-    background: rgba(255,255,255,.035);
-    color: #e8edf5;
-    font: inherit;
-}
-.enclave-ai-settings-field > span,
-.enclave-ai-settings-toggle > span { display: flex; flex-direction: column; gap: 4px; }
-.enclave-ai-settings-field strong,
-.enclave-ai-settings-toggle strong { font-size: 12px; font-weight: 700; }
-.enclave-ai-settings-field small,
-.enclave-ai-settings-toggle small { color: #96a2b3; font-size: 10px; line-height: 1.45; font-weight: 400; }
-.enclave-ai-settings-field select,
-.enclave-ai-settings-time-row input {
-    width: 100%;
-    min-height: 39px;
-    padding: 8px 10px;
-    border: 1px solid rgba(255,255,255,.12);
-    border-radius: 9px;
-    outline: none;
-    background: #1b1d2b;
-    color: #f2f4fa;
-    font: inherit;
-    font-size: 12px;
-}
-.enclave-ai-settings-toggle { flex-direction: row; align-items: center; justify-content: space-between; gap: 15px; }
-.enclave-ai-settings-toggle input { flex: 0 0 auto; width: 19px; height: 19px; accent-color: var(--enclave-ai-accent, #806bd9); cursor: pointer; }
-.enclave-ai-settings-quiet { margin-top: 3px; padding: 0; border: 0; background: transparent; }
-.enclave-ai-settings-quiet > span { color: #b9c3d0; font-size: 11px; }
-.enclave-ai-settings-time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.enclave-ai-settings-time-row label { display: flex; flex-direction: column; gap: 6px; color: #aeb8c6; font-size: 10px; }
-.enclave-ai-settings-time-row.is-disabled { opacity: .4; pointer-events: none; }
-.enclave-ai-settings-note { margin: 2px 2px 0; color: #8997a9; font-size: 10px; line-height: 1.55; }
-.enclave-ai-settings-status { min-height: 16px; margin: 0; color: #9dddbb; font-size: 11px; line-height: 1.4; }
-.enclave-ai-settings-actions { display: flex; justify-content: flex-end; }
-.enclave-ai-settings-actions button {
-    min-height: 41px;
-    padding: 9px 16px;
-    border: 1px solid rgba(var(--enclave-ai-accent-rgb,128,89,201),.55);
-    border-radius: 10px;
-    background: linear-gradient(135deg, var(--enclave-ai-accent, #806bd9), var(--enclave-ai-accent-dark, #51448f));
-    color: #fff;
-    font: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    cursor: pointer;
-}
-.enclave-ai-settings-actions button:disabled { opacity: .5; cursor: wait; }
-@media (max-width: 600px) {
-    .enclave-ai-settings-view { padding: 18px 17px 24px; }
-    .enclave-ai-settings-top h3 { font-size: 21px; }
-}
-
-
 /* IMPOSTAZIONI: schermate dedicate a tutta pagina */
+#enclaveAIContent[hidden], #enclaveAIForm[hidden] { display: none !important; }
 #enclaveSettingsOverlay {
     align-items: stretch;
     justify-content: stretch;
@@ -6114,11 +5991,6 @@ select:focus {
         width: 34px;
         height: 34px;
         padding: 0;
-    }
-    .enclave-ai-header-actions .enclave-ai-settings-button {
-        display: inline-flex !important;
-        visibility: visible !important;
-        opacity: 1 !important;
     }
 }
 
@@ -6735,117 +6607,6 @@ select:focus {
 }
 #enclaveSettingsOverlay .settings-option-description { display: none !important; }
 #enclaveSettingsOverlay .settings-option-text > span:not(.settings-option-title) { display: none !important; }
-
-/* EnclaveAI proactivity controls: clean labels and native Enclave-style sliding switches. */
-.enclave-ai-settings-form .enclave-ai-settings-field small,
-.enclave-ai-settings-form .enclave-ai-settings-toggle small,
-.enclave-ai-settings-top > p {
-    display: none !important;
-}
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"] {
-    appearance: none;
-    -webkit-appearance: none;
-    position: relative;
-    flex: 0 0 42px;
-    width: 42px;
-    height: 24px;
-    margin: 0;
-    border: 1px solid rgba(255,255,255,.2);
-    border-radius: 999px;
-    background: rgba(130,140,155,.32);
-    cursor: pointer;
-    transition: background .2s ease, border-color .2s ease;
-}
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 4px rgba(0,0,0,.2);
-    transition: transform .2s ease;
-}
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]:checked {
-    background: var(--enclave-ai-accent, #806bd9);
-    border-color: var(--enclave-ai-accent, #806bd9);
-}
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]:checked::after {
-    transform: translateX(18px);
-}
-.enclave-ai-settings-form .enclave-ai-settings-quiet {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-}
-.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:not(:checked)) .enclave-ai-settings-time-row {
-    display: none !important;
-}
-.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:checked) .enclave-ai-settings-time-row {
-    display: grid;
-}
-.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:not(:checked)) .enclave-ai-settings-quiet {
-    margin-bottom: 0;
-}
-
-
-/* Final settings alignment override: left aligned labels, vertically centered, chevrons on the right. */
-#enclaveSettingsOverlay .settings-feature-card { position:relative; justify-content:flex-start; gap:12px; }
-#enclaveSettingsOverlay .settings-feature-copy { flex:1 1 auto; width:auto; min-width:0; align-items:flex-start!important; justify-content:center; text-align:left!important; }
-#enclaveSettingsOverlay .settings-feature-title { width:auto; text-align:left!important; }
-#enclaveSettingsOverlay .settings-feature-arrow { display:flex!important; position:absolute; top:50%; right:14px; align-items:center; justify-content:center; transform:translateY(-50%); font-size:25px; line-height:1; color:#78889a; }
-#enclaveSettingsOverlay .settings-option { position:relative; justify-content:flex-start; gap:12px; }
-#enclaveSettingsOverlay .settings-option-text { flex:1 1 auto; min-width:0; align-items:flex-start!important; justify-content:center; margin-left:-3px; text-align:left!important; }
-#enclaveSettingsOverlay .settings-option-title { width:auto; text-align:left!important; }
-#enclaveSettingsOverlay .settings-option .settings-theme-chevron,
-#enclaveSettingsOverlay .settings-option .settings-wallpaper-chevron,
-#enclaveSettingsOverlay .settings-option .settings-extra-chevron,
-#enclaveSettingsOverlay .settings-option .settings-option-chevron { position:absolute; right:16px; top:50%; transform:translateY(-50%); }
-#enclaveSettingsOverlay .settings-option-description { display:none!important; }
-
-/* EnclaveAI proactivity controls: clean labels and sliding switches. */
-.enclave-ai-settings-form .enclave-ai-settings-field small,
-.enclave-ai-settings-form .enclave-ai-settings-toggle small,
-.enclave-ai-settings-top > p { display:none!important; }
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"] {
- appearance:none; -webkit-appearance:none; position:relative; flex:0 0 42px; width:42px; height:24px; margin:0;
- border:1px solid rgba(255,255,255,.2); border-radius:999px; background:rgba(130,140,155,.32); cursor:pointer;
- transition:background .2s ease,border-color .2s ease;
-}
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]::after {
- content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff;
- box-shadow:0 1px 4px rgba(0,0,0,.2); transition:transform .2s ease;
-}
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]:checked { background:var(--enclave-ai-accent,#806bd9); border-color:var(--enclave-ai-accent,#806bd9); }
-.enclave-ai-settings-form .enclave-ai-settings-toggle input[type="checkbox"]:checked::after { transform:translateX(18px); }
-.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:not(:checked)) .enclave-ai-settings-time-row { display:none!important; }
-.enclave-ai-settings-form .enclave-ai-settings-field:has(#enclaveAIQuietHoursEnabled:checked) .enclave-ai-settings-time-row { display:grid; }
-
-
-.enclave-ai-quiet-hours-field { gap: 12px; }
-.enclave-ai-quiet-hours-heading {
-    display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:14px;
-    color:#e8edf5; font:inherit; cursor:pointer;
-}
-.enclave-ai-quiet-hours-heading strong { font-size:12px; font-weight:700; }
-.enclave-ai-quiet-hours-heading input[type="checkbox"] {
-    appearance:none; -webkit-appearance:none; position:relative; flex:0 0 42px; width:42px; height:24px; margin:0;
-    border:1px solid rgba(255,255,255,.2); border-radius:999px; background:rgba(130,140,155,.32); cursor:pointer;
-    transition:background .2s ease,border-color .2s ease;
-}
-.enclave-ai-quiet-hours-heading input[type="checkbox"]::after {
-    content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%;
-    background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.2); transition:transform .2s ease;
-}
-.enclave-ai-quiet-hours-heading input[type="checkbox"]:checked { background:var(--enclave-ai-accent,#806bd9); border-color:var(--enclave-ai-accent,#806bd9); }
-.enclave-ai-quiet-hours-heading input[type="checkbox"]:checked::after { transform:translateX(18px); }
-.enclave-ai-quiet-hours-caption { display:block; color:#b9c3d0; font-size:11px; }
-.enclave-ai-quiet-hours-field:has(#enclaveAIQuietHoursEnabled:not(:checked)) .enclave-ai-quiet-hours-details { display:none!important; }
-.enclave-ai-quiet-hours-field:has(#enclaveAIQuietHoursEnabled:checked) .enclave-ai-quiet-hours-details { display:flex; flex-direction:column; gap:10px; }
-
 
 /* Universal mobile button feedback and reliable centering for icon-only controls. */
 button {
