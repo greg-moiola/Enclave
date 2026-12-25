@@ -146,23 +146,15 @@ Never expose Firebase secrets, provider credentials or internal authorization ma
 
 This is a rebuild of **EnclaveAI**, not a rewrite of the Enclave messaging product. The PWA shell and its authenticated Firebase-backed application services remain integration dependencies; they are not the target of this rebuild.
 
-The following old AI path is still present and active in the frontend at this checkpoint:
-- `js/script.js` imports and calls `runEnclaveAgent` from `js/enclave-agent-engine.js`.
-- The new Python Core and Gateway are not yet the active request path from the UI.
-- `window.EnclaveAIEngineBridge` is a compatibility adapter only; it is not proof that the new Core can execute Enclave actions.
-- The legacy Worker source remains as rollback material until the replacement is proven.
+The initial migration checkpoint below is superseded by the execution status at the end of this document. The old browser agent has been removed from this branch, and the PWA text/voice reasoning path now uses the new Gateway client exclusively.
 
-Therefore the rebuild is **not complete and not yet cut over**. The next migration sequence is explicit:
-1. Complete authenticated server-side conversation context and confirmation state.
-2. Connect the Gateway to the Python Core with real request/response contract tests.
-3. Add trusted Enclave tool adapters and verified execution results.
-4. Replace the active frontend request path with the Gateway client while preserving the UI and existing Enclave services.
-5. Connect consent UI, memory persistence, and the shared voice pipeline.
-6. Run acceptance tests on a separate preview deployment.
-7. Only after verified acceptance, retire old AI-only frontend logic and legacy AI runtime resources. Never remove unrelated Enclave services as part of this AI rebuild.
-
-Commit counts or ancestry are not acceptance criteria. Completion is measured by replacement of the active AI runtime, passing tests, and verified end-to-end behavior.
-
+The remaining migration sequence is:
+1. Complete trusted Enclave action adapters and verified execution results.
+2. Complete consent-aware memory persistence and user review/delete controls.
+3. Connect calendar, task and reminder actions to the new tool contract.
+4. Complete a shared voice confirmation path for sensitive actions.
+5. Run full PC/PWA acceptance tests against the isolated preview.
+6. Only after verified acceptance, retire old AI-only runtime resources. Never remove unrelated Enclave services.
 ## Acceptance gates
 
 1. Core can be tested independently of the Enclave UI.
@@ -186,3 +178,14 @@ Commit counts or ancestry are not acceptance criteria. Completion is measured by
 - The enclave-voice Worker is currently used by the PWA for speech transcription and speech synthesis. Its deployed legacy voice-chat endpoint has not yet been removed; the development PWA no longer calls it for reasoning.
 - The new Gateway URL is configured for the preview Worker name, but the Gateway and Python Core still need a preview deployment and binding/secret validation before the branch can be tested end to end.
 - The new Agent Engine currently supports natural-language conversation and a limited set of client-side chat/draft actions. Confirmation UI, the broader Enclave tool catalog, memory/calendar/reminders, and complete NEXUS integration remain migration work.
+
+## Migration execution status — 2026-12-25
+
+- The isolated Python Core and Gateway preview Workers have been deployed successfully to Cloudflare. The Gateway health check passed. Production Workers and production Enclave services remain untouched.
+- The PWA text and voice reasoning paths use the new Gateway client; no automatic fallback to the old Groq chat path exists in this development branch.
+- The PWA supports Gateway-issued one-time tickets for opening a private chat, preparing a draft, and sending a message only after the Gateway permission and explicit-confirmation gates have passed.
+- Send-message execution uses a server-issued idempotency key as the Firestore message document ID, then reads the written document back before reporting success.
+- The PWA chat UI now presents explicit permission-grant and confirmation controls. A permission grant does not itself execute a sensitive action; the original request is re-evaluated, and confirmation remains a separate step.
+- Python server-side ActionExecutor adapters are still not registered. Calendar/task/reminder operations, conversation deletion, persistent consent-aware memory, and full voice confirmation remain unfinished.
+- CI run 159 passed the Python unit tests, Gateway permission/confirmation/ticket tests, PWA action tests, and frontend/Worker syntax checks.
+- The preview Worker deployment must be refreshed after these changes before the PWA can exercise the new send-message confirmation path. No production deployment or merge has been performed.
