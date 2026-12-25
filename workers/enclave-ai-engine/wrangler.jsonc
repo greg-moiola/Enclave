@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "enclave-ai-engine",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-25",
+  "workers_dev": true,
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "FIREBASE_API_KEY": "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
