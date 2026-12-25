@@ -10060,8 +10060,7 @@ function loadConversations() {
 // =========================
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
-const ENCLAVE_AI_WORKER_URL = "https://enclave-ai.gpvyw7wnf8.workers.dev/";
-const ENCLAVE_AI_CHAT_WORKER_URL = "https://enclave-ai-engine.gpvyw7wnf8.workers.dev/";
+const ENCLAVE_AI_WORKER_URL = "https://enclave-ai-engine.gpvyw7wnf8.workers.dev/";
 
 // NEXUS Engine - caricamento dinamico
 let nexusEnginePromise = null;
@@ -10480,48 +10479,6 @@ function renderEnclaveAIResult(result) {
 }
 
 // Converte l'immagine in JPEG ridimensionato per rispettare i limiti del Worker.
-async function createEnclaveAIImageDataUrl(file) {
-    if (!(file instanceof Blob) || !file.type.startsWith("image/")) {
-        throw new Error("Seleziona un'immagine valida.");
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    try {
-        const image = new Image();
-        image.src = objectUrl;
-        await image.decode();
-
-        const maxDimension = 1600;
-        const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-        const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("Non riesco a preparare l'immagine per l'analisi.");
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        return canvas.toDataURL("image/jpeg", 0.82);
-    } finally {
-        URL.revokeObjectURL(objectUrl);
-    }
-}
-
-async function requestEnclaveAIImageAnalysis(idToken, file, prompt, nexusContext) {
-    const image = await createEnclaveAIImageDataUrl(file);
-    const response = await fetch(ENCLAVE_AI_WORKER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({
-            action: "analyze-image",
-            image,
-            prompt: prompt || "Analizza in modo completo l'immagine allegata.",
-            nexusContext: nexusContext || ""
-        })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Analisi visiva non disponibile (${response.status}).`);
-    return typeof result.analysis === "string" ? result.analysis.trim() : "";
-}
-
 async function requestEnclaveAIImageGeneration(idToken, prompt) {
     const response = await fetch(ENCLAVE_AI_WORKER_URL, {
         method: "POST",
@@ -10917,7 +10874,7 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
 
 
 const enclaveAIRuntime = createEnclaveAIRuntime({
-    workerUrl: ENCLAVE_AI_CHAT_WORKER_URL,
+    workerUrl: ENCLAVE_AI_WORKER_URL,
     getIdToken: async () => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
@@ -11000,7 +10957,6 @@ async function sendEnclaveAIMessage(event) {
     enclaveAIWaiting = true;
     const send = enclaveAIOverlay.querySelector("#enclaveAISend");
     send.disabled = true;
-    const isImageAttachment = Boolean(hasAttachment && enclaveAIAttachment?.type.startsWith("image/"));
     const mode = commandName === "volti" ? "volti" : "analizza";
     const typing = addEnclaveAIMessage("assistant", hasAttachment
         ? "NEXUS sta analizzando l'allegato…"
@@ -11022,7 +10978,6 @@ async function sendEnclaveAIMessage(event) {
         }
 
         let analysisContext = "";
-        let cloudImageAnalysis = "";
         if (hasAttachment) {
             const activity = createEnclaveAINexusActivity();
             typing.querySelector(".enclave-ai-bubble")?.replaceChildren(activity);
@@ -11031,10 +10986,6 @@ async function sendEnclaveAIMessage(event) {
             }, mode);
             analysisContext = analysis.context || "";
             enclaveAIAnalysisContext = analysisContext;
-            if (isImageAttachment && mode !== "volti") {
-                setEnclaveAINexusStage(activity, "ANALISI SCENA", "NEXUS ha completato la scansione locale. Analisi visiva complementare…", 94);
-                cloudImageAnalysis = await requestEnclaveAIImageAnalysis(await user.getIdToken(), enclaveAIAttachment, promptText, analysisContext);
-            }
             const report = mode === "analizza"
                 ? renderEnclaveAINexusSceneReport(analysis.visualData)
                 : renderEnclaveAINexusReport(analysis.visualData);
@@ -11048,8 +10999,7 @@ async function sendEnclaveAIMessage(event) {
         if (commandName === "analizza") requestText += "\n\nDescrivi la scena e interpreta con prudenza gli oggetti e le categorie rilevati localmente da NEXUS.";
         const userContent = [
             requestText,
-            analysisContext ? "\n\nRisultati dell'analisi locale NEXUS:\n" + analysisContext : "",
-            cloudImageAnalysis ? "\n\nAnalisi visiva complementare:\n" + cloudImageAnalysis : ""
+            analysisContext ? "\n\nRisultati dell'analisi locale NEXUS:\n" + analysisContext : ""
         ].join("");
         enclaveAIHistory.push({ role: "user", content: userContent });
         userMessageAdded = true;
