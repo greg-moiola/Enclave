@@ -130,6 +130,9 @@ test("authenticated approval consumes a frozen plan and forwards it once to Core
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.status, "plan_ready");
+    assert.equal(result.client_execution.status, "tickets_issued");
+    assert.equal(result.client_actions.length, 1);
+    assert.equal(result.client_actions[0].tool, "send_message");
     assert.equal(coreCalls.length, 1);
     assert.equal(coreCalls[0].body.content, "Invia un messaggio a Luca Rossi.");
     assert.equal(coreCalls[0].body.mode, "future");
@@ -137,6 +140,18 @@ test("authenticated approval consumes a frozen plan and forwards it once to Core
     assert.deepEqual(coreCalls[0].body.confirmed_step_ids, ["0"]);
     assert.deepEqual(coreCalls[0].body.granted_permissions, ["messages.send"]);
     assert.equal(coreCalls[0].init.headers["x-enclave-gateway-secret"], "test-shared-secret");
+
+    const claim = await worker.fetch(new Request("https://gateway.test/v1/actions/claim", {
+      method: "POST",
+      headers: { origin: "https://greg-moiola.github.io", authorization: "Bearer firebase-test-token", "content-type": "application/json" },
+      body: JSON.stringify({ ticket_id: result.client_actions[0].ticket_id, conversation_id: "conv-1" }),
+    }), env);
+    assert.equal(claim.status, 200);
+    const claimedTicket = await claim.json();
+    assert.equal(claimedTicket.tool, "send_message");
+    assert.equal(claimedTicket.arguments.message, "Arrivo.");
+    assert.equal(claimedTicket.arguments.recipient_uid, "uid-luca");
+    assert.ok(claimedTicket.idempotency_key);
 
     const replay = await worker.fetch(makeApprovalRequest(), env);
     assert.equal(replay.status, 409);
