@@ -12,7 +12,7 @@ const PERMISSION_BY_TOOL = Object.freeze({
 function gatewayEndpoint(base, path) {
     const value = String(base || "").trim();
     if (!value) throw new Error("Il nuovo Gateway EnclaveAI non è ancora configurato.");
-    return value.replace(/\\/+$/, "") + path;
+    return value.replace(/\/+$/, "") + path;
 }
 
 async function parseResponse(response) {
@@ -85,7 +85,7 @@ export function createEnclaveAIGatewayClient({
             if (item.tool === "prepare_message") return "Ho preparato la bozza nella chat, senza inviarla.";
             if (item.tool === "send_message") return "Ho inviato il messaggio e verificato che sia presente nella conversazione.";
             return "Ho completato il passaggio richiesto.";
-        }).join("\\n");
+        }).join("\n");
         return { answer, status: "completed", actionsExecuted: completed.length, raw: result };
     }
 
