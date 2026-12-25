@@ -31,13 +31,19 @@ function resolveContact(query, contacts) {
         : "Non trovo questo contatto nella rubrica delle chat private." };
 }
 
+function actionKey(action) {
+    const args = action?.args && typeof action.args === "object" && !Array.isArray(action.args) ? action.args : {};
+    const stableArgs = Object.fromEntries(Object.keys(args).sort().map(key => [key, args[key]]));
+    return JSON.stringify([action?.name || "", stableArgs]);
+}
+
 export function createEnclaveAIRuntime({
     workerUrl,
     getIdToken,
     getContext = async () => ({}),
     actions = {},
     fetchImpl = globalThis.fetch,
-    confirmImpl = message => globalThis.confirm?.(message) === true,
+    confirmImpl = message => globalThis.confirm?.(message) === true
 } = {}) {
     if (!workerUrl || typeof getIdToken !== "function" || typeof fetchImpl !== "function") {
         throw new Error("Configurazione del nuovo motore EnclaveAI incompleta.");
@@ -114,7 +120,7 @@ export function createEnclaveAIRuntime({
                 return { ok: true, message: "Ho preparato una bozza nella chat con " + contact.name + ". Non l'ho inviata." };
             }
             if (action.name === "send_message") {
-                const approved = confirmImpl("Vuoi inviare questo messaggio a " + contact.name + "?\n\n" + message);
+                const approved = await confirmImpl("Vuoi inviare questo messaggio a " + contact.name + "?\n\n" + message);
                 if (!approved) return { ok: true, cancelled: true, message: "Invio annullato. Non ho inviato il messaggio." };
                 if (typeof actions.sendMessage !== "function") throw new Error("Invio messaggi non disponibile.");
                 const result = await actions.sendMessage(contact.uid, message, globalThis.crypto?.randomUUID?.());
@@ -139,13 +145,16 @@ export function createEnclaveAIRuntime({
             ).slice(-12);
             let actionsExecuted = 0;
             let lastOutcomes = [];
+            const actionResults = new Map();
 
-            for (let round = 0; round < 1; round++) {
+            for (let round = 0; round < 2; round++) {
                 const result = await request(messages);
                 const proposed = Array.isArray(result.actions) ? result.actions.slice(0, 4) : [];
                 if (!proposed.length) {
                     return {
-                        answer: typeof result.answer === "string" ? result.answer.trim() : "",
+                        answer: typeof result.answer === "string" && result.answer.trim()
+                            ? result.answer.trim()
+                            : lastOutcomes.map(item => item.message).filter(Boolean).join("\n"),
                         actionsExecuted,
                         status: "completed"
                     };
@@ -154,14 +163,29 @@ export function createEnclaveAIRuntime({
                 const context = await getContext();
                 lastOutcomes = [];
                 for (const action of proposed) {
-                    const outcome = await executeAction(action, context);
+                    const key = actionKey(action);
+                    let outcome;
+                    if (actionResults.has(key)) {
+                        outcome = actionResults.get(key);
+                    } else {
+                        outcome = await executeAction(action, context);
+                        actionResults.set(key, outcome);
+                        if (outcome.ok && !outcome.cancelled) actionsExecuted++;
+                    }
                     lastOutcomes.push(outcome);
-                    if (outcome.ok && !outcome.cancelled) actionsExecuted++;
-                    if (!outcome.ok || outcome.cancelled || outcome.clarification) break;
+                    if (outcome.clarification) {
+                        return { answer: outcome.message, actionsExecuted, status: "clarification_required" };
+                    }
+                    if (outcome.cancelled) {
+                        return { answer: outcome.message, actionsExecuted, status: "completed" };
+                    }
+                    if (!outcome.ok) {
+                        return { answer: outcome.message, actionsExecuted, status: "completed" };
+                    }
                 }
                 messages = [
                     ...messages,
-                    { role: "assistant", content: "Esito delle operazioni richieste: " + JSON.stringify(lastOutcomes) + ". Rispondi all'utente in modo naturale e veritiero." }
+                    { role: "assistant", content: "Esito delle operazioni richieste: " + JSON.stringify(lastOutcomes) + ". Rispondi all'utente in modo naturale e veritiero. Non ripetere le azioni già completate." }
                 ].slice(-12);
             }
 
@@ -169,7 +193,7 @@ export function createEnclaveAIRuntime({
                 answer: lastOutcomes.map(item => item.message).filter(Boolean).join("\n") ||
                     "Ho completato i passaggi disponibili, ma non ho ricevuto una risposta finale.",
                 actionsExecuted,
-                status: lastOutcomes.some(item => item.clarification) ? "clarification_required" : "completed"
+                status: "completed"
             };
         }
     });
