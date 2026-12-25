@@ -8,7 +8,7 @@ let sharedFirebaseTestAuth = null;
 function base64UrlEncode(bytes) {
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+    return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\\//g, "_");
 }
 
 async function createSignedFirebaseToken() {
@@ -44,7 +44,7 @@ async function createSignedFirebaseToken() {
 
 function mockGoogleJwks(jwk) {
     return async url => {
-        assert.match(String(url), /service_accounts\\/v1\\/jwk\\/securetoken/);
+        assert.match(String(url), /service_accounts\/v1\/jwk\/securetoken/);
         return new Response(JSON.stringify({ keys: [jwk] }), {
             status: 200,
             headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" }
