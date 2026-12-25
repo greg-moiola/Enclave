@@ -165,6 +165,54 @@ test("authenticated approval consumes a frozen plan and forwards it once to Core
 
 
 
+
+
+test("authenticated cancellation permanently blocks a pending confirmation", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes("identitytoolkit.googleapis.com")) {
+      return new Response(JSON.stringify({ users: [{ localId: "uid-cancel", email: "test@example.com", emailVerified: true }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error("Unexpected external fetch: " + input);
+  };
+  try {
+    const conversations = makeNamespace();
+    const conversation = conversations.get(conversations.idFromName("conversation:uid-cancel:conv-cancel"));
+    const confirmationId = "523e4567-e89b-42d3-a456-426614174000";
+    const created = await conversation.fetch("https://conversation.internal/confirmations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        confirmation_id: confirmationId,
+        steps: [{ tool: "send_message", arguments: { recipient_name: "Luca", recipient_uid: "uid-luca", message: "Ciao." }, reason: "Inviare il messaggio." }],
+        content: "Invia Ciao a Luca.",
+        mode: "normal",
+        expires_at: Date.now() + 60_000
+      })
+    });
+    assert.equal(created.status, 201);
+    const env = {
+      FIREBASE_API_KEY: "test-api-key",
+      ALLOWED_ORIGINS: "https://greg-moiola.github.io",
+      ENCLAVE_AI_CONVERSATIONS: conversations,
+      ENCLAVE_AI_LIMITER: { async limit() { return { success: true }; } }
+    };
+    const response = await worker.fetch(new Request("https://gateway.test/v1/confirmations/cancel", {
+      method: "POST",
+      headers: { origin: "https://greg-moiola.github.io", authorization: "Bearer firebase-test-token", "content-type": "application/json" },
+      body: JSON.stringify({ confirmation_id: confirmationId, conversation_id: "conv-cancel" })
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).status, "cancelled");
+    const approval = await conversation.fetch("https://conversation.internal/confirmations/approve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirmation_id: confirmationId, approved: true })
+    });
+    assert.equal(approval.status, 409);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("plan_ready issues a one-time ticket for a calendar event", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
