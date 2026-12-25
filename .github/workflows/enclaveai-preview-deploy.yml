@@ -3,6 +3,7 @@ name: EnclaveAI Preview Deployment
 # Preview deployment trigger marker; no production resources are targeted.
 # [deploy-preview] Refresh preview with verified reminder, calendar and voice-confirmation flows.
 # [deploy-preview] Refresh the isolated Gateway/Core after verified code changes.
+# [deploy-preview] Remove remote TTS and harden planner output parsing.
 
 on:
   workflow_dispatch:
