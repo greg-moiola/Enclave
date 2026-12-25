@@ -11301,7 +11301,7 @@ window.EnclaveAI = Object.freeze({
         if (enclaveAIPendingVoiceConfirmationId) {
             const command = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
                 .toLocaleLowerCase("it").replace(/[.,!?]/g, " ").replace(/\s+/g, " ").trim();
-            const positive = ["si", "confermo", "conferma", "ok", "va bene", "procedi"];
+            const positive = ["si", "confermo", "conferma", "ok", "va bene", "procedi", "si confermo", "ok confermo", "si procedi", "va bene confermo"];
             const negative = ["no", "annulla", "stop", "non confermo", "annulla tutto"];
             if (!positive.includes(command) && !negative.includes(command)) {
                 return "Ho un'operazione in attesa di conferma. Dimmi soltanto confermo oppure annulla.";
