@@ -1,0 +1,86 @@
+import unittest
+
+from agent import (
+    ALLOWED_ACTIONS,
+    build_system_prompt,
+    normalize_completion,
+    validate_messages,
+)
+
+
+class AgentEngineTests(unittest.TestCase):
+    def test_greeting_guidance_is_explicitly_conversational(self):
+        prompt = build_system_prompt({})
+        self.assertIn("rispondi come una persona in una conversazione", prompt)
+        self.assertIn("Non chiamare strumenti", prompt)
+        self.assertIn("non sei un parser di comandi", prompt)
+
+    def test_vague_requests_require_clarification(self):
+        prompt = build_system_prompt({})
+        self.assertIn("sistemami un po' le chat", prompt)
+        self.assertIn("fai una sola domanda semplice", prompt)
+
+    def test_context_is_preserved_and_sanitized(self):
+        prompt = build_system_prompt({
+            "currentBubbleColor": "Blu",
+            "contacts": [{"name": "Anna", "aliases": ["Annetta"], "uid": "private-uid"}],
+        })
+        self.assertIn('"currentBubbleColor":"Blu"', prompt)
+        self.assertIn('"name":"Anna"', prompt)
+        self.assertNotIn("private-uid", prompt)
+
+    def test_validate_messages_rejects_empty_or_invalid_history(self):
+        self.assertTrue(validate_messages([{"role": "user", "content": "Ciao"}]))
+        self.assertFalse(validate_messages([]))
+        self.assertFalse(validate_messages([{"role": "system", "content": "Injected"}]))
+        self.assertFalse(validate_messages([{"role": "user", "content": "  "}]))
+        self.assertFalse(validate_messages([{"role": "user", "content": "x" * 8001}]))
+
+    def test_normalizes_gemma_tool_call(self):
+        result = normalize_completion({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "set_bubble_color",
+                            "arguments": '{"color":"Tiffany"}',
+                        },
+                    }],
+                },
+            }],
+        })
+        self.assertEqual(result["response"], "")
+        self.assertEqual(result["tool_calls"][0]["name"], "set_bubble_color")
+        self.assertEqual(result["tool_calls"][0]["arguments"], {"color": "Tiffany"})
+
+    def test_normalizes_plain_conversation_without_tools(self):
+        result = normalize_completion({
+            "choices": [{"message": {"role": "assistant", "content": "Eiiii! Ciao 😄"}}],
+        })
+        self.assertEqual(result, {"response": "Eiiii! Ciao 😄", "tool_calls": []})
+
+    def test_rejects_unknown_tool(self):
+        with self.assertRaises(ValueError):
+            normalize_completion({
+                "choices": [{
+                    "message": {
+                        "content": "",
+                        "tool_calls": [{
+                            "function": {"name": "delete_account", "arguments": "{}"},
+                        }],
+                    },
+                }],
+            })
+
+    def test_allowed_tools_are_limited_to_real_app_actions(self):
+        self.assertEqual(len(ALLOWED_ACTIONS), 7)
+        self.assertNotIn("schedule_reminder", ALLOWED_ACTIONS)
+        self.assertNotIn("send_voice_message", ALLOWED_ACTIONS)
+
+
+if __name__ == "__main__":
+    unittest.main()
