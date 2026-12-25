@@ -157,6 +157,7 @@ function buildSystemPrompt(context) {
     JSON.stringify({
       currentBubbleColor: typeof context.currentBubbleColor === "string" ? context.currentBubbleColor : "",
       currentNickname: typeof context.currentNickname === "string" ? context.currentNickname : "",
+      futureModeEnabled: context.futureModeEnabled === true,
       bubbleColors: Array.isArray(context.bubbleColors) ? context.bubbleColors.slice(0, 10) : [],
       contacts
     })
