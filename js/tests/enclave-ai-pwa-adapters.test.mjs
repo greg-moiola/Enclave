@@ -8,6 +8,7 @@ function makePwa() {
     const opened = [];
     const sent = [];
     const reminders = [];
+    const calendarEvents = [];
     const adapters = createEnclavePwaActionAdapters({
         listContacts: async () => [{ uid: "uid-luca", name: "Luca", aliases: ["Luca Rossi"] }],
         openChatByUid: async uid => { opened.push(uid); activeUid = uid; },
@@ -18,9 +19,11 @@ function makePwa() {
         verifySentMessage: async (uid, message, result) => ({ verified: uid === "uid-luca" && message === "Ciao!" && result?.messageId === "message-1", reference: "firestore:message-1" }),
         createReminder: async (text, whenMs, key) => { reminders.push({ text, whenMs, key }); return "reminder-1"; },
         verifyReminder: async (text, whenMs, id) => ({ verified: text === "Chiama mamma\nDopo pranzo" && Number.isFinite(whenMs) && id === "reminder-1", reference: "firestore:reminder-1" }),
+        createCalendarEvent: async (event, key) => { calendarEvents.push({ event, key }); return "event-1"; },
+        verifyCalendarEvent: async (event, id) => ({ verified: event.title === "Visita" && id === "event-1", reference: "firestore:event-1" }),
         wait: async () => {}
     });
-    return { adapters, opened, sent, reminders, get draft() { return draft; }, get activeUid() { return activeUid; } };
+    return { adapters, opened, sent, reminders, calendarEvents, get draft() { return draft; }, get activeUid() { return activeUid; } };
 }
 
 test("open_chat resolves the exact UID and verifies the active conversation", async () => {
@@ -76,6 +79,23 @@ test("create_reminder schedules a timezone-aware reminder with an idempotency ke
     assert.equal(pwa.reminders[0].key, key);
     assert.equal(verification.verified, true);
     assert.equal(verification.reference, "firestore:reminder-1");
+});
+
+
+
+test("create_calendar_event stores a timezone-aware event only with a valid ticket", async () => {
+    const pwa = makePwa();
+    const start_at = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const end_at = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+    const key = "423e4567-e89b-42d3-a456-426614174000";
+    const args = { title: "Visita", start_at, end_at, details: "Controllo annuale", location: "Verona" };
+    const result = await pwa.adapters.dispatch("create_calendar_event", args, key);
+    const verification = await pwa.adapters.verify("create_calendar_event", args, result);
+    assert.equal(pwa.calendarEvents.length, 1);
+    assert.equal(pwa.calendarEvents[0].event.title, "Visita");
+    assert.equal(pwa.calendarEvents[0].key, key);
+    assert.equal(verification.verified, true);
+    assert.equal(verification.reference, "firestore:event-1");
 });
 
 test("rejects unknown tools and missing recipient identity", async () => {
