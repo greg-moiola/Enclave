@@ -19,6 +19,7 @@ TOOL_POLICIES: dict[str, ToolPolicy] = {
     "prepare_message": ToolPolicy("prepare_message", "low", "messages.draft", False),
     "send_message": ToolPolicy("send_message", "medium", "messages.send", True),
     "create_reminder": ToolPolicy("create_reminder", "medium", "reminders.write", True),
+    "create_calendar_event": ToolPolicy("create_calendar_event", "medium", "calendar.write", True),
     "delete_conversation": ToolPolicy("delete_conversation", "high", "conversations.delete", True),
 }
 
