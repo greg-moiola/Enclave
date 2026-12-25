@@ -1601,14 +1601,25 @@ function createEnclaveSettingsPanel() {
         refresh.className = "settings-feature-refresh";
         refresh.textContent = "Aggiorna";
         toolbar.append(back, add, refresh);
+        featureDetail.className = "settings-feature-detail " + (type === "calendar" ? "is-calendar" : "is-reminders");
+        const hero = document.createElement("div");
+        hero.className = "settings-feature-hero";
+        const heroIcon = document.createElement("div");
+        heroIcon.className = "settings-feature-hero-icon";
+        heroIcon.setAttribute("aria-hidden", "true");
+        heroIcon.textContent = type === "calendar" ? "▦" : "◷";
+        const heroCopy = document.createElement("div");
+        heroCopy.className = "settings-feature-hero-copy";
         const heading = document.createElement("h3");
         heading.className = "settings-feature-detail-title";
-        heading.textContent = type === "calendar" ? "Enclave Calendar" : "Enclave Reminder";
+        heading.textContent = type === "calendar" ? "Il tuo calendario" : "I tuoi promemoria";
         const description = document.createElement("p");
         description.className = "settings-feature-detail-description";
         description.textContent = type === "calendar"
-            ? "I tuoi eventi salvati su Enclave, in ordine cronologico."
-            : "Tutti i promemoria personali che hai programmato.";
+            ? "Tutti gli appuntamenti e gli eventi, in un unico posto."
+            : "Le cose importanti da ricordare, al momento giusto.";
+        heroCopy.append(heading, description);
+        hero.append(heroIcon, heroCopy);
         const status = document.createElement("p");
         status.className = "settings-feature-detail-status";
         status.setAttribute("role", "status");
@@ -1784,7 +1795,7 @@ function createEnclaveSettingsPanel() {
             }
         }
         refresh.addEventListener("click", () => void loadFeatureDetail());
-        featureDetail.append(toolbar, heading, description, form, status, list);
+        featureDetail.append(toolbar, hero, status, form, list);
         featureGrid.classList.add("hidden");
         featureDetail.classList.remove("hidden");
         openSettingsSubpage(featureDetail, type === "calendar" ? "Enclave Calendar" : "Enclave Reminder");
