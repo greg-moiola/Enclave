@@ -17,7 +17,7 @@ function makePwa() {
         sendMessageByUid: async (uid, message, key) => { sent.push({ uid, message, key }); return { chatId: "chat-1", messageId: "message-1" }; },
         verifySentMessage: async (uid, message, result) => ({ verified: uid === "uid-luca" && message === "Ciao!" && result?.messageId === "message-1", reference: "firestore:message-1" }),
         createReminder: async (text, whenMs, key) => { reminders.push({ text, whenMs, key }); return "reminder-1"; },
-        verifyReminder: async (text, whenMs, id) => ({ verified: text === "Chiama mamma\\nDopo pranzo" && Number.isFinite(whenMs) && id === "reminder-1", reference: "firestore:reminder-1" }),
+        verifyReminder: async (text, whenMs, id) => ({ verified: text === "Chiama mamma\nDopo pranzo" && Number.isFinite(whenMs) && id === "reminder-1", reference: "firestore:reminder-1" }),
         wait: async () => {}
     });
     return { adapters, opened, sent, reminders, get draft() { return draft; }, get activeUid() { return activeUid; } };
