@@ -10956,6 +10956,7 @@ function attachEnclaveAIResultControls(bubble, result, originalRequest) {
         const labels = {
             "messages.send": "Autorizza l'invio dei messaggi",
             "reminders.write": "Autorizza la gestione dei promemoria",
+            "calendar.write": "Autorizza la creazione di eventi nel calendario",
             "conversations.delete": "Autorizza la gestione delle conversazioni",
             "users.read": "Autorizza la ricerca degli utenti",
             "chats.open": "Autorizza l'apertura delle chat",
