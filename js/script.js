@@ -8995,6 +8995,20 @@ async function sendPrivateMessageByUid(contactUid, text, idempotencyKey = null) 
     return { chatId, messageId: messageReference.id, duplicate: false };
 }
 
+async function verifyScheduledReminder(expectedText, expectedWhenMs, dispatchResult) {
+    const currentUser = auth.currentUser;
+    const reminderId = typeof dispatchResult === "string" ? dispatchResult : dispatchResult?.id;
+    if (!currentUser || typeof reminderId !== "string" || !reminderId) return { verified: false };
+    const reference = doc(db, "scheduledItems", reminderId);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return { verified: false };
+    const data = snapshot.data();
+    const actualWhen = data.sendAt?.toMillis ? data.sendAt.toMillis() : new Date(data.sendAt).getTime();
+    if (data.ownerUid !== currentUser.uid || data.kind !== "reminder" || data.text !== expectedText ||
+        !Number.isFinite(actualWhen) || Math.abs(actualWhen - expectedWhenMs) > 1000) return { verified: false };
+    return { verified: true, reference: "firestore:scheduledItems/" + reminderId };
+}
+
 async function verifyPrivateMessageByUid(contactUid, expectedText, dispatchResult) {
     const currentUser = auth.currentUser;
     const messageId = dispatchResult?.messageId;
@@ -9012,7 +9026,9 @@ async function verifyPrivateMessageByUid(contactUid, expectedText, dispatchResul
 window.EnclaveMessaging = Object.freeze({
     listContacts: listVoiceContacts,
     sendPrivateMessage: sendPrivateMessageByUid,
-    verifyPrivateMessage: verifyPrivateMessageByUid
+    verifyPrivateMessage: verifyPrivateMessageByUid,
+    createReminder: (text, whenMs, idempotencyKey) => createScheduledItem({ kind: "reminder", text, whenMs, idempotencyKey }),
+    verifyReminder: verifyScheduledReminder
 });
 
 // Adapter DOM ristretto: il Gateway può richiamare soltanto chat private già esistenti
@@ -9033,7 +9049,9 @@ const enclaveAIPwaActions = createEnclavePwaActionAdapters({
     },
     getDraft: () => messageInput?.value || "",
     sendMessageByUid: (uid, message, idempotencyKey) => window.EnclaveMessaging.sendPrivateMessage(uid, message, idempotencyKey),
-    verifySentMessage: (uid, message, dispatchResult) => window.EnclaveMessaging.verifyPrivateMessage(uid, message, dispatchResult)
+    verifySentMessage: (uid, message, dispatchResult) => window.EnclaveMessaging.verifyPrivateMessage(uid, message, dispatchResult),
+    createReminder: (text, whenMs, idempotencyKey) => window.EnclaveMessaging.createReminder(text, whenMs, idempotencyKey),
+    verifyReminder: (text, whenMs, dispatchResult) => window.EnclaveMessaging.verifyReminder(text, whenMs, dispatchResult)
 });
 
 window.EnclaveAIClientAdapters = Object.freeze({
@@ -9236,7 +9254,7 @@ async function summarizeMessagesForVoice(lines) {
 }
 
 // Messaggi programmati e promemoria: li invia il Worker enclave-scheduler.
-async function createScheduledItem({ kind, contactUid, recipientName, text, whenMs }) {
+async function createScheduledItem({ kind, contactUid, recipientName, text, whenMs, idempotencyKey = null }) {
     const currentUser = auth.currentUser;
     if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
     const message = String(text || "").trim();
@@ -9256,6 +9274,23 @@ async function createScheduledItem({ kind, contactUid, recipientName, text, when
         data.recipientUid = contactUid;
         data.recipientName = recipientName || "";
         data.chatId = createChatId(currentUser.uid, contactUid);
+    }
+    const stableId = typeof idempotencyKey === "string" && /^[a-f0-9-]{36}$/i.test(idempotencyKey)
+        ? idempotencyKey : null;
+    if (stableId) {
+        const stableReference = doc(db, "scheduledItems", stableId);
+        const existing = await getDoc(stableReference);
+        if (existing.exists()) {
+            const previous = existing.data();
+            const previousWhen = previous.sendAt?.toMillis ? previous.sendAt.toMillis() : new Date(previous.sendAt).getTime();
+            if (previous.ownerUid !== currentUser.uid || previous.kind !== kind || previous.text !== message ||
+                !Number.isFinite(previousWhen) || Math.abs(previousWhen - whenMs) > 1000) {
+                throw new Error("La chiave idempotenza è già associata a un altro promemoria.");
+            }
+            return stableReference.id;
+        }
+        await setDoc(stableReference, data);
+        return stableReference.id;
     }
     const reference = await addDoc(collection(db, "scheduledItems"), data);
     return reference.id;
