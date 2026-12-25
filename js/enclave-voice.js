@@ -2429,7 +2429,7 @@ import { parseEnclaveWakePrefix, shouldPromptForWake } from "./enclave-voice-wak
     get lastTranscript() { return state.lastTranscript; },
     get lastError() { return state.lastError; },
     get capabilities() {
-      return { mediaRecorder: !!window.MediaRecorder, transcription: !!window.EnclaveAI?.transcribeFromVoice, speechSynthesis: speechAvailable, remoteTTS: typeof window.EnclaveAI?.speakFromVoice === "function", secureContext: !!window.isSecureContext };
+      return { mediaRecorder: !!window.MediaRecorder, transcription: !!window.EnclaveAI?.transcribeFromVoice, speechSynthesis: speechAvailable, secureContext: !!window.isSecureContext };
     }
   });
   }
