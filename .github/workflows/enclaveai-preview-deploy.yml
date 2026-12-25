@@ -1,5 +1,6 @@
 name: EnclaveAI Preview Deployment
 # Deployment runs only for an explicit [deploy-preview] commit or manual dispatch.
+# Preview deployment trigger marker; no production resources are targeted.
 
 on:
   workflow_dispatch:
