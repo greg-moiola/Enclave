@@ -140,7 +140,7 @@ export function createEnclaveAIRuntime({
             ).slice(-12);
             let actionsExecuted = 0;
             let lastOutcomes = [];
-            const seenActionKeys = new Set();
+            const actionResults = new Map();
 
             for (let round = 0; round < Math.max(1, Math.min(3, maxActionRounds)); round++) {
                 const result = await request(messages);
@@ -157,12 +157,12 @@ export function createEnclaveAIRuntime({
                 lastOutcomes = [];
                 for (const action of proposed) {
                     const actionKey = JSON.stringify([action?.name, action?.args || {}]);
-                    if (seenActionKeys.has(actionKey)) {
-                        lastOutcomes.push({ ok: true, duplicate: true, message: "Questa azione è già stata eseguita in questa richiesta; non la ripeto." });
+                    if (actionResults.has(actionKey)) {
+                        lastOutcomes.push(actionResults.get(actionKey));
                         continue;
                     }
-                    seenActionKeys.add(actionKey);
                     const outcome = await executeAction(action, context);
+                    actionResults.set(actionKey, outcome);
                     lastOutcomes.push(outcome);
                     if (outcome.ok && !outcome.cancelled) actionsExecuted++;
                     if (!outcome.ok || outcome.cancelled || outcome.clarification) break;
