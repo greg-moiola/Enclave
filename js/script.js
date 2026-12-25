@@ -8678,6 +8678,62 @@ async function setMyNickname(newNickname) {
 }
 
 // Messaggi programmati e promemoria: li invia il Worker enclave-scheduler.
+async function createEnclaveCalendarEvent({ title, startAt, location = "", details = "" }) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    const eventTitle = String(title || "").trim();
+    const when = startAt instanceof Date ? startAt : new Date(startAt);
+    if (!eventTitle || eventTitle.length > 180 || !Number.isFinite(when.getTime()) || when.getTime() <= Date.now()) {
+        throw new Error("Dati dell'evento non validi.");
+    }
+    const reference = await addDoc(collection(db, "users", user.uid, "enclaveCalendar"), {
+        title: eventTitle,
+        details: String(details || "").trim().slice(0, 1200),
+        location: String(location || "").trim().slice(0, 300),
+        startAt: when,
+        endAt: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+    });
+    return { id: reference.id };
+}
+
+async function listEnclaveCalendarEvents() {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    const snapshot = await getDocs(query(
+        collection(db, "users", user.uid, "enclaveCalendar"),
+        where("startAt", ">=", new Date(Date.now() - 86400000)),
+        orderBy("startAt", "asc"),
+        limit(50)
+    ));
+    return snapshot.docs.map(item => {
+        const data = item.data();
+        const date = data.startAt?.toDate ? data.startAt.toDate() : new Date(data.startAt);
+        return {
+            id: item.id,
+            title: String(data.title || "Evento senza titolo").slice(0, 180),
+            when: Number.isFinite(date.getTime()) ? date.toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" }) : "Data non disponibile",
+            location: String(data.location || "").slice(0, 120)
+        };
+    });
+}
+
+async function createEnclaveAIReminder({ text, whenMs }) {
+    return { id: await createScheduledItem({ kind: "reminder", text, whenMs }) };
+}
+
+async function listEnclaveAIReminders() {
+    const items = await listScheduledItems();
+    return items.filter(item => item.kind === "reminder" && item.whenMs >= Date.now())
+        .slice(0, 50)
+        .map(item => ({
+            id: item.id,
+            text: String(item.text || "Promemoria").slice(0, 400),
+            when: item.whenMs ? new Date(item.whenMs).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" }) : "Data non disponibile"
+        }));
+}
+
 async function createScheduledItem({ kind, contactUid, recipientName, text, whenMs, idempotencyKey = null }) {
     const currentUser = auth.currentUser;
     if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
@@ -10539,6 +10595,10 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         },
         sendMessage: (uid, message, idempotencyKey) => sendPrivateMessageByUid(uid, message, idempotencyKey),
         setFutureMode: enabled => window.EnclaveFutureMode?.setEnabled(enabled),
+        createCalendarEvent: createEnclaveCalendarEvent,
+        listCalendarEvents: listEnclaveCalendarEvents,
+        createReminder: createEnclaveAIReminder,
+        listReminders: listEnclaveAIReminders,
         getFutureMode: () => document.body.classList.contains("enclave-future-mode"),
         verifyMessage: (uid, message, result) => verifyPrivateMessageByUid(uid, message, result)
     }
