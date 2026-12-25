@@ -29,6 +29,18 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(result.allowed)
         self.assertEqual(result.reason, "CONFIRMATION_REQUIRED")
 
+    def test_calendar_write_requires_permission_and_confirmation(self):
+        denied = evaluate_tool("create_calendar_event", set(), target_is_unambiguous=True)
+        self.assertFalse(denied.allowed)
+        self.assertEqual(denied.reason, "PERMISSION_NOT_GRANTED")
+        pending = evaluate_tool("create_calendar_event", {"calendar.write"}, target_is_unambiguous=True)
+        self.assertFalse(pending.allowed)
+        self.assertTrue(pending.requires_confirmation)
+        approved = evaluate_tool(
+            "create_calendar_event", {"calendar.write"}, target_is_unambiguous=True, explicit_confirmation=True
+        )
+        self.assertTrue(approved.allowed)
+
     def test_explicitly_confirmed_action_can_pass_policy(self):
         result = evaluate_tool(
             "send_message",
