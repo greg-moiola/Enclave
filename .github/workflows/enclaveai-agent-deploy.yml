@@ -7,7 +7,6 @@ on:
     paths:
       - "workers/enclave-ai-agent/**"
       - "workers/enclave-ai-engine/**"
-      - ".github/workflows/enclaveai-agent-deploy.yml"
   workflow_dispatch:
 
 permissions:
