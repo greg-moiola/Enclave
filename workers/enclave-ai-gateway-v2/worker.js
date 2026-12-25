@@ -266,6 +266,11 @@ async function handleConfirmationApproval(request, env, cors) {
   catch { return json({ error: { code: "INVALID_ENGINE_RESPONSE" } }, 502, cors); }
   if (!coreResponse.ok) return json(result, coreResponse.status, cors);
 
+  if (coreResponse.ok && result.status === "plan_ready") {
+    try { await issueClientActionTickets(conversationStub, corePayload.conversation_id, corePayload.request_id, result); }
+    catch { return json({ error: { code: "CLIENT_ACTION_TICKET_STORE_UNAVAILABLE" } }, 503, cors); }
+  }
+
   try {
     await conversationStub.fetch("https://conversation.internal/append", {
       method: "POST",
@@ -282,7 +287,7 @@ async function handleConfirmationApproval(request, env, cors) {
 
 async function issueClientActionTickets(conversationStub, conversationId, requestId, result) {
   if (result?.status !== "plan_ready" || !Array.isArray(result.plan?.steps) || !result.plan.steps.length) return;
-  const allowedTools = new Set(["open_chat", "prepare_message"]);
+  const allowedTools = new Set(["open_chat", "prepare_message", "send_message"]);
   const steps = result.plan.steps;
   const valid = steps.every((step) => {
     if (!step || !allowedTools.has(step.tool) || !step.arguments || typeof step.arguments !== "object" || Array.isArray(step.arguments)) return false;
@@ -297,7 +302,7 @@ async function issueClientActionTickets(conversationStub, conversationId, reques
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index];
     const args = { recipient_uid: step.arguments.recipient_uid, recipient_name: step.arguments.recipient_name };
-    if (step.tool === "prepare_message") args.message = step.arguments.message;
+    if (step.tool === "prepare_message" || step.tool === "send_message") args.message = step.arguments.message;
     const ticketId = crypto.randomUUID();
     const expiresAt = Date.now() + 2 * 60 * 1000;
     const stored = await conversationStub.fetch("https://conversation.internal/actions", {
