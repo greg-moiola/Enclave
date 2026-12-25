@@ -287,7 +287,7 @@ async function handleConfirmationApproval(request, env, cors) {
 
 async function issueClientActionTickets(conversationStub, conversationId, requestId, result) {
   if (result?.status !== "plan_ready" || !Array.isArray(result.plan?.steps) || !result.plan.steps.length) return;
-  const allowedTools = new Set(["open_chat", "prepare_message", "send_message", "create_reminder"]);
+  const allowedTools = new Set(["open_chat", "prepare_message", "send_message", "create_reminder", "create_calendar_event"]);
   const steps = result.plan.steps;
   const valid = steps.every((step) => {
     if (!step || !allowedTools.has(step.tool) || !step.arguments || typeof step.arguments !== "object" || Array.isArray(step.arguments)) return false;
@@ -301,6 +301,10 @@ async function issueClientActionTickets(conversationStub, conversationId, reques
         (typeof step.arguments.title !== "string" || !step.arguments.title.trim() ||
          typeof step.arguments.when !== "string" || !step.arguments.when.trim() ||
          (step.arguments.details !== undefined && typeof step.arguments.details !== "string"))) return false;
+    if (step.tool === "create_calendar_event" &&
+        (typeof step.arguments.title !== "string" || !step.arguments.title.trim() ||
+         typeof step.arguments.start_at !== "string" || !step.arguments.start_at.trim() ||
+         ["end_at", "details", "location"].some((key) => step.arguments[key] !== undefined && typeof step.arguments[key] !== "string"))) return false;
     return true;
   });
   if (!valid) {
@@ -318,6 +322,13 @@ async function issueClientActionTickets(conversationStub, conversationId, reques
       args.title = step.arguments.title;
       args.when = step.arguments.when;
       if (typeof step.arguments.details === "string") args.details = step.arguments.details;
+    }
+    if (step.tool === "create_calendar_event") {
+      args.title = step.arguments.title;
+      args.start_at = step.arguments.start_at;
+      for (const key of ["end_at", "details", "location"]) {
+        if (typeof step.arguments[key] === "string") args[key] = step.arguments[key];
+      }
     }
     const ticketId = crypto.randomUUID();
     const expiresAt = Date.now() + 2 * 60 * 1000;
