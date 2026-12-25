@@ -1,4 +1,5 @@
 import json
+import time
 from urllib.parse import urlparse
 
 from workers import Response, WorkerEntrypoint
@@ -76,6 +77,7 @@ class Default(WorkerEntrypoint):
         ]
 
         try:
+            inference_started = time.perf_counter()
             raw_result = await self.env.AI.run(
                 MODEL_ID,
                 {
@@ -88,6 +90,8 @@ class Default(WorkerEntrypoint):
                     "max_completion_tokens": 2000,
                 },
             )
+            inference_ms = round((time.perf_counter() - inference_started) * 1000)
+            print(f"EnclaveAI inference completed in {inference_ms} ms")
             result = raw_result.to_py() if hasattr(raw_result, "to_py") else raw_result
             return json_response(normalize_completion(result))
         except Exception as error:
