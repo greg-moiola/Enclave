@@ -7067,3 +7067,30 @@ button > svg {
     #enclaveSettingsOverlay .settings-feature-add,
     #enclaveSettingsOverlay .settings-feature-create-submit { transition: none; }
 }
+
+
+/* Etichetta AI: badge compatto e curato sotto la bolla del messaggio. */
+.message-via-ai {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: fit-content;
+    max-width: calc(100% - 12px);
+    margin: 5px 8px 1px;
+    padding: 4px 9px;
+    border: 1px solid color-mix(in srgb, var(--enclave-own-bubble, #2878d0) 26%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--enclave-own-bubble, #2878d0) 10%, #ffffff);
+    color: color-mix(in srgb, var(--enclave-own-bubble, #2878d0) 82%, #26313e);
+    font-size: 10px;
+    font-weight: 650;
+    line-height: 1.35;
+    letter-spacing: .015em;
+    box-shadow: 0 1px 4px rgba(20, 35, 55, .07);
+}
+.message-via-ai::before {
+    content: "✦";
+    font-size: 10px;
+    line-height: 1;
+    opacity: .9;
+}
