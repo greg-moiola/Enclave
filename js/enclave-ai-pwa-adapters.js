@@ -1,5 +1,5 @@
 // Narrow PWA-side adapters for Gateway-approved chat, draft and confirmed send actions.
-const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message", "create_reminder"]);
+const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message", "create_reminder", "create_calendar_event"]);
 
 function normalize(value) {
     return String(value || "").normalize("NFD")
@@ -17,12 +17,15 @@ export function createEnclavePwaActionAdapters({
     verifySentMessage,
     createReminder,
     verifyReminder,
+    createCalendarEvent,
+    verifyCalendarEvent,
     wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
     timeoutMs = 3000
 } = {}) {
     if ([listContacts, openChatByUid, getActiveChatUid, setDraft, getDraft].some(fn => typeof fn !== "function") ||
         (typeof sendMessageByUid !== "function") || (typeof verifySentMessage !== "function") ||
-        (typeof createReminder !== "function") || (typeof verifyReminder !== "function")) {
+        (typeof createReminder !== "function") || (typeof verifyReminder !== "function") ||
+        (typeof createCalendarEvent !== "function") || (typeof verifyCalendarEvent !== "function")) {
         throw new Error("Adattatori PWA EnclaveAI incompleti.");
     }
 
@@ -51,6 +54,25 @@ export function createEnclavePwaActionAdapters({
     return Object.freeze({
         async dispatch(tool, args, idempotencyKey) {
             if (!ALLOWED_TOOLS.has(tool)) throw new Error("Azione PWA non consentita.");
+            if (tool === "create_calendar_event") {
+                const title = typeof args.title === "string" ? args.title.trim() : "";
+                const startAt = typeof args.start_at === "string" ? args.start_at.trim() : "";
+                const endAt = typeof args.end_at === "string" ? args.end_at.trim() : "";
+                const details = typeof args.details === "string" ? args.details.trim() : "";
+                const location = typeof args.location === "string" ? args.location.trim() : "";
+                const startMs = Date.parse(startAt);
+                const endMs = endAt ? Date.parse(endAt) : null;
+                const zoned = value => /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
+                if (!title || title.length > 180 || details.length > 1200 || location.length > 300 ||
+                    !zoned(startAt) || !Number.isFinite(startMs) || startMs < Date.now() + 15000 ||
+                    (endAt && (!zoned(endAt) || !Number.isFinite(endMs) || endMs <= startMs))) {
+                    throw new Error("Titolo o date dell'evento non validi.");
+                }
+                if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
+                    throw new Error("Chiave idempotenza dell'evento non valida.");
+                }
+                return createCalendarEvent({ title, start_at: startAt, end_at: endAt, details, location }, idempotencyKey);
+            }
             if (tool === "create_reminder") {
                 const title = typeof args.title === "string" ? args.title.trim() : "";
                 const details = typeof args.details === "string" ? args.details.trim() : "";
@@ -88,6 +110,15 @@ export function createEnclavePwaActionAdapters({
         },
 
         async verify(tool, args, dispatchResult) {
+            if (tool === "create_calendar_event") {
+                return verifyCalendarEvent({
+                    title: args.title,
+                    start_at: args.start_at,
+                    end_at: args.end_at || "",
+                    details: args.details || "",
+                    location: args.location || ""
+                }, dispatchResult);
+            }
             if (tool === "create_reminder") {
                 const title = typeof args.title === "string" ? args.title.trim() : "";
                 const details = typeof args.details === "string" ? args.details.trim() : "";
