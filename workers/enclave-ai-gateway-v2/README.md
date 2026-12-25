@@ -1,30 +1,54 @@
 # EnclaveAI Gateway v2
 
-Isolated public edge gateway for the new Python Agent Engine. It is not deployed and does not replace the existing production Gateway.
+Isolated public edge Gateway for the new Python Agent Engine. This is a separate preview service; it does not replace or modify the existing production Gateway.
+
+## Request path
+
+- Enclave text and voice reasoning both use the same frontend Gateway client.
+- The Gateway validates the browser origin, Firebase ID token, verified account status, payload size and rate limits.
+- It derives the user UID from Firebase verification; browser-supplied identity and history are not trusted.
+- A per-user Durable Object stores bounded conversation history and one-time confirmation/action records.
+- The Gateway calls the Python Core only through the `ENCLAVE_AI_ENGINE` Service Binding.
+- The Python Core has no public workers.dev endpoint.
 
 ## Required bindings and configuration
 
-- Service Binding: ENCLAVE_AI_ENGINE -> enclave-ai-engine.
-- Durable Object binding: ENCLAVE_AI_CONVERSATIONS -> EnclaveConversationStore (SQLite-backed migration `v1`).
-- FIREBASE_API_KEY: Firebase project's existing Web API key, configured as a Worker variable.
-- FIREBASE_PROJECT_ID: `enclave-v2` (public project identifier, not a secret).
-- GATEWAY_SHARED_SECRET: random secret configured independently as a secret on Gateway and Core; never commit it.
-- ALLOWED_ORIGINS: comma-separated exact browser origins. The initial config includes the Enclave GitHub Pages origin only.
+- Service Binding: `ENCLAVE_AI_ENGINE` -> `enclave-ai-engine`.
+- Durable Object binding: `ENCLAVE_AI_CONVERSATIONS` -> `EnclaveConversationStore` (SQLite migration `v1`).
+- Rate Limiting binding: `ENCLAVE_AI_LIMITER`.
+- `FIREBASE_API_KEY`: Firebase Web API key, configured as a Worker secret.
+- `FIREBASE_PROJECT_ID`: `enclave-v2` (public project identifier).
+- `GATEWAY_SHARED_SECRET`: a fresh random secret configured on both Gateway and Core.
+- `ALLOWED_ORIGINS`: exact browser origins permitted to call the Gateway.
 
-The Gateway verifies Firebase ID tokens through Firebase Identity Toolkit, rejects disabled or unverified accounts, derives the UID from Firebase's response (never from browser input), and calls the Core through a Service Binding. Client-supplied conversation history is never trusted. A per-user Durable Object stores the last eight messages for each conversation for up to 30 days and supplies them to the Core. The Gateway uses an idempotency window to avoid duplicate history writes.
+The Core must be deployed before this Gateway. Do not expose the Core through workers.dev or a public route.
 
-## User permission consent
+## Security and action flow
 
-The authenticated Gateway exposes:
+- Firebase ID tokens are verified through Identity Toolkit; disabled and unverified accounts are rejected.
+- Permission grants are stored per UID, expire after 30 days and can be revoked.
+- High-impact action plans require explicit approval; confirmation records are bound to the conversation and consumed once.
+- Client-side action tickets are short-lived, bound to the authenticated user and conversation, and claimable once.
+- Only the currently supported client adapters (`open_chat` and `prepare_message`) receive tickets. Message sending is not performed by the draft adapter.
+- Unsupported plans fail closed. There is no automatic fallback to the legacy chat model.
 
-- `GET /v1/permissions`: list active grants for the signed-in Firebase UID.
-- `POST /v1/permissions`: grant one allowlisted permission with the exact body `{"permission":"users.read","consent":true}`.
-- `DELETE /v1/permissions?permission=users.read`: revoke one grant.
+## Preview deployment
 
-Grants are isolated in a separate per-user Durable Object instance, expire after 30 days, and are loaded by the Gateway into the Python Core request. The browser cannot submit `granted_permissions` or elevate its own Core request. The endpoint requires an authenticated, verified Firebase account and an allowed Enclave origin. The consent endpoint is an API foundation only: do not expose it to the UI until a clear permission explanation and deliberate user action are implemented. High-impact actions still require a separate confirmation; that confirmation flow is not implemented yet, so those actions remain blocked.
+A manual GitHub Actions workflow deploys the isolated Core first, provisions a fresh shared secret, then deploys the Gateway and configures the Firebase Web API key.
 
-## Rate limiting and deployment gate
+Repository Actions secrets required:
+- `CLOUDFLARE_API_TOKEN`: token authorized to deploy Workers and configure their secrets/bindings.
+- `FIREBASE_API_KEY`: the existing Firebase project's Web API key.
 
-The Gateway uses Cloudflare's Rate Limiting binding for separate per-IP and per-user keys (30 requests per 60 seconds). Cloudflare documents these counters as approximate and local to each Cloudflare location, not a strict global quota. If Enclave later requires a strict worldwide cap, replace or supplement this with a Durable Object limiter. Test the binding, Firebase verification request and private Service Binding before connecting the Enclave frontend.
+The workflow is manual-only; ordinary pushes do not deploy Workers. Its Gateway health check confirms that the public edge is responding, not that every agent capability is complete.
 
-The Core must keep workers.dev disabled. Do not expose its internal endpoint publicly.
+## Remaining acceptance gates
+
+- End-to-end Gateway-to-Core model request with real Firebase authentication.
+- Frontend confirmation UI and full multi-step action acceptance tests.
+- Production Enclave tool adapters and verified outcomes.
+- Consent-aware persistent memory with user review/delete controls.
+- Full Normal Mode and Future Mode voice acceptance tests, including STT/TTS transport.
+- Calendar, reminder and other Enclave-specific integrations.
+
+Do not retire or modify the existing production Workers until the new preview passes these gates.
