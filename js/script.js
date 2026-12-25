@@ -9118,6 +9118,7 @@ window.EnclaveAIClientAdapters = Object.freeze({
 
 // Unico punto d'ingresso per testo e voce: nessun fallback al vecchio Worker Groq.
 const enclaveAIGatewayConversationId = crypto.randomUUID();
+let enclaveAIPendingVoiceConfirmationId = null;
 const enclaveAIGatewayClient = createEnclaveAIGatewayClient({
     gatewayUrl: ENCLAVE_AI_GATEWAY_URL,
     getIdToken: async () => {
@@ -10950,6 +10951,10 @@ function attachEnclaveAIResultControls(bubble, result, originalRequest) {
             const completed = await enclaveAIGatewayClient.confirm(confirmationId);
             return { ...completed, originalRequest };
         });
+        addEnclaveAIControl(bubble, "Annulla operazione", async () => {
+            const cancelled = await enclaveAIGatewayClient.cancelConfirmation(confirmationId);
+            return { ...cancelled, originalRequest };
+        });
         return;
     }
     if (result?.status === "permission_required" && result.requiredPermission) {
@@ -11293,6 +11298,38 @@ window.EnclaveAI = Object.freeze({
         if (!message) throw new Error("Non ho ricevuto una richiesta vocale valida.");
         if (enclaveAIWaiting) throw new Error("EnclaveAI sta già elaborando un'altra richiesta. Attendi un momento.");
 
+        if (enclaveAIPendingVoiceConfirmationId) {
+            const command = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                .toLocaleLowerCase("it").replace(/[.,!?]/g, " ").replace(/\s+/g, " ").trim();
+            const positive = ["si", "confermo", "conferma", "ok", "va bene", "procedi"];
+            const negative = ["no", "annulla", "stop", "non confermo", "annulla tutto"];
+            if (!positive.includes(command) && !negative.includes(command)) {
+                return "Ho un'operazione in attesa di conferma. Dimmi soltanto confermo oppure annulla.";
+            }
+            const pendingId = enclaveAIPendingVoiceConfirmationId;
+            enclaveAIWaiting = true;
+            try {
+                if (positive.includes(command)) {
+                    const completed = await enclaveAIGatewayClient.confirm(pendingId);
+                    enclaveAIPendingVoiceConfirmationId = null;
+                    const answer = completed.answer || "Operazione completata.";
+                    enclaveAIHistory.push({ role: "user", content: message }, { role: "assistant", content: answer });
+                    enclaveAIHistory = enclaveAIHistory.slice(-12);
+                    return answer;
+                }
+                const cancelled = await enclaveAIGatewayClient.cancelConfirmation(pendingId);
+                enclaveAIPendingVoiceConfirmationId = null;
+                enclaveAIHistory.push({ role: "user", content: message }, { role: "assistant", content: cancelled.answer });
+                enclaveAIHistory = enclaveAIHistory.slice(-12);
+                return cancelled.answer;
+            } catch (error) {
+                enclaveAIPendingVoiceConfirmationId = pendingId;
+                throw error;
+            } finally {
+                enclaveAIWaiting = false;
+            }
+        }
+
         const user = auth.currentUser;
         if (!user || !user.emailVerified) {
             throw new Error("Devi accedere a Enclave con un account verificato per utilizzare EnclaveAI.");
@@ -11310,7 +11347,10 @@ window.EnclaveAI = Object.freeze({
             const agentResult = await enclaveAIGatewayClient.chat(message);
             answer = agentResult.answer;
             if (agentResult.status === "awaiting_confirmation") {
-                answer += " Apri la chat EnclaveAI per confermare l’operazione prima che venga eseguita.";
+                enclaveAIPendingVoiceConfirmationId = agentResult.raw?.confirmation?.id || null;
+                answer += enclaveAIPendingVoiceConfirmationId
+                    ? " Se vuoi procedere, dì confermo. Per annullare, dì annulla."
+                    : " Apri la chat EnclaveAI per confermare l’operazione prima che venga eseguita.";
             } else if (agentResult.status === "permission_required") {
                 answer += " L’autorizzazione può essere concessa dalla chat EnclaveAI.";
             }
