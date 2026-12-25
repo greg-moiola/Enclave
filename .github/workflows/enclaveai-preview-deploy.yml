@@ -1,0 +1,93 @@
+name: EnclaveAI Preview Deployment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: enclaveai-preview-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ec98c2097e839b580c2bf81b6db838c5
+      FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: enclaveai-architecture
+
+      - name: Validate deployment credentials
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret."; exit 1; }
+          test -n "$FIREBASE_API_KEY" || { echo "::error::Add the FIREBASE_API_KEY repository secret."; exit 1; }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Prepare a fresh private Gateway-to-Core secret
+        id: shared-secret
+        shell: bash
+        run: |
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$secret"
+          echo "value=$secret" >> "$GITHUB_OUTPUT"
+
+      - name: Install Python Worker toolchain
+        working-directory: workers/enclave-ai-engine
+        run: uv sync --group dev
+
+      - name: Deploy private Python Core
+        working-directory: workers/enclave-ai-engine
+        run: uv run pywrangler deploy
+
+      - name: Configure private Core shared secret
+        working-directory: workers/enclave-ai-engine
+        env:
+          SHARED_SECRET: ${{ steps.shared-secret.outputs.value }}
+        shell: bash
+        run: printf '%s' "$SHARED_SECRET" | uv run pywrangler secret put GATEWAY_SHARED_SECRET
+
+      - name: Deploy public Gateway
+        working-directory: workers/enclave-ai-gateway-v2
+        run: npx --yes wrangler@4 deploy --config wrangler.jsonc
+
+      - name: Configure Gateway shared secret
+        working-directory: workers/enclave-ai-gateway-v2
+        env:
+          SHARED_SECRET: ${{ steps.shared-secret.outputs.value }}
+        shell: bash
+        run: printf '%s' "$SHARED_SECRET" | npx --yes wrangler@4 secret put GATEWAY_SHARED_SECRET --config wrangler.jsonc
+
+      - name: Configure Gateway Firebase Web API key
+        working-directory: workers/enclave-ai-gateway-v2
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+        shell: bash
+        run: printf '%s' "$FIREBASE_API_KEY" | npx --yes wrangler@4 secret put FIREBASE_API_KEY --config wrangler.jsonc
+
+      - name: Verify public Gateway health
+        shell: bash
+        run: |
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error https://enclave-ai-gateway-v2.gpvyw7wnf8.workers.dev/health; then
+              echo
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Gateway health check did not succeed."
+          exit 1
