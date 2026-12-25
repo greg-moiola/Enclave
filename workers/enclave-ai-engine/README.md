@@ -1,50 +1,52 @@
 # EnclaveAI Python Agent Engine
 
-Private Python Worker for the EnclaveAI rebuild. This directory is isolated from the existing Enclave frontend and legacy production Workers.
+Private Python Worker for the EnclaveAI rebuild. It is isolated from the existing Enclave frontend and legacy production Workers.
 
-## Current slice
+## Runtime contract
 
-- Versioned internal request/response contract.
-- Strict payload and context validation.
-- Gemma 4 provider adapter through the Cloudflare Workers AI binding.
-- Agent response envelope with explicit failure states.
-- Server-owned tool registry with strict argument schemas; unknown tools and extra or missing arguments are blocked.
-- Structured intent planner that distinguishes normal conversation, clarification requests and multi-step action proposals. Proposed plans are validated but never executed.
-- Bounded context assembler that accepts only server-supplied user/assistant turns and rejects system-role or malformed history.
-- Deterministic authorization gate for every proposed tool: server-granted permissions, unique recipient resolution and explicit confirmation are checked separately.
-- Bounded sequential ActionExecutor primitive: only injected trusted adapters can run; each step receives a server-generated idempotency key, execution stops on first failure, and unverified results are never reported as success. Missing grants fail closed.
-- Shared-secret check intended for the private Gateway-to-Core Service Binding.
-- Consent-first memory admission policy with category, purpose, scope, origin and sensitivity-review checks (no persistence yet).
-- Mode-independent voice state, event and error contracts for Normal Mode and Future Mode.
-- Health endpoint.
+- The Gateway authenticates Firebase users and passes verified identity claims to this Core.
+- The Core accepts requests only through the private Gateway Service Binding and validates the shared secret.
+- The Core has `workers_dev: false`: it must not have a public workers.dev endpoint.
+- Workers AI is provided through the `AI` binding (Gemma provider adapter).
+- The public Gateway is the only browser-facing reasoning endpoint.
 
-## Not enabled yet
+## Implemented foundations
 
-The ActionExecutor primitive is covered by unit tests, but no production Enclave tool adapters are registered yet; the Agent therefore still returns validated plans rather than executing app actions. This slice does not persist memory or expose a public Core endpoint. The Gateway must authenticate Firebase users and pass only verified identity claims. The Core must be deployed without a public workers.dev route and called only through a Service Binding. Configure the same GATEWAY_SHARED_SECRET as a secret on Gateway and Core before deployment.
+- Versioned internal request/response contract and strict payload/context validation.
+- Gemma 4 provider adapter through Cloudflare Workers AI.
+- Structured intent planner for conversation, clarification and multi-step action proposals.
+- Server-owned tool registry with strict argument schemas.
+- Deterministic authorization gates, unique recipient resolution and explicit confirmation checks.
+- Bounded sequential ActionExecutor primitive with idempotency keys and fail-closed behavior.
+- Consent-first memory admission policy (persistence and user controls are still pending).
+- Mode-independent voice state, event and error contracts.
+- Health endpoint and unit tests.
 
-## Development
+## Not yet complete
 
-Requires Cloudflare's Python Workers toolchain (workers-py / pywrangler) and a Wrangler-compatible environment. Run the policy tests with the package source on PYTHONPATH:
+- Production Enclave tool adapters are not registered in the Python executor.
+- Persistent consent-aware memory storage and review/delete controls are not implemented.
+- The Gateway confirmation flow is not yet fully connected to the frontend UI.
+- Full end-to-end Gateway-to-Core and PC/PWA voice acceptance tests remain outstanding.
+- Calendar, reminder and broader Enclave tool integrations remain to be implemented.
 
-    PYTHONPATH=src python -m unittest discover -s tests -v
+Until those gates pass, this Worker is a preview component, not a production replacement.
 
-Workers AI calls may incur usage charges, including during local development. Do not run model tests automatically in CI.
+## Build and deploy
 
-## Migration status and next slices
+This is a Cloudflare Python Worker. Do not upload `entry.py` as a plain JavaScript Worker. Use Pywrangler so the Python runtime and vendored packages are prepared correctly:
 
-Implemented foundations:
-- Python request contracts, planner, Gemma provider adapter, deterministic authorization, tool registry and bounded executor.
-- JavaScript Gateway authentication, origin and payload validation, rate limiting, Service Binding, trusted directory candidate lookup, and per-user Durable Object conversation storage.
-- Per-user permission grants with explicit consent, 30-day expiry, revocation, and server-side loading into Core requests.
-- Unit tests for Python policies and the permission Durable Object.
+```sh
+uv sync --group dev
+uv run pywrangler deploy
+```
 
-Still missing before the new engine can be used by Enclave:
-1. Gateway now issues short-lived confirmation IDs for Core-approved plans, binds each record to the original request, exposes an authenticated explicit-approval endpoint, consumes approval once, and forwards the frozen plan to Core without asking the model to regenerate it. Recipient UIDs are re-resolved against the current trusted directory. The frontend confirmation UI is not connected yet.
-2. End-to-end Gateway-to-Core integration tests in a Cloudflare-compatible runtime.
-3. Production-grade Enclave tool adapters wired into the Python executor, including verified outcomes.
-4. Active frontend transport to the Gateway; the current UI still calls the legacy browser-side `runEnclaveAgent`.
-5. Persistent consent-aware memory storage and user-facing review/delete controls.
-6. One real shared Normal/Future voice pipeline using the new Agent API.
-7. Preview deployment and complete PC/PWA acceptance tests.
+Deploy this Core before the Gateway. Configure the same randomly generated `GATEWAY_SHARED_SECRET` as a secret on both Workers. Keep `workers_dev` disabled on the Core; the Gateway reaches it through the `ENCLAVE_AI_ENGINE` Service Binding.
 
-The new engine is not yet a replacement for the active EnclaveAI runtime. Do not remove the legacy fallback or deploy the new Gateway as production until these gates pass.
+For local policy tests:
+
+```sh
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
+
+Workers AI calls may incur usage charges. Do not run model calls automatically in CI.
