@@ -40,6 +40,12 @@ TOOL_REGISTRY = {
         frozenset({"details"}),
         {"title": 180, "when": 180, "details": 1_000},
     ),
+    "create_calendar_event": ToolDefinition(
+        "create_calendar_event",
+        frozenset({"title", "start_at"}),
+        frozenset({"end_at", "details", "location"}),
+        {"title": 180, "start_at": 180, "end_at": 180, "details": 1_200, "location": 300},
+    ),
     "delete_conversation": ToolDefinition(
         "delete_conversation",
         frozenset({"conversation_name"}),
