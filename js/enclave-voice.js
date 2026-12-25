@@ -599,99 +599,6 @@ import { parseEnclaveWakePrefix, shouldPromptForWake } from "./enclave-voice-wak
     }
   }
 
-  async function startWorkerSpeech(token, message, options = {}) {
-    const speakFromVoice = window.EnclaveAI?.speakFromVoice;
-    const context = state.audioContext;
-    if (typeof speakFromVoice !== "function" || !context || context.state === "closed") {
-      startBrowserSpeech(token, message, options);
-      return;
-    }
-
-    let fallbackStarted = false;
-    const fallback = error => {
-      if (token !== state.speechToken || fallbackStarted) return;
-      fallbackStarted = true;
-      if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
-      state.speechStartTimer = null;
-      const errorDetail = [error?.code, error?.status ? `HTTP ${error.status}` : "", error?.message || String(error || "Errore TTS")]
-        .filter(Boolean).join(" · ");
-      console.error("[ENCLAVE VOICE][ELEVENLABS_TTS]", {
-        code: error?.code || "ELEVENLABS_TTS_FAILED",
-        httpStatus: error?.status || null,
-        message: error?.message || String(error || "Errore TTS"),
-        fallback: "browser-speech"
-      });
-      diagnostic("Sintesi vocale remota non disponibile", errorDetail + ". Uso la voce del browser.");
-      startBrowserSpeech(token, message, options);
-    };
-
-    // Se il Worker tarda, passiamo alla voce del browser invece di lasciare
-    // l'orbita in stato di riproduzione senza produrre audio.
-    state.speechStartTimer = setTimeout(() => {
-      fallback(new Error("Timeout del servizio vocale."));
-    }, 9000);
-
-    // Risposte lunghe: la prima frase viene sintetizzata a parte e parte subito;
-    // il resto viene richiesto in parallelo e riprodotto di seguito.
-    const chunks = splitSpeechChunks(message);
-    const ttsStart = performance.now();
-    // Una richiesta alla volta (la seconda parte solo quando la prima è tornata):
-    // niente richieste parallele al Worker, che potrebbero essere rifiutate.
-    const synthesize = async chunk => {
-      const audioBytes = await speakFromVoice(chunk);
-      if (!(audioBytes instanceof ArrayBuffer) || audioBytes.byteLength < 128) {
-        throw new Error("Il servizio vocale ha restituito un audio non valido.");
-      }
-      const buffer = await context.decodeAudioData(audioBytes.slice(0));
-      if (!buffer || !buffer.duration) throw new Error("Audio TTS vuoto.");
-      return buffer;
-    };
-    let previousChunk = Promise.resolve();
-    const decoded = chunks.map((chunk, index) => {
-      const promise = index === 0 ? synthesize(chunk) : previousChunk.then(() => synthesize(chunk), () => synthesize(chunk));
-      previousChunk = promise.catch(() => {});
-      return promise;
-    });
-    decoded.forEach(promise => promise.catch(() => {}));
-
-    let started = false;
-    try {
-      for (let i = 0; i < decoded.length; i++) {
-        const audioBuffer = await decoded[i];
-        if (token !== state.speechToken || fallbackStarted) return;
-        if (i === 0) turn.tts = Math.round(performance.now() - ttsStart);
-
-        if (context.state === "suspended") await context.resume();
-        if (token !== state.speechToken || fallbackStarted) return;
-        if (context.state !== "running") throw new Error("Il motore audio è sospeso.");
-
-        if (!started) {
-          started = true;
-          if (state.speechStartTimer) clearTimeout(state.speechStartTimer);
-          state.speechStartTimer = null;
-          state.speechPrimed = true;
-          diagnostic("Voce avviata", "Riproduzione tramite Enclave Voice.");
-          emit("speaking", { active: true });
-          reportTurn("speech-start");
-        }
-        await new Promise(resolve => {
-          const source = context.createBufferSource();
-          source.buffer = audioBuffer;
-          source.connect(context.destination);
-          state.audioSource = source;
-          source.onended = resolve;
-          source.start(0);
-        });
-        if (token !== state.speechToken) return;
-      }
-      finishSpeech(token, options);
-    } catch (error) {
-      // Se la voce era già partita non si ripete tutto con la voce del browser.
-      if (started) { finishSpeech(token, options, error); return; }
-      fallback(error);
-    }
-  }
-
   function splitSpeechChunks(message) {
     if (message.length < 220) return [message];
     const first = message.slice(0, 280).match(/^[\s\S]{60,280}?[.!?…](?=\s|$)/);
@@ -725,8 +632,8 @@ import { parseEnclaveWakePrefix, shouldPromptForWake } from "./enclave-voice-wak
 
     state.speaking = true;
     setOrbState();
-    diagnostic("Preparazione risposta vocale", message.slice(0, 180) + "\nSintesi remota: " + (typeof window.EnclaveAI?.speakFromVoice === "function" ? "disponibile" : "non disponibile"));
-    void startWorkerSpeech(token, message, options);
+    diagnostic("Preparazione risposta vocale", message.slice(0, 180) + "\nSintesi: voce nativa del dispositivo.");
+    void startBrowserSpeech(token, message, options);
     return true;
   }
 
