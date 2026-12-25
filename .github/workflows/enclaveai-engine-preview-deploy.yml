@@ -1,0 +1,29 @@
+name: EnclaveAI Engine Preview Deploy
+
+on:
+  push:
+    branches:
+      - enclaveai-architecture
+    paths:
+      - "workers/enclave-ai-engine/**"
+      - ".github/workflows/enclaveai-engine-preview-deploy.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: enclaveai-engine-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Deploy isolated EnclaveAI engine preview
+        run: npx wrangler@4 deploy --config workers/enclave-ai-engine/wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
