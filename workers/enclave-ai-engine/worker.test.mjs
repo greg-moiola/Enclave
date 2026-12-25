@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker from "./worker.js";
 
 const ORIGIN = "https://greg-moiola.github.io";
-let testKeySequence = 0;
+let sharedFirebaseTestAuth = null;
 
 function base64UrlEncode(bytes) {
     let binary = "";
@@ -12,6 +12,8 @@ function base64UrlEncode(bytes) {
 }
 
 async function createSignedFirebaseToken() {
+    if (sharedFirebaseTestAuth) return sharedFirebaseTestAuth;
+    sharedFirebaseTestAuth = (async () => {
     const keyPair = await crypto.subtle.generateKey({
         name: "RSASSA-PKCS1-v1_5",
         modulusLength: 2048,
@@ -19,7 +21,7 @@ async function createSignedFirebaseToken() {
         hash: "SHA-256"
     }, true, ["sign", "verify"]);
     const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
-    jwk.kid = "test-firebase-key-" + (++testKeySequence);
+    jwk.kid = "test-firebase-key";
     jwk.alg = "RS256";
     jwk.use = "sig";
     const now = Math.floor(Date.now() / 1000);
@@ -36,6 +38,8 @@ async function createSignedFirebaseToken() {
     const input = header + "." + payload;
     const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyPair.privateKey, new TextEncoder().encode(input));
     return { token: input + "." + base64UrlEncode(new Uint8Array(signature)), jwk };
+    })();
+    return sharedFirebaseTestAuth;
 }
 
 function mockGoogleJwks(jwk) {
