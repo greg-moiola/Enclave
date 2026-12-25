@@ -78,7 +78,7 @@ test("reports uncertain when UI verification is missing", async () => {
 
 test("does not accept unsupported tools or malformed ticket IDs", async () => {
     const { runner, calls } = harness();
-    await assert.rejects(() => runner.execute({ ...action, tool: "send_message" }, conversationId), /non valido/);
+    await assert.rejects(() => runner.execute({ ...action, tool: "unknown_action" }, conversationId), /non valido/);
     await assert.rejects(() => runner.execute({ ...action, ticket_id: "bad" }, conversationId), /non valido/);
     assert.equal(calls.length, 0);
 });
