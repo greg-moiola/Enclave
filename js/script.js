@@ -10335,7 +10335,7 @@ function loadConversations() {
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
 const ENCLAVE_AI_WORKER_URL = "https://enclave-ai.gpvyw7wnf8.workers.dev/";
-const ENCLAVE_VOICE_WORKER_URL = "https://enclave-voice.gpvyw7wnf8.workers.dev/";
+const ENCLAVE_VOICE_WORKER_URL = "https://enclave-voice-stt-preview.gpvyw7wnf8.workers.dev/";
 
 // NEXUS Engine - caricamento dinamico
 let nexusEnginePromise = null;
