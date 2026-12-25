@@ -8,6 +8,8 @@ on:
       - "js/enclave-ai-runtime.js"
       - "js/script.js"
       - "workers/enclave-ai/worker.js"
+      - "workers/enclave-ai-engine/worker.js"
+      - "workers/enclave-ai-engine/wrangler.jsonc"
       - "js/legal-consent.js"
       - "js/future-mode.js"
       - "js/tests/enclave-ai-runtime.test.mjs"
@@ -37,5 +39,7 @@ jobs:
           node --input-type=module --check < js/enclave-ai-runtime.js
           node --input-type=module --check < js/script.js
           node --input-type=module --check < workers/enclave-ai/worker.js
+          node --input-type=module --check < workers/enclave-ai-engine/worker.js
+          node -e "JSON.parse(require('fs').readFileSync('workers/enclave-ai-engine/wrangler.jsonc', 'utf8'))"
           node --input-type=module --check < js/legal-consent.js
           node --input-type=module --check < js/future-mode.js
