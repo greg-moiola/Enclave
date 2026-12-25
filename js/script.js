@@ -10822,13 +10822,23 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
         return user.getIdToken();
     },
-    getContext: async () => ({
-        contacts: (await listEnclaveContacts()).slice(0, 40).map(({ uid, name, aliases }) => ({ uid, name, aliases: aliases || [] })),
-        currentBubbleColor: getBubbleColorName(),
-        currentNickname: getMyNickname(),
-        futureModeEnabled: document.body.classList.contains("enclave-future-mode"),
-        bubbleColors: ENCLAVE_CHAT_THEMES.map(theme => theme.name)
-    }),
+    getContext: async () => {
+        const now = new Date();
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome";
+        return {
+            contacts: (await listEnclaveContacts()).slice(0, 40).map(({ uid, name, aliases }) => ({ uid, name, aliases: aliases || [] })),
+            currentBubbleColor: getBubbleColorName(),
+            currentNickname: getMyNickname(),
+            futureModeEnabled: document.body.classList.contains("enclave-future-mode"),
+            bubbleColors: ENCLAVE_CHAT_THEMES.map(theme => theme.name),
+            currentDateTime: now.toISOString(),
+            currentLocalDateTime: new Intl.DateTimeFormat("sv-SE", {
+                timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+            }).format(now),
+            timeZone
+        };
+    },
     actions: {
         setBubbleColor: setBubbleColorByName,
         getBubbleColorName,
@@ -10863,6 +10873,16 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         createCalendarEvent: createEnclaveCalendarEvent,
         listCalendarEvents: listEnclaveCalendarEvents,
         createReminder: createEnclaveAIReminder,
+        scheduleMessage: async ({ uid, name, message, whenMs }) => ({
+            id: await createScheduledItem({
+                kind: "message",
+                contactUid: uid,
+                recipientName: name,
+                text: message,
+                whenMs,
+                idempotencyKey: crypto.randomUUID()
+            })
+        }),
         listReminders: listEnclaveAIReminders,
         getFutureMode: () => document.body.classList.contains("enclave-future-mode"),
         verifyMessage: (uid, message, result) => verifyPrivateMessageByUid(uid, message, result)
