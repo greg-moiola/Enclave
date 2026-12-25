@@ -6,7 +6,7 @@ const HISTORY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const PERMISSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ALLOWED_PERMISSIONS = new Set([
   "users.read", "chats.open", "messages.draft",
-  "messages.send", "reminders.write", "conversations.delete",
+  "messages.send", "reminders.write", "calendar.write", "conversations.delete",
 ]);
 
 function json(data, status = 200) {
@@ -89,7 +89,7 @@ export class EnclaveConversationStore {
           Object.keys(payload).some((key) => !["confirmation_id", "steps", "content", "mode", "expires_at"].includes(key))) {
         return json({ error: { code: "INVALID_CONFIRMATION_RECORD" } }, 400);
       }
-      const allowedTools = new Set(["search_users", "open_chat", "prepare_message", "send_message", "create_reminder", "delete_conversation"]);
+      const allowedTools = new Set(["search_users", "open_chat", "prepare_message", "send_message", "create_reminder", "create_calendar_event", "delete_conversation"]);
       const validSteps = JSON.stringify(payload.steps).length <= 16_000 && payload.steps.every((step) =>
         step && typeof step === "object" && allowedTools.has(step.tool) &&
         step.arguments && typeof step.arguments === "object" && !Array.isArray(step.arguments) &&
@@ -169,7 +169,7 @@ export class EnclaveConversationStore {
       let payload;
       try { payload = await request.json(); }
       catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
-      const allowedClientTools = new Set(["open_chat", "prepare_message", "send_message", "create_reminder"]);
+      const allowedClientTools = new Set(["open_chat", "prepare_message", "send_message", "create_reminder", "create_calendar_event"]);
       if (!payload || typeof payload.ticket_id !== "string" ||
           !/^[a-f0-9-]{36}$/i.test(payload.ticket_id) ||
           !allowedClientTools.has(payload.tool) ||
@@ -192,6 +192,9 @@ export class EnclaveConversationStore {
           (payload.tool === "create_reminder" &&
             (typeof payload.arguments.title !== "string" || !payload.arguments.title.trim() ||
              typeof payload.arguments.when !== "string" || !payload.arguments.when.trim())) ||
+          (payload.tool === "create_calendar_event" &&
+            (typeof payload.arguments.title !== "string" || !payload.arguments.title.trim() ||
+             typeof payload.arguments.start_at !== "string" || !payload.arguments.start_at.trim())) ||
           Object.keys(payload).some((key) => !["ticket_id", "tool", "conversation_id", "request_id", "step_index", "idempotency_key", "expires_at", "arguments"].includes(key))) {
         return json({ error: { code: "INVALID_ACTION_TICKET" } }, 400);
       }
