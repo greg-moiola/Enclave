@@ -8,9 +8,6 @@
   "ai": {
     "binding": "AI"
   },
-  "vars": {
-    "FIREBASE_API_KEY": "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI"
-  },
   "observability": {
     "enabled": true
   }

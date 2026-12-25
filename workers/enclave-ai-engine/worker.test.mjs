@@ -4,6 +4,49 @@ import worker from "./worker.js";
 
 const ORIGIN = "https://greg-moiola.github.io";
 
+function base64UrlEncode(bytes) {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+async function createSignedFirebaseToken() {
+    const keyPair = await crypto.subtle.generateKey({
+        name: "RSASSA-PKCS1-v1_5",
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: "SHA-256"
+    }, true, ["sign", "verify"]);
+    const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
+    jwk.kid = "test-firebase-key";
+    jwk.alg = "RS256";
+    jwk.use = "sig";
+    const now = Math.floor(Date.now() / 1000);
+    const header = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ alg: "RS256", kid: jwk.kid, typ: "JWT" })));
+    const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({
+        iss: "https://securetoken.google.com/enclave-v2",
+        aud: "enclave-v2",
+        sub: "test-user",
+        email_verified: true,
+        iat: now,
+        exp: now + 3600,
+        auth_time: now - 60
+    })));
+    const input = header + "." + payload;
+    const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keyPair.privateKey, new TextEncoder().encode(input));
+    return { token: input + "." + base64UrlEncode(new Uint8Array(signature)), jwk };
+}
+
+function mockGoogleJwks(jwk) {
+    return async url => {
+        assert.match(String(url), /service_accounts\/v1\/jwk\/securetoken/);
+        return new Response(JSON.stringify({ keys: [jwk] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" }
+        });
+    };
+}
+
 test("health endpoint is public and identifies the text engine", async () => {
     const response = await worker.fetch(
         new Request("https://enclave-ai-engine.workers.dev/health"),
@@ -17,20 +60,14 @@ test("health endpoint is public and identifies the text engine", async () => {
 
 test("authenticated chat returns a validated action plan from Workers AI", async () => {
     const originalFetch = globalThis.fetch;
+    const { token, jwk } = await createSignedFirebaseToken();
     let inferenceInput;
-    globalThis.fetch = async () => new Response(JSON.stringify({
-        users: [{ localId: "test-user", emailVerified: true, disabled: false }]
-    }), { status: 200, headers: { "Content-Type": "application/json" } });
-
+    globalThis.fetch = mockGoogleJwks(jwk);
     try {
         const response = await worker.fetch(
             new Request("https://enclave-ai-engine.workers.dev/", {
                 method: "POST",
-                headers: {
-                    Origin: ORIGIN,
-                    Authorization: "Bearer firebase-test-token",
-                    "Content-Type": "application/json"
-                },
+                headers: { Origin: ORIGIN, Authorization: "Bearer " + token, "Content-Type": "application/json" },
                 body: JSON.stringify({
                     action: "chat",
                     messages: [{ role: "user", content: "Cambia il colore delle bolle in rosso." }],
@@ -38,18 +75,11 @@ test("authenticated chat returns a validated action plan from Workers AI", async
                 })
             }),
             {
-                FIREBASE_API_KEY: "test-public-key",
                 AI: {
                     run: async (model, input) => {
                         assert.equal(model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
                         inferenceInput = input;
-                        return {
-                            response: "",
-                            tool_calls: [{
-                                name: "set_bubble_color",
-                                arguments: { color: "Rosso" }
-                            }]
-                        };
+                        return { response: "", tool_calls: [{ name: "set_bubble_color", arguments: { color: "Rosso" } }] };
                     }
                 }
             }
@@ -64,36 +94,18 @@ test("authenticated chat returns a validated action plan from Workers AI", async
     }
 });
 
-test("rejects a request without Firebase authentication", async () => {
-    const response = await worker.fetch(
-        new Request("https://enclave-ai-engine.workers.dev/", {
-            method: "POST",
-            headers: { Origin: ORIGIN, "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "chat", messages: [{ role: "user", content: "Ciao" }] })
-        }),
-        { FIREBASE_API_KEY: "test-public-key", AI: { run: async () => ({ response: "ok" }) } }
-    );
-    assert.equal(response.status, 401);
-});
-
 test("authenticated image generation returns the FLUX image payload", async () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => new Response(JSON.stringify({
-        users: [{ localId: "test-user", emailVerified: true, disabled: false }]
-    }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const { token, jwk } = await createSignedFirebaseToken();
+    globalThis.fetch = mockGoogleJwks(jwk);
     try {
         const response = await worker.fetch(
             new Request("https://enclave-ai-engine.workers.dev/", {
                 method: "POST",
-                headers: {
-                    Origin: ORIGIN,
-                    Authorization: "Bearer firebase-test-token",
-                    "Content-Type": "application/json"
-                },
+                headers: { Origin: ORIGIN, Authorization: "Bearer " + token, "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "generate-image", prompt: "Un paesaggio futuristico." })
             }),
             {
-                FIREBASE_API_KEY: "test-public-key",
                 AI: {
                     run: async (model, input) => {
                         assert.equal(model, "@cf/black-forest-labs/flux-1-schnell");
@@ -109,4 +121,16 @@ test("authenticated image generation returns the FLUX image payload", async () =
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+test("rejects a request without Firebase authentication", async () => {
+    const response = await worker.fetch(
+        new Request("https://enclave-ai-engine.workers.dev/", {
+            method: "POST",
+            headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "chat", messages: [{ role: "user", content: "Ciao" }] })
+        }),
+        { AI: { run: async () => ({ response: "ok" }) } }
+    );
+    assert.equal(response.status, 401);
 });
