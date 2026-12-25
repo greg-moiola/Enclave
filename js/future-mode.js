@@ -11,7 +11,6 @@
   hub.innerHTML = `
     <canvas id="futureParticleField" aria-hidden="true"></canvas>
     <div class="future-search-dock" id="futureSearchDock" hidden><div id="futureSearchSlot"></div><div id="futureResultsSlot"></div></div>
-    <button class="future-voice-trigger" id="futureVoiceButton" type="button" aria-label="Attiva Enclave Voice"></button>
     <button class="future-hub-branch" type="button" data-direction="top" data-target="search">RICERCA UTENTI</button>
     <button class="future-hub-branch" type="button" data-direction="left" data-target="chat">CHAT</button>
     <button class="future-hub-branch" type="button" data-direction="right" data-target="settings">IMPOSTAZIONI</button>
@@ -177,9 +176,6 @@
     const routing = phase === "routing" ? Math.max(0,1-elapsed/.58) : 1;
     const overall = collapse * routing;
     const time = now*.00022;
-    const speaking = hub.classList.contains("is-speaking");
-    // A procedural energy envelope keeps the particle shell alive while EnclaveAI speaks.
-    const voiceEnergy = speaking ? (.5 + .5 * Math.sin(now * .009)) : 0;
     const rotY = time*.75, rotX = Math.sin(time*.55)*.16;
 
     // The same particles form the entire object: no secondary cloud or pre-rendered orb layer.
@@ -200,11 +196,8 @@
       let x=startX+(targetX-startX)*formation;
       let y=startY+(targetY-startY)*formation;
       let z=startZ+(targetZ-startZ)*formation;
-      const speechRipple = speaking
-        ? (.026 * Math.sin(p.seed * 2.8 - now * .006) + .014 * Math.sin(p.seed * 5.2 + now * .009)) * (.35 + voiceEnergy)
-        : 0;
-      const pulse = 1 + .035*Math.sin(now*.0011+p.seed*2) + (speaking ? .035 * voiceEnergy : 0);
-      const organic = 1 + .075*Math.sin(p.seed+now*.0007*p.drift) + .035*Math.cos(p.seed*2-now*.0004) + speechRipple;
+      const pulse = 1 + .035*Math.sin(now*.0011+p.seed*2);
+      const organic = 1 + .075*Math.sin(p.seed+now*.0007*p.drift) + .035*Math.cos(p.seed*2-now*.0004);
       const depth=1/(1.8-z*.52);
       const breathe=radius*pulse*organic*overall;
       const px=cx+x*breathe*depth;
@@ -218,7 +211,7 @@
     // Loose energy filaments: local links only, avoiding a geometric wireframe appearance.
     // Filamenti raggruppati in 4 livelli di opacità: 4 tracciati invece di uno per segmento.
     ctx.lineWidth=.55;
-    const filamentBase = speaking ? .25 : .11;
+    const filamentBase = .11;
     const filamentBuckets=[[],[],[],[]];
     for(let i=0;i<projected.length;i+=2) {
       const a=projected[i];
@@ -226,7 +219,7 @@
         const b=projected[j];
         const dx=a.x-b.x,dy=a.y-b.y,dist=dx*dx+dy*dy;
         if(dist < radius*radius*.085 && a.z>-.35 && b.z>-.35) {
-          const alpha=(1-Math.sqrt(dist)/(radius*.292))*(speaking ? .17 + voiceEnergy*.08 : .11)*Math.min(a.alpha,b.alpha);
+          const alpha=(1-Math.sqrt(dist)/(radius*.292))*.11*Math.min(a.alpha,b.alpha);
           const level=Math.min(3,Math.max(0,Math.floor(alpha/(filamentBase/4))));
           filamentBuckets[level].push(a.x,a.y,b.x,b.y);
         }
@@ -247,13 +240,13 @@
     // The luminous volume is accumulated from the particles themselves, never from a fixed orb image.
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    const speakScale = speaking ? 1.08 + voiceEnergy * .1 : 1;
+    const particleScale = 1;
     const orbSet = orbSprites();
     for(const p of projected) {
       if(p.alpha<.012) continue;
       const flicker=.82+.18*Math.sin(now*.0017+p.x*.014+p.y*.011);
-      const a=p.alpha*flicker*(speaking ? .9 + voiceEnergy*.24 : 1)*orbDim(p.z);
-      const half=SPRITE_HALF*(p.size/SPRITE_REF)*speakScale;
+      const a=p.alpha*flicker*1*orbDim(p.z);
+      const half=SPRITE_HALF*(p.size/SPRITE_REF)*particleScale;
       ctx.globalAlpha=a>1?1:a;
       ctx.drawImage(orbSet[Math.min(FRONT_STEPS-1,Math.max(0,(p.front*FRONT_STEPS)|0))],p.x-half,p.y-half,half*2,half*2);
     }
@@ -284,9 +277,8 @@
 
     if(phase==="opening" && elapsed>=1.6) {
       phase="running";
-      // L'animazione iniziale è finita: solo ora il pulsante microfono può comparire.
       hub.classList.remove("is-opening");
-      hub.classList.add("is-voice-ready");
+      
     }
     if(phase==="closing" && elapsed>=1.08) {
       phase="idle"; active=false; hub.classList.remove("is-active","is-shutting-down");
@@ -308,7 +300,7 @@
     // The microphone hit-area becomes available only after the opening phase.
     if (nextPhase === "opening") {
       hub.classList.add("is-opening");
-      hub.classList.remove("is-voice-ready");
+      
     } else {
       hub.classList.remove("is-opening");
     }
@@ -325,7 +317,7 @@
     // Prepare the destination canvas before sampling. The same particle objects
     // created below will be adopted by the live orb at the end of this animation.
     resize();
-    hub.classList.remove("is-voice-ready");
+    
     hub.classList.add("is-opening");
 
     const layer = document.createElement("canvas");
@@ -511,7 +503,7 @@
         overlay.dataset.futureDissolving = "false";
         panel.classList.remove("future-settings-disintegrating");
         settingsDissolveActive = false;
-        hub.classList.remove("is-active", "is-opening", "is-voice-ready");
+        hub.classList.remove("is-active", "is-opening");
         return;
       }
 
@@ -571,7 +563,7 @@
         phase = "running";
         phaseStarted = now;
         lastFrame = 0;
-        hub.classList.add("is-active", "is-voice-ready");
+        hub.classList.add("is-active");
         hub.classList.remove("is-opening", "is-shutting-down", "is-routing");
 
         if (raf) cancelAnimationFrame(raf);
@@ -618,7 +610,7 @@
       if (animate && !reducedMotion) {
         startAnimation("opening");
       } else {
-        hub.classList.remove("is-opening", "is-voice-ready");
+        hub.classList.remove("is-opening");
         phase = "running";
         phaseStarted = performance.now();
         active = true;
@@ -628,10 +620,10 @@
           hub.classList.add("is-opening");
           requestAnimationFrame(() => {
             hub.classList.remove("is-opening");
-            hub.classList.add("is-voice-ready");
+            
           });
         } else {
-          hub.classList.add("is-voice-ready");
+          
         }
       }
     };

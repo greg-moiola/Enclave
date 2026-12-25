@@ -50,9 +50,7 @@ import {
     showLegalConsentScreen
 } from "./legal-consent.js";
 
-import { createEnclaveAIGatewayClient } from "./enclave-ai-gateway-client.js";
-import { ENCLAVE_AI_GATEWAY_URL } from "./enclave-ai-config.js";
-import { createEnclavePwaActionAdapters } from "./enclave-ai-pwa-adapters.js";
+import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js";
 
 
 console.log("Enclave avviato correttamente.");
@@ -8854,14 +8852,14 @@ async function saveContactNickname(contactUid, nickname) {
 // Elenco dei contatti con cui si può scrivere a voce: le persone con una chat privata e
 // quelle a cui hai dato un soprannome. Il nome è quello MOSTRATO a te: il soprannome che hai
 // impostato, oppure il nickname originale se non l'hai modificato.
-let voiceContactsCache = { uid: null, at: 0, list: [] };
+let enclaveContactsCache = { uid: null, at: 0, list: [] };
 
-async function listVoiceContacts() {
+async function listEnclaveContacts() {
     const currentUser = auth.currentUser;
     if (!currentUser) return [];
 
-    if (voiceContactsCache.uid === currentUser.uid && Date.now() - voiceContactsCache.at < 45000) {
-        return voiceContactsCache.list;
+    if (enclaveContactsCache.uid === currentUser.uid && Date.now() - enclaveContactsCache.at < 45000) {
+        return enclaveContactsCache.list;
     }
 
     const contactUids = new Set();
@@ -8889,7 +8887,7 @@ async function listVoiceContacts() {
             const value = nicknameDocument.exists() ? nicknameDocument.data().nickname : "";
             if (typeof value === "string") custom = value.trim();
         } catch (error) {
-            console.error("Soprannome non leggibile per la voce:", error);
+            console.error("Soprannome contatto non leggibile:", error);
         }
 
         let original = "";
@@ -8898,7 +8896,7 @@ async function listVoiceContacts() {
             const value = profile.exists() ? profile.data().nickname : "";
             if (typeof value === "string") original = value.trim();
         } catch (error) {
-            console.error("Profilo pubblico non leggibile per la voce:", error);
+            console.error("Profilo pubblico contatto non leggibile:", error);
         }
 
         // Nome mostrato = soprannome scelto da te, altrimenti quello originale.
@@ -8908,7 +8906,7 @@ async function listVoiceContacts() {
         return name ? { uid, name, aliases, custom: !!custom } : null;
     }))).filter(Boolean);
 
-    voiceContactsCache = { uid: currentUser.uid, at: Date.now(), list };
+    enclaveContactsCache = { uid: currentUser.uid, at: Date.now(), list };
     return list;
 }
 
@@ -9076,92 +9074,6 @@ async function verifyPrivateMessageByUid(contactUid, expectedText, dispatchResul
     return { verified: true, reference: "firestore:chats/" + chatId + "/messages/" + messageId };
 }
 
-window.EnclaveMessaging = Object.freeze({
-    listContacts: listVoiceContacts,
-    sendPrivateMessage: sendPrivateMessageByUid,
-    verifyPrivateMessage: verifyPrivateMessageByUid,
-    createReminder: (text, whenMs, idempotencyKey) => createScheduledItem({ kind: "reminder", text, whenMs, idempotencyKey }),
-    verifyReminder: verifyScheduledReminder,
-    createCalendarEvent: createEnclaveCalendarEvent,
-    verifyCalendarEvent: verifyEnclaveCalendarEvent
-});
-
-// Adapter DOM ristretto: il Gateway può richiamare soltanto chat private già esistenti
-// e bozze non inviate. Il percorso AI attivo resta invariato finché il preview non è pronto.
-const enclaveAIPwaActions = createEnclavePwaActionAdapters({
-    listContacts: () => window.EnclaveMessaging.listContacts(),
-    openChatByUid: async uid => {
-        const row = Array.from(document.querySelectorAll(".conversation-item"))
-            .find(item => item.dataset.contactUid === uid);
-        if (!row) throw new Error("La conversazione richiesta non è presente nell'elenco chat.");
-        row.click();
-    },
-    getActiveChatUid: () => currentChatUserUid,
-    setDraft: async value => {
-        if (!messageInput) throw new Error("Il campo messaggio non è disponibile.");
-        messageInput.value = value;
-        messageInput.dispatchEvent(new Event("input", { bubbles: true }));
-    },
-    getDraft: () => messageInput?.value || "",
-    sendMessageByUid: (uid, message, idempotencyKey) => window.EnclaveMessaging.sendPrivateMessage(uid, message, idempotencyKey),
-    verifySentMessage: (uid, message, dispatchResult) => window.EnclaveMessaging.verifyPrivateMessage(uid, message, dispatchResult),
-    createReminder: (text, whenMs, idempotencyKey) => window.EnclaveMessaging.createReminder(text, whenMs, idempotencyKey),
-    verifyReminder: (text, whenMs, dispatchResult) => window.EnclaveMessaging.verifyReminder(text, whenMs, dispatchResult),
-    createCalendarEvent: (event, idempotencyKey) => window.EnclaveMessaging.createCalendarEvent(event, idempotencyKey),
-    verifyCalendarEvent: (event, dispatchResult) => window.EnclaveMessaging.verifyCalendarEvent(event, dispatchResult)
-});
-
-window.EnclaveAIClientAdapters = Object.freeze({
-    dispatch: (tool, args) => enclaveAIPwaActions.dispatch(tool, args),
-    verify: (tool, args) => enclaveAIPwaActions.verify(tool, args)
-});
-
-// Unico punto d'ingresso per testo e voce: nessun fallback al vecchio Worker Groq.
-const enclaveAIGatewayConversationId = crypto.randomUUID();
-let enclaveAIPendingVoiceConfirmationId = null;
-const enclaveAIGatewayClient = createEnclaveAIGatewayClient({
-    gatewayUrl: ENCLAVE_AI_GATEWAY_URL,
-    getIdToken: async () => {
-        const user = auth.currentUser;
-        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
-        return user.getIdToken();
-    },
-    getConversationId: () => enclaveAIGatewayConversationId,
-    getMode: () => localStorage.getItem("enclaveFutureMode") === "true" ? "future" : "normal",
-    dispatch: (tool, args) => window.EnclaveAIClientAdapters.dispatch(tool, args),
-    verify: (tool, args) => window.EnclaveAIClientAdapters.verify(tool, args)
-});
-
-// =========================
-// AZIONI A VOCE: chiamate, colore delle bolle, nickname
-// =========================
-
-// Chiama un contatto con la stessa procedura del pulsante della cornetta. Lo stato della
-// chat aperta viene ripristinato appena la chiamata è avviata, così non si scrive per
-// errore nella chat sbagliata.
-async function callContactByUid(contactUid, displayName) {
-    const currentUser = auth.currentUser;
-    if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
-    if (!contactUid || contactUid === currentUser.uid) throw new Error("Contatto non valido.");
-    if (activeVoiceCall) throw new Error("Hai già una chiamata in corso.");
-
-    const saved = {
-        chatId: currentChatId,
-        uid: currentChatUserUid,
-        label: chatUserNickname.textContent
-    };
-    currentChatUserUid = contactUid;
-    currentChatId = createChatId(currentUser.uid, contactUid);
-    chatUserNickname.textContent = displayName;
-    try {
-        await startVoiceCall();
-    } finally {
-        currentChatId = saved.chatId;
-        currentChatUserUid = saved.uid;
-        chatUserNickname.textContent = saved.label;
-    }
-}
-
 // Colori delle bolle: stessa tavolozza e stesso salvataggio delle Impostazioni.
 async function setBubbleColorByName(themeName) {
     const user = auth.currentUser;
@@ -9255,7 +9167,7 @@ async function loadRecentMessagesForVoice(contactUid, max, useCache = false) {
 
 // Messaggi non letti di ogni contatto (le prime 12 chat), dal più vecchio al più recente.
 async function listUnreadForVoice() {
-    const contacts = (await listVoiceContacts()).slice(0, 12);
+    const contacts = (await listEnclaveContacts()).slice(0, 12);
     const groups = await Promise.all(contacts.map(async contact => {
         try {
             const items = await loadRecentMessagesForVoice(contact.uid, 15);
@@ -9274,7 +9186,7 @@ async function listUnreadForVoice() {
 async function searchMessagesForVoice(contactUid, keywords) {
     const needles = keywords.map(normalizeSearchText).filter(Boolean);
     if (!needles.length) return [];
-    const contacts = await listVoiceContacts();
+    const contacts = await listEnclaveContacts();
     const scope = contactUid ? contacts.filter(c => c.uid === contactUid) : contacts.slice(0, 8);
     const perChat = contactUid ? 400 : 150;
 
@@ -9294,21 +9206,6 @@ async function searchMessagesForVoice(contactUid, keywords) {
         }
     }));
     return results.sort((a, b) => b.at - a.at).slice(0, 5);
-}
-
-// Riassunto tramite il Worker Voice (azione voice-summarize). I messaggi sono solo dati.
-async function summarizeMessagesForVoice(lines) {
-    const user = auth.currentUser;
-    if (!user || !user.emailVerified) throw new Error("Devi aver effettuato l'accesso.");
-    const idToken = await user.getIdToken();
-    const response = await fetch(ENCLAVE_VOICE_WORKER_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
-        body: JSON.stringify({ action: "voice-summarize", lines: lines.slice(-80) })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `Riassunto non disponibile (${response.status}).`);
-    return typeof result.summary === "string" ? result.summary.trim() : "";
 }
 
 // Messaggi programmati e promemoria: li invia il Worker enclave-scheduler.
@@ -9480,25 +9377,6 @@ if (sendMessageButton) {
         scheduledHoldTriggered = false;
     }, true);
 }
-
-window.EnclaveInbox = Object.freeze({
-    recentMessages: loadRecentMessagesForVoice,
-    unread: listUnreadForVoice,
-    search: searchMessagesForVoice,
-    summarize: summarizeMessagesForVoice,
-    schedule: createScheduledItem,
-    listScheduled: listScheduledItems,
-    cancelScheduled: cancelScheduledItem
-});
-
-window.EnclaveAssistant = Object.freeze({
-    callContact: callContactByUid,
-    setBubbleColor: setBubbleColorByName,
-    getBubbleColorName,
-    getMyNickname,
-    setMyNickname,
-    setChatWallpaper: setChatWallpaperByName
-});
 
 // =========================
 // CARICAMENTO CONVERSAZIONI
@@ -10335,7 +10213,6 @@ function loadConversations() {
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
 const ENCLAVE_AI_WORKER_URL = "https://enclave-ai.gpvyw7wnf8.workers.dev/";
-const ENCLAVE_VOICE_WORKER_URL = "https://enclave-voice-stt-preview.gpvyw7wnf8.workers.dev/";
 
 // NEXUS Engine - caricamento dinamico
 let nexusEnginePromise = null;
