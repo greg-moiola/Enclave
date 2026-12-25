@@ -13,6 +13,7 @@ EnclaveAI usa un solo Worker Cloudflare: `enclave-ai-engine`.
 ## Azioni abilitate
 
 - Cambiare il colore delle bolle.
+- Attivare o disattivare la modalità FUTURE.
 - Aprire una chat privata esistente.
 - Preparare una bozza senza inviarla.
 - Inviare un messaggio solo dopo conferma esplicita.
