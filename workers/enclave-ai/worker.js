@@ -113,8 +113,10 @@ async function handleChat(body, env, origin) {
         tools: CHAT_TOOLS,
         tool_choice: "auto",
         parallel_tool_calls: false,
-        temperature: 0.2,
-        max_completion_tokens: 1600
+        reasoning_effort: "medium",
+        temperature: 1.0,
+        top_p: 0.95,
+        max_completion_tokens: 2400
       })
     });
     const result = await response.json().catch(() => ({}));
