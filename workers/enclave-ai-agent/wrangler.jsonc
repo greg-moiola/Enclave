@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "enclave-ai-agent",
+  "account_id": "ec98c2097e839b580c2bf81b6db838c5",
+  "main": "src/entry.py",
+  "compatibility_date": "2026-12-25",
+  "compatibility_flags": ["python_workers"],
+  "workers_dev": false,
+  "ai": {
+    "binding": "AI"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
