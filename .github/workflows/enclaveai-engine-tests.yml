@@ -6,6 +6,7 @@ on:
       - enclaveai-architecture
     paths:
       - "workers/enclave-ai-engine/**"
+      - "workers/enclave-voice-stt-preview/**"
       - "workers/enclave-ai-gateway-v2/**"
       - "js/script.js"
       - "js/enclave-ai-client-actions.js"
@@ -71,6 +72,8 @@ jobs:
         run: node --input-type=module --check < js/enclave-ai-pwa-adapters.js
       - name: Check Enclave Voice syntax
         run: node --input-type=module --check < js/enclave-voice.js
+      - name: Check STT-only preview Worker syntax
+        run: node --input-type=module --check < workers/enclave-voice-stt-preview/worker.js
       - name: Validate Wrangler JSON configuration
         run: |
-          python -c "import json; json.load(open('workers/enclave-ai-engine/wrangler.jsonc')); json.load(open('workers/enclave-ai-gateway-v2/wrangler.jsonc'))"
+          python -c "import json; json.load(open('workers/enclave-ai-engine/wrangler.jsonc')); json.load(open('workers/enclave-ai-gateway-v2/wrangler.jsonc')); json.load(open('workers/enclave-voice-stt-preview/wrangler.jsonc'))"
