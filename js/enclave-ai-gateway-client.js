@@ -174,6 +174,22 @@ export function createEnclaveAIGatewayClient({
             };
         },
 
+        async cancelConfirmation(confirmationId) {
+            if (typeof confirmationId !== "string" || !/^[a-f0-9-]{36}$/i.test(confirmationId)) {
+                throw new Error("Identificativo di conferma non valido.");
+            }
+            const conversationId = String(getConversationId() || "").trim();
+            await authenticatedRequest("/v1/confirmations/cancel", {
+                confirmation_id: confirmationId,
+                conversation_id: conversationId
+            });
+            return {
+                answer: "Va bene, ho annullato l'operazione. Non ho eseguito nulla.",
+                status: "cancelled",
+                actionsExecuted: 0
+            };
+        },
+
         async grantPermission(permission) {
             if (!Object.values(PERMISSION_BY_TOOL).includes(permission)) {
                 throw new Error("Autorizzazione EnclaveAI non riconosciuta.");
