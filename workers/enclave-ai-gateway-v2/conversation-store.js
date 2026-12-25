@@ -138,6 +138,32 @@ export class EnclaveConversationStore {
       return json({ ok: true, status: "approved" });
     }
 
+    if (url.pathname === "/confirmations/cancel" && request.method === "POST") {
+      let payload;
+      try { payload = await request.json(); }
+      catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
+      if (!payload || typeof payload.confirmation_id !== "string" ||
+          !/^[a-f0-9-]{36}$/i.test(payload.confirmation_id) ||
+          Object.keys(payload).some((key) => key !== "confirmation_id")) {
+        return json({ error: { code: "INVALID_CONFIRMATION_ID" } }, 400);
+      }
+      const key = "confirmation:" + payload.confirmation_id;
+      const result = await this.state.storage.transaction(async (txn) => {
+        const record = await txn.get(key);
+        if (!record || record.expires_at <= Date.now()) {
+          if (record) await txn.delete(key);
+          return "not_found";
+        }
+        if (record.status === "cancelled") return "cancelled";
+        if (record.status !== "pending") return "not_pending";
+        await txn.put(key, { ...record, status: "cancelled", cancelled_at: Date.now() });
+        return "cancelled";
+      });
+      if (result === "not_found") return json({ error: { code: "CONFIRMATION_NOT_FOUND_OR_EXPIRED" } }, 404);
+      if (result === "not_pending") return json({ error: { code: "CONFIRMATION_NOT_PENDING" } }, 409);
+      return json({ ok: true, status: "cancelled" });
+    }
+
     if (url.pathname === "/confirmations/consume" && request.method === "POST") {
       let payload;
       try { payload = await request.json(); }
