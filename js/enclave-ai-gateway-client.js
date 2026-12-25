@@ -84,6 +84,7 @@ export function createEnclaveAIGatewayClient({
             if (item.tool === "open_chat") return "Ho aperto la chat richiesta.";
             if (item.tool === "prepare_message") return "Ho preparato la bozza nella chat, senza inviarla.";
             if (item.tool === "send_message") return "Ho inviato il messaggio e verificato che sia presente nella conversazione.";
+            if (item.tool === "create_reminder") return "Ho creato il promemoria e verificato che sia stato salvato.";
             return "Ho completato il passaggio richiesto.";
         }).join("\n");
         return { answer, status: "completed", actionsExecuted: completed.length, raw: result };
