@@ -1,6 +1,7 @@
 name: EnclaveAI Preview Deployment
 # Deployment runs only for an explicit [deploy-preview] commit or manual dispatch.
 # Preview deployment trigger marker; no production resources are targeted.
+# [deploy-preview] Refresh the isolated Gateway/Core after verified code changes.
 
 on:
   workflow_dispatch:
