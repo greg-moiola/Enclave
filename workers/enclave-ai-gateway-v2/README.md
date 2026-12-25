@@ -34,13 +34,12 @@ The Core must be deployed before this Gateway. Do not expose the Core through wo
 
 ## Preview deployment
 
-A manual GitHub Actions workflow deploys the isolated Core first, provisions a fresh shared secret, then deploys the Gateway and configures the Firebase Web API key.
+The guarded GitHub Actions workflow deploys the isolated Core first, provisions a fresh shared secret, then deploys the Gateway. The Firebase Web API key is configured as a public Worker variable in `wrangler.jsonc`.
 
 Repository Actions secrets required:
-- `CLOUDFLARE_API_TOKEN`: token authorized to deploy Workers and configure their secrets/bindings.
-- `FIREBASE_API_KEY`: the existing Firebase project's Web API key.
+- `CLOUDFLARE_API_TOKEN`: token with Editor access scoped to the two preview Workers.
 
-The workflow is manual-only; ordinary pushes do not deploy Workers. Its Gateway health check confirms that the public edge is responding, not that every agent capability is complete.
+The workflow deploys only after an explicit commit message containing `[deploy-preview]` (or manual dispatch where enabled); ordinary pushes do not deploy Workers. Its Gateway health check confirms that the public edge is responding, not that every agent capability is complete.
 
 ## Remaining acceptance gates
 
