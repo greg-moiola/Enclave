@@ -1,5 +1,6 @@
 const FIREBASE_PROJECT_ID = "enclave-v2";
 const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const IMAGE_MODEL_ID = "@cf/black-forest-labs/flux-1-schnell";
 const ALLOWED_ORIGINS = new Set([
   "https://greg-moiola.github.io",
   "https://congenial-winner-x5rp99pwwjg52g44-8000.app.github.dev"
@@ -156,6 +157,33 @@ async function handleChat(body, env, origin) {
   }
 }
 
+
+async function handleImageGeneration(body, env, origin) {
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt || prompt.length > 2048) {
+    return jsonResponse({ error: "Descrivi l'immagine da creare (massimo 2048 caratteri)." }, 400, origin);
+  }
+  try {
+    const result = await env.AI.run(IMAGE_MODEL_ID, { prompt, steps: 4 });
+    if (typeof result?.image !== "string" || !result.image) {
+      console.error("Workers AI image model returned an unexpected response shape.");
+      return jsonResponse({ error: "Il generatore non ha restituito un'immagine." }, 502, origin);
+    }
+    return jsonResponse({
+      success: true,
+      imageBase64: result.image,
+      mimeType: "image/jpeg",
+      model: IMAGE_MODEL_ID
+    }, 200, origin);
+  } catch (error) {
+    console.error("EnclaveAI image generation failed", {
+      name: error?.name || "Error",
+      message: String(error?.message || "unknown").slice(0, 180)
+    });
+    return jsonResponse({ error: "Non è stato possibile generare l'immagine. Riprova tra poco.", code: "IMAGE_GENERATION_FAILED" }, 502, origin);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -167,7 +195,7 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
     if (request.method === "GET" && url.pathname === "/health") {
-      return jsonResponse({ ok: true, service: "enclave-ai-engine", model: MODEL_ID }, 200, origin);
+      return jsonResponse({ ok: true, service: "enclave-ai-engine", capabilities: ["chat", "generate-image"], model: MODEL_ID, imageModel: IMAGE_MODEL_ID }, 200, origin);
     }
     if (request.method !== "POST") {
       return jsonResponse({ error: "Metodo non supportato." }, 405, origin);
@@ -184,7 +212,8 @@ export default {
     let body;
     try { body = await request.json(); }
     catch { return jsonResponse({ error: "Corpo JSON non valido." }, 400, origin); }
-    if (body?.action !== "chat") return jsonResponse({ error: "Azione non supportata." }, 404, origin);
-    return handleChat(body, env, origin);
+    if (body?.action === "chat") return handleChat(body, env, origin);
+    if (body?.action === "generate-image") return handleImageGeneration(body, env, origin);
+    return jsonResponse({ error: "Azione non supportata." }, 404, origin);
   }
 };
