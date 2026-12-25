@@ -169,7 +169,7 @@ export class EnclaveConversationStore {
       let payload;
       try { payload = await request.json(); }
       catch { return json({ error: { code: "INVALID_JSON" } }, 400); }
-      const allowedClientTools = new Set(["open_chat", "prepare_message"]);
+      const allowedClientTools = new Set(["open_chat", "prepare_message", "send_message"]);
       if (!payload || typeof payload.ticket_id !== "string" ||
           !/^[a-f0-9-]{36}$/i.test(payload.ticket_id) ||
           !allowedClientTools.has(payload.tool) ||
@@ -185,7 +185,7 @@ export class EnclaveConversationStore {
           Object.keys(payload.arguments).length > 4 ||
           Object.values(payload.arguments).some((value) => typeof value !== "string" || value.length > 4_000) ||
           typeof payload.arguments.recipient_uid !== "string" || !payload.arguments.recipient_uid ||
-          (payload.tool === "prepare_message" &&
+          (["prepare_message", "send_message"].includes(payload.tool) &&
             (typeof payload.arguments.message !== "string" || !payload.arguments.message.trim())) ||
           Object.keys(payload).some((key) => !["ticket_id", "tool", "conversation_id", "request_id", "step_index", "idempotency_key", "expires_at", "arguments"].includes(key))) {
         return json({ error: { code: "INVALID_ACTION_TICKET" } }, 400);
