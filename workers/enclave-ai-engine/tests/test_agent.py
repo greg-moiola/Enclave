@@ -249,7 +249,7 @@ class AgentTests(unittest.TestCase):
 
     def test_agent_retries_once_when_model_returns_malformed_plan(self):
         valid = self.model_plan("conversation", "Sono EnclaveAI.")
-        ai = FakeAI(["Risposta non JSON", valid])
+        ai = FakeAI([{"response": "Risposta non JSON"}, valid])
         result = asyncio.run(Agent(ai).handle(self.request()))
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["answer"], "Sono EnclaveAI.")
@@ -257,7 +257,7 @@ class AgentTests(unittest.TestCase):
         self.assertIn("Riformatta", ai.calls[1][1]["messages"][-1]["content"])
 
     def test_agent_stops_after_one_invalid_plan_recovery(self):
-        ai = FakeAI(["Non è JSON", "Ancora non è JSON"])
+        ai = FakeAI([{"response": "Non è JSON"}, {"response": "Ancora non è JSON"}])
         result = asyncio.run(Agent(ai).handle(self.request()))
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["error"]["code"], "PLANNER_INVALID_OUTPUT")
