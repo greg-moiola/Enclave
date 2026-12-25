@@ -87,3 +87,22 @@ test("rejects malformed or unknown actions without dispatching them", async () =
     assert.equal(result.actionsExecuted, 0);
     assert.match(result.answer, /azione non valida/i);
 });
+
+test("does not execute the same action twice when the model repeats it", async () => {
+    let openCount = 0;
+    let callCount = 0;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { openChatByUid: async () => { openCount++; } },
+        fetchImpl: async () => {
+            callCount++;
+            return response({ actions: [{ name: "open_chat", args: { recipient_name: "Luca" } }] });
+        }
+    });
+    const result = await runtime.chat([{ role: "user", content: "Apri la chat con Luca." }]);
+    assert.equal(openCount, 1);
+    assert.equal(callCount, 2);
+    assert.match(result.answer, /Ho aperto la chat con Luca/);
+});
