@@ -10061,6 +10061,7 @@ function loadConversations() {
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
 const ENCLAVE_AI_WORKER_URL = "https://enclave-ai.gpvyw7wnf8.workers.dev/";
+const ENCLAVE_AI_CHAT_WORKER_URL = "https://enclave-ai-engine.gpvyw7wnf8.workers.dev/";
 
 // NEXUS Engine - caricamento dinamico
 let nexusEnginePromise = null;
@@ -10916,7 +10917,7 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
 
 
 const enclaveAIRuntime = createEnclaveAIRuntime({
-    workerUrl: ENCLAVE_AI_WORKER_URL,
+    workerUrl: ENCLAVE_AI_CHAT_WORKER_URL,
     getIdToken: async () => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
