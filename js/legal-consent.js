@@ -31,8 +31,8 @@ import { auth, db } from "./firebase.js";
 // =========================
 // Cambiare questa stringa quando Condizioni o Informativa vengono aggiornate in modo
 // rilevante: tutti gli utenti vedranno di nuovo la schermata una volta sola.
-export const LEGAL_DOCUMENTS_VERSION = "2026-12-18";
-const LEGAL_DOCUMENTS_DATE_LABEL = "18 dicembre 2026";
+export const LEGAL_DOCUMENTS_VERSION = "2026-12-25";
+const LEGAL_DOCUMENTS_DATE_LABEL = "25 dicembre 2026";
 
 // Dati forniti dal gestore. Non aggiungere qui dati societari o contatti privacy
 // che non siano stati forniti.

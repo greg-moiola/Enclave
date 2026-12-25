@@ -8,6 +8,8 @@ on:
       - "js/enclave-ai-runtime.js"
       - "js/script.js"
       - "workers/enclave-ai/worker.js"
+      - "js/legal-consent.js"
+      - "js/future-mode.js"
       - "js/tests/enclave-ai-runtime.test.mjs"
       - ".github/workflows/enclaveai-core-tests.yml"
   pull_request:
@@ -35,3 +37,5 @@ jobs:
           node --input-type=module --check < js/enclave-ai-runtime.js
           node --input-type=module --check < js/script.js
           node --input-type=module --check < workers/enclave-ai/worker.js
+          node --input-type=module --check < js/legal-consent.js
+          node --input-type=module --check < js/future-mode.js
