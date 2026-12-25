@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import worker from "./worker.js";
 
 const ORIGIN = "https://greg-moiola.github.io";
+let testKeySequence = 0;
 
 function base64UrlEncode(bytes) {
     let binary = "";
@@ -18,7 +19,7 @@ async function createSignedFirebaseToken() {
         hash: "SHA-256"
     }, true, ["sign", "verify"]);
     const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
-    jwk.kid = "test-firebase-key";
+    jwk.kid = "test-firebase-key-" + (++testKeySequence);
     jwk.alg = "RS256";
     jwk.use = "sig";
     const now = Math.floor(Date.now() / 1000);
