@@ -6,12 +6,11 @@ function response(payload) {
     return { ok: true, status: 200, json: async () => payload };
 }
 
-test("changes the bubble color through the app adapter and asks for a final answer", async () => {
+test("changes the bubble color through the app adapter without a second planner round", async () => {
     const calls = [];
     let color = "Blu";
     const queue = [
-        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
-        { answer: "Ho cambiato il colore delle bolle in rosso." }
+        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -27,7 +26,7 @@ test("changes the bubble color through the app adapter and asks for a final answ
     assert.equal(color, "Rosso");
     assert.equal(result.actionsExecuted, 1);
     assert.match(result.answer, /rosso/i);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
 });
 
 test("resolves a contact nickname alias before opening the chat", async () => {
@@ -103,6 +102,6 @@ test("does not execute the same action twice when the model repeats it", async (
     });
     const result = await runtime.chat([{ role: "user", content: "Apri la chat con Luca." }]);
     assert.equal(openCount, 1);
-    assert.equal(callCount, 2);
+    assert.equal(callCount, 1);
     assert.match(result.answer, /Ho aperto la chat con Luca/);
 });

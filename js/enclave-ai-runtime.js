@@ -142,7 +142,7 @@ export function createEnclaveAIRuntime({
             let lastOutcomes = [];
             const actionResults = new Map();
 
-            for (let round = 0; round < Math.max(1, Math.min(3, maxActionRounds)); round++) {
+            for (let round = 0; round < 1; round++) {
                 const result = await request(messages);
                 const proposed = Array.isArray(result.actions) ? result.actions.slice(0, 4) : [];
                 if (!proposed.length) {
