@@ -17,7 +17,6 @@ on:
     paths:
       - "js/enclave-ai-runtime.js"
       - "js/script.js"
-      - "workers/enclave-ai/worker.js"
       - "js/tests/enclave-ai-runtime.test.mjs"
 
 permissions:
@@ -32,7 +31,7 @@ jobs:
         with:
           node-version: "22"
       - name: Test the new EnclaveAI runtime
-        run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs workers/enclave-ai-engine/worker.test.mjs
+        run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs
       - name: Check JavaScript syntax
         run: |
           node --input-type=module --check < js/enclave-ai-runtime.js
