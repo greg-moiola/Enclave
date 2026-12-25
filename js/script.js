@@ -11109,8 +11109,7 @@ async function sendEnclaveAIMessage(event) {
         userMessageAdded = true;
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
-        const idToken = await user.getIdToken();
-        const agentResult = await enclaveAIGatewayClient.chat(userContent);
+        const agentResult = await enclaveAIRuntime.chat(enclaveAIHistory);
         const answer = agentResult.answer || "Non sono riuscito a generare una risposta.";
         typing.remove();
         renderEnclaveAIResult({ ...agentResult, answer });
