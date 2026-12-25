@@ -58,7 +58,7 @@ def _decode_single_plan_object(raw: str) -> dict[str, Any]:
         if in_string:
             if escaped:
                 escaped = False
-            elif char == "\":
+            elif char == "\\":
                 escaped = True
             elif char == '"':
                 in_string = False
