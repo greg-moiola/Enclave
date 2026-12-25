@@ -59,14 +59,49 @@ class Agent:
                 error={"code": "MODEL_PROVIDER_UNAVAILABLE", "retryable": True},
             )
 
+        planner_retries = 0
         try:
             plan = parse_plan(raw_plan)
         except PlanError:
-            return agent_response(
-                request["request_id"],
-                "failed",
-                error={"code": "PLANNER_INVALID_OUTPUT", "retryable": False},
-            )
+            # One constrained formatting recovery. The model must preserve its
+            # original intent and may not add recipients, dates, tools or arguments.
+            # Strict parse/authorization still runs on the recovered output.
+            if request.get("approved_plan") is not None:
+                return agent_response(
+                    request["request_id"],
+                    "failed",
+                    error={"code": "PLANNER_INVALID_OUTPUT", "retryable": False},
+                )
+            repair_messages = [
+                *messages,
+                {"role": "assistant", "content": raw_plan[:8_000]},
+                {
+                    "role": "user",
+                    "content": (
+                        "Riformatta la tua risposta precedente come un singolo oggetto JSON "
+                        "valido conforme ESATTAMENTE allo schema e alle regole del system prompt. "
+                        "Mantieni lo stesso intento. Non aggiungere né indovinare strumenti, "
+                        "destinatari, date o argomenti. Se un dato manca, usa clarification. "
+                        "Restituisci soltanto JSON."
+                    ),
+                },
+            ]
+            try:
+                raw_plan = await self._model.generate(repair_messages)
+                planner_retries = 1
+                plan = parse_plan(raw_plan)
+            except ModelError:
+                return agent_response(
+                    request["request_id"],
+                    "failed",
+                    error={"code": "MODEL_PROVIDER_UNAVAILABLE", "retryable": True},
+                )
+            except PlanError:
+                return agent_response(
+                    request["request_id"],
+                    "failed",
+                    error={"code": "PLANNER_INVALID_OUTPUT", "retryable": False},
+                )
 
         actions = []
         tools_executed = 0
