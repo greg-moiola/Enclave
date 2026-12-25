@@ -57,7 +57,7 @@ class Default(WorkerEntrypoint):
                 return json_response({"error": "Dimensione della richiesta non valida."}, 400)
 
         try:
-            body = (await request.json()).to_py()
+            body = await request.json()
         except Exception:
             return json_response({"error": "Corpo JSON non valido."}, 400)
 
