@@ -16,6 +16,8 @@ class FakeAI:
         self.calls.append((model_id, payload))
         if self.error:
             raise self.error
+        if isinstance(self.response, list):
+            return self.response.pop(0)
         return self.response
 
 
@@ -244,6 +246,22 @@ class AgentTests(unittest.TestCase):
         result = asyncio.run(Agent(ai).handle(self.request()))
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["error"]["code"], "PLANNER_INVALID_OUTPUT")
+
+    def test_agent_retries_once_when_model_returns_malformed_plan(self):
+        valid = self.model_plan("conversation", "Sono EnclaveAI.")
+        ai = FakeAI(["Risposta non JSON", valid])
+        result = asyncio.run(Agent(ai).handle(self.request()))
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["answer"], "Sono EnclaveAI.")
+        self.assertEqual(len(ai.calls), 2)
+        self.assertIn("Riformatta", ai.calls[1][1]["messages"][-1]["content"])
+
+    def test_agent_stops_after_one_invalid_plan_recovery(self):
+        ai = FakeAI(["Non è JSON", "Ancora non è JSON"])
+        result = asyncio.run(Agent(ai).handle(self.request()))
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"]["code"], "PLANNER_INVALID_OUTPUT")
+        self.assertEqual(len(ai.calls), 2)
 
     def test_agent_returns_typed_failure_when_model_is_unavailable(self):
         ai = FakeAI(error=RuntimeError("private provider detail"))
