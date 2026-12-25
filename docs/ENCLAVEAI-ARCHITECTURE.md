@@ -183,9 +183,9 @@ The remaining migration sequence is:
 
 - The isolated Python Core and Gateway preview Workers have been deployed successfully to Cloudflare. The Gateway health check passed. Production Workers and production Enclave services remain untouched.
 - The PWA text and voice reasoning paths use the new Gateway client; no automatic fallback to the old Groq chat path exists in this development branch.
-- The PWA supports Gateway-issued one-time tickets for opening a private chat, preparing a draft, and sending a message only after the Gateway permission and explicit-confirmation gates have passed.
-- Send-message execution uses a server-issued idempotency key as the Firestore message document ID, then reads the written document back before reporting success.
-- The PWA chat UI now presents explicit permission-grant and confirmation controls. A permission grant does not itself execute a sensitive action; the original request is re-evaluated, and confirmation remains a separate step.
-- Python server-side ActionExecutor adapters are still not registered. Calendar/task/reminder operations, conversation deletion, persistent consent-aware memory, and full voice confirmation remain unfinished.
-- CI run 159 passed the Python unit tests, Gateway permission/confirmation/ticket tests, PWA action tests, and frontend/Worker syntax checks.
-- The preview Worker deployment must be refreshed after these changes before the PWA can exercise the new send-message confirmation path. No production deployment or merge has been performed.
+- The PWA supports Gateway-issued one-time tickets for opening a private chat, preparing a draft, sending a message, creating a scheduled reminder, and creating a calendar event. Sensitive writes require explicit permission and confirmation.
+- Message sending, reminder creation, and calendar-event creation use server-issued idempotency keys and are read back from Firestore before success is reported.
+- The PWA chat UI presents explicit permission-grant, confirmation, and cancellation controls. A permission grant does not itself execute a sensitive action; the original request is re-evaluated, and confirmation remains a separate step.
+- Enclave Voice can now approve or cancel a pending confirmation with a spoken response. Python server-side ActionExecutor adapters are still not registered; conversation deletion, user-search actions, persistent consent-aware memory, and broader read/list operations remain unfinished.
+- The Python unit tests, Gateway permission/confirmation/ticket tests, PWA action tests, and frontend/Worker syntax checks are required CI gates for each implementation batch.
+- The preview Worker deployment must be refreshed after the latest Gateway changes before the PWA can exercise the reminder/calendar/cancellation flows. No production deployment or merge has been performed.
