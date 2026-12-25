@@ -1,5 +1,5 @@
 // Narrow PWA-side adapters for Gateway-approved, non-sending UI actions.
-const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message"]);
+const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message"]);
 
 function normalize(value) {
     return String(value || "").normalize("NFD")
@@ -13,10 +13,13 @@ export function createEnclavePwaActionAdapters({
     getActiveChatUid,
     setDraft,
     getDraft,
+    sendMessageByUid,
+    verifySentMessage,
     wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
     timeoutMs = 3000
 } = {}) {
-    if ([listContacts, openChatByUid, getActiveChatUid, setDraft, getDraft].some(fn => typeof fn !== "function")) {
+    if ([listContacts, openChatByUid, getActiveChatUid, setDraft, getDraft].some(fn => typeof fn !== "function") ||
+        (typeof sendMessageByUid !== "function") || (typeof verifySentMessage !== "function")) {
         throw new Error("Adattatori PWA EnclaveAI incompleti.");
     }
 
@@ -43,9 +46,17 @@ export function createEnclavePwaActionAdapters({
     }
 
     return Object.freeze({
-        async dispatch(tool, args) {
+        async dispatch(tool, args, idempotencyKey) {
             if (!ALLOWED_TOOLS.has(tool)) throw new Error("Azione PWA non consentita.");
             const contact = await resolveRecipient(args);
+            if (tool === "send_message") {
+                const message = typeof args.message === "string" ? args.message.trim() : "";
+                if (!message || message.length > 4000) throw new Error("Testo del messaggio non valido.");
+                if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
+                    throw new Error("Chiave idempotenza del messaggio non valida.");
+                }
+                return sendMessageByUid(contact.uid, message, idempotencyKey);
+            }
             if (getActiveChatUid() !== contact.uid) {
                 await openChatByUid(contact.uid);
                 await waitForChat(contact.uid);
@@ -58,8 +69,11 @@ export function createEnclavePwaActionAdapters({
             return true;
         },
 
-        async verify(tool, args) {
+        async verify(tool, args, dispatchResult) {
             const contact = await resolveRecipient(args);
+            if (tool === "send_message") {
+                return verifySentMessage(contact.uid, args.message, dispatchResult);
+            }
             if (getActiveChatUid() !== contact.uid) return { verified: false };
             if (tool === "open_chat") {
                 return { verified: true, reference: "pwa:private-chat:" + contact.uid };
