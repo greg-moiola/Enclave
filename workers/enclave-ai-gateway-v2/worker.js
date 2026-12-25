@@ -287,12 +287,21 @@ async function handleConfirmationApproval(request, env, cors) {
 
 async function issueClientActionTickets(conversationStub, conversationId, requestId, result) {
   if (result?.status !== "plan_ready" || !Array.isArray(result.plan?.steps) || !result.plan.steps.length) return;
-  const allowedTools = new Set(["open_chat", "prepare_message", "send_message"]);
+  const allowedTools = new Set(["open_chat", "prepare_message", "send_message", "create_reminder"]);
   const steps = result.plan.steps;
   const valid = steps.every((step) => {
     if (!step || !allowedTools.has(step.tool) || !step.arguments || typeof step.arguments !== "object" || Array.isArray(step.arguments)) return false;
-    if (typeof step.arguments.recipient_uid !== "string" || !step.arguments.recipient_uid.trim() || typeof step.arguments.recipient_name !== "string" || !step.arguments.recipient_name.trim()) return false;
-    return step.tool !== "prepare_message" || (typeof step.arguments.message === "string" && step.arguments.message.trim().length > 0);
+    if (["open_chat", "prepare_message", "send_message"].includes(step.tool)) {
+      if (typeof step.arguments.recipient_uid !== "string" || !step.arguments.recipient_uid.trim() ||
+          typeof step.arguments.recipient_name !== "string" || !step.arguments.recipient_name.trim()) return false;
+    }
+    if (["prepare_message", "send_message"].includes(step.tool) &&
+        (typeof step.arguments.message !== "string" || !step.arguments.message.trim())) return false;
+    if (step.tool === "create_reminder" &&
+        (typeof step.arguments.title !== "string" || !step.arguments.title.trim() ||
+         typeof step.arguments.when !== "string" || !step.arguments.when.trim() ||
+         (step.arguments.details !== undefined && typeof step.arguments.details !== "string"))) return false;
+    return true;
   });
   if (!valid) {
     result.client_execution = { status: "unsupported_plan", message: "Il piano contiene passaggi non ancora collegati a un adattatore client sicuro." };
@@ -301,8 +310,15 @@ async function issueClientActionTickets(conversationStub, conversationId, reques
   const issued = [];
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index];
-    const args = { recipient_uid: step.arguments.recipient_uid, recipient_name: step.arguments.recipient_name };
+    const args = ["open_chat", "prepare_message", "send_message"].includes(step.tool)
+      ? { recipient_uid: step.arguments.recipient_uid, recipient_name: step.arguments.recipient_name }
+      : {};
     if (step.tool === "prepare_message" || step.tool === "send_message") args.message = step.arguments.message;
+    if (step.tool === "create_reminder") {
+      args.title = step.arguments.title;
+      args.when = step.arguments.when;
+      if (typeof step.arguments.details === "string") args.details = step.arguments.details;
+    }
     const ticketId = crypto.randomUUID();
     const expiresAt = Date.now() + 2 * 60 * 1000;
     const stored = await conversationStub.fetch("https://conversation.internal/actions", {
