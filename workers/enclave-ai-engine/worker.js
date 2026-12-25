@@ -1,5 +1,6 @@
 // EnclaveAI engine: one authenticated endpoint for text reasoning and FLUX generation.
 const FIREBASE_PROJECT_ID = "enclave-v2";
+const FIREBASE_API_KEY = "AIzaSyB-FHlUxlmUcWMVUU0k3KflAem2bycTJbI";
 const MODEL_ID = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const IMAGE_MODEL_ID = "@cf/black-forest-labs/flux-1-schnell";
 const ALLOWED_ORIGINS = new Set([
