@@ -38,7 +38,6 @@ export function createEnclaveAIRuntime({
     actions = {},
     fetchImpl = globalThis.fetch,
     confirmImpl = message => globalThis.confirm?.(message) === true,
-    maxActionRounds = 2
 } = {}) {
     if (!workerUrl || typeof getIdToken !== "function" || typeof fetchImpl !== "function") {
         throw new Error("Configurazione del nuovo motore EnclaveAI incompleta.");
@@ -140,7 +139,6 @@ export function createEnclaveAIRuntime({
             ).slice(-12);
             let actionsExecuted = 0;
             let lastOutcomes = [];
-            const actionResults = new Map();
 
             for (let round = 0; round < 1; round++) {
                 const result = await request(messages);
@@ -156,13 +154,7 @@ export function createEnclaveAIRuntime({
                 const context = await getContext();
                 lastOutcomes = [];
                 for (const action of proposed) {
-                    const actionKey = JSON.stringify([action?.name, action?.args || {}]);
-                    if (actionResults.has(actionKey)) {
-                        lastOutcomes.push(actionResults.get(actionKey));
-                        continue;
-                    }
                     const outcome = await executeAction(action, context);
-                    actionResults.set(actionKey, outcome);
                     lastOutcomes.push(outcome);
                     if (outcome.ok && !outcome.cancelled) actionsExecuted++;
                     if (!outcome.ok || outcome.cancelled || outcome.clarification) break;

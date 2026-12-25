@@ -245,6 +245,15 @@ async function handleImageGeneration(body, env, origin) {
 
 export default {
   async fetch(request, env) {
+    const requestUrl = new URL(request.url);
+    if (request.method === "GET" && requestUrl.pathname === "/health") {
+      return jsonResponse({
+        success: true,
+        service: "enclave-ai",
+        capabilities: ["chat", "analyze-image", "generate-image"]
+      }, 200, "");
+    }
+
     const origin = request.headers.get("Origin") || "";
 
     if (request.method === "OPTIONS") {
