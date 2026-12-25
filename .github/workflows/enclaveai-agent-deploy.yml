@@ -1,0 +1,37 @@
+name: Deploy EnclaveAI Python Agent
+
+on:
+  push:
+    branches:
+      - enclaveai-architecture
+    paths:
+      - "workers/enclave-ai-agent/**"
+      - ".github/workflows/enclaveai-agent-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install Python Worker tooling
+        working-directory: workers/enclave-ai-agent
+        run: uv sync --group dev
+      - name: Test Agent Engine
+        working-directory: workers/enclave-ai-agent
+        run: uv run python -m unittest -v
+      - name: Deploy private Python Agent Engine
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
+        working-directory: workers/enclave-ai-agent
+        run: uv run pywrangler deploy
+      - name: Report missing deployment credential
+        if: ${{ env.CLOUDFLARE_API_TOKEN == '' }}
+        run: echo "::error::GitHub repository secret CLOUDFLARE_API_TOKEN is not configured; Python Agent Engine was tested but not deployed."
