@@ -9009,6 +9009,59 @@ async function verifyScheduledReminder(expectedText, expectedWhenMs, dispatchRes
     return { verified: true, reference: "firestore:scheduledItems/" + reminderId };
 }
 
+async function createEnclaveCalendarEvent(event, idempotencyKey) {
+    const currentUser = auth.currentUser;
+    if (!currentUser || !currentUser.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+    if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
+        throw new Error("Chiave idempotenza dell'evento non valida.");
+    }
+    const startMs = Date.parse(event.start_at);
+    const endMs = event.end_at ? Date.parse(event.end_at) : null;
+    if (!Number.isFinite(startMs) || startMs < Date.now() + 15000 ||
+        (event.end_at && (!Number.isFinite(endMs) || endMs <= startMs))) {
+        throw new Error("Data dell'evento non valida.");
+    }
+    const reference = doc(db, "users", currentUser.uid, "enclaveCalendar", idempotencyKey);
+    const existing = await getDoc(reference);
+    if (existing.exists()) {
+        const previous = existing.data();
+        const previousStart = previous.startAt?.toMillis ? previous.startAt.toMillis() : new Date(previous.startAt).getTime();
+        const previousEnd = previous.endAt?.toMillis ? previous.endAt.toMillis() : previous.endAt ? new Date(previous.endAt).getTime() : null;
+        if (previous.title !== event.title || previous.details !== (event.details || "") ||
+            previous.location !== (event.location || "") || Math.abs(previousStart - startMs) > 1000 ||
+            previousEnd !== endMs) {
+            throw new Error("La chiave idempotenza è già associata a un altro evento.");
+        }
+        return reference.id;
+    }
+    await setDoc(reference, {
+        title: event.title,
+        details: event.details || "",
+        location: event.location || "",
+        startAt: new Date(startMs),
+        endAt: endMs ? new Date(endMs) : null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+    });
+    return reference.id;
+}
+
+async function verifyEnclaveCalendarEvent(event, dispatchResult) {
+    const currentUser = auth.currentUser;
+    const eventId = typeof dispatchResult === "string" ? dispatchResult : dispatchResult?.id;
+    if (!currentUser || typeof eventId !== "string" || !eventId) return { verified: false };
+    const snapshot = await getDoc(doc(db, "users", currentUser.uid, "enclaveCalendar", eventId));
+    if (!snapshot.exists()) return { verified: false };
+    const data = snapshot.data();
+    const toMillis = value => value?.toMillis ? value.toMillis() : value ? new Date(value).getTime() : null;
+    const startExpected = Date.parse(event.start_at);
+    const endExpected = event.end_at ? Date.parse(event.end_at) : null;
+    if (data.title !== event.title || data.details !== (event.details || "") ||
+        data.location !== (event.location || "") || Math.abs(toMillis(data.startAt) - startExpected) > 1000 ||
+        toMillis(data.endAt) !== endExpected) return { verified: false };
+    return { verified: true, reference: "firestore:users/" + currentUser.uid + "/enclaveCalendar/" + eventId };
+}
+
 async function verifyPrivateMessageByUid(contactUid, expectedText, dispatchResult) {
     const currentUser = auth.currentUser;
     const messageId = dispatchResult?.messageId;
@@ -9028,7 +9081,9 @@ window.EnclaveMessaging = Object.freeze({
     sendPrivateMessage: sendPrivateMessageByUid,
     verifyPrivateMessage: verifyPrivateMessageByUid,
     createReminder: (text, whenMs, idempotencyKey) => createScheduledItem({ kind: "reminder", text, whenMs, idempotencyKey }),
-    verifyReminder: verifyScheduledReminder
+    verifyReminder: verifyScheduledReminder,
+    createCalendarEvent: createEnclaveCalendarEvent,
+    verifyCalendarEvent: verifyEnclaveCalendarEvent
 });
 
 // Adapter DOM ristretto: il Gateway può richiamare soltanto chat private già esistenti
@@ -9051,7 +9106,9 @@ const enclaveAIPwaActions = createEnclavePwaActionAdapters({
     sendMessageByUid: (uid, message, idempotencyKey) => window.EnclaveMessaging.sendPrivateMessage(uid, message, idempotencyKey),
     verifySentMessage: (uid, message, dispatchResult) => window.EnclaveMessaging.verifyPrivateMessage(uid, message, dispatchResult),
     createReminder: (text, whenMs, idempotencyKey) => window.EnclaveMessaging.createReminder(text, whenMs, idempotencyKey),
-    verifyReminder: (text, whenMs, dispatchResult) => window.EnclaveMessaging.verifyReminder(text, whenMs, dispatchResult)
+    verifyReminder: (text, whenMs, dispatchResult) => window.EnclaveMessaging.verifyReminder(text, whenMs, dispatchResult),
+    createCalendarEvent: (event, idempotencyKey) => window.EnclaveMessaging.createCalendarEvent(event, idempotencyKey),
+    verifyCalendarEvent: (event, dispatchResult) => window.EnclaveMessaging.verifyCalendarEvent(event, dispatchResult)
 });
 
 window.EnclaveAIClientAdapters = Object.freeze({
