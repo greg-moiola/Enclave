@@ -10823,6 +10823,67 @@ function addEnclaveAIMessage(role, text) {
     return item;
 }
 
+function addEnclaveAIControl(bubble, label, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "enclave-ai-action-button";
+    button.textContent = label;
+    button.style.cssText = "display:block;margin-top:12px;padding:10px 14px;border:1px solid rgba(75,220,255,.55);border-radius:12px;background:rgba(35,170,210,.14);color:inherit;font:inherit;font-weight:600;cursor:pointer;";
+    button.addEventListener("click", async () => {
+        button.disabled = true;
+        button.textContent = "Elaborazione…";
+        try {
+            const next = await action();
+            button.remove();
+            setEnclaveAIBubbleText(bubble, "assistant", next.answer || "Operazione completata.");
+            attachEnclaveAIResultControls(bubble, next, next.originalRequest || "");
+        } catch (error) {
+            button.disabled = false;
+            button.textContent = "Riprova";
+            const detail = document.createElement("div");
+            detail.textContent = error?.message || "Non è stato possibile completare l'operazione.";
+            detail.style.marginTop = "8px";
+            bubble.appendChild(detail);
+        }
+    });
+    bubble.appendChild(button);
+    return button;
+}
+
+function attachEnclaveAIResultControls(bubble, result, originalRequest) {
+    if (result?.status === "awaiting_confirmation") {
+        const confirmationId = result.raw?.confirmation?.id;
+        if (!confirmationId) return;
+        addEnclaveAIControl(bubble, "Conferma operazione", async () => {
+            const completed = await enclaveAIGatewayClient.confirm(confirmationId);
+            return { ...completed, originalRequest };
+        });
+        return;
+    }
+    if (result?.status === "permission_required" && result.requiredPermission) {
+        const labels = {
+            "messages.send": "Autorizza l'invio dei messaggi",
+            "reminders.write": "Autorizza la gestione dei promemoria",
+            "conversations.delete": "Autorizza la gestione delle conversazioni",
+            "users.read": "Autorizza la ricerca degli utenti",
+            "chats.open": "Autorizza l'apertura delle chat",
+            "messages.draft": "Autorizza la preparazione delle bozze"
+        };
+        addEnclaveAIControl(bubble, labels[result.requiredPermission] || "Autorizza questa funzione", async () => {
+            await enclaveAIGatewayClient.grantPermission(result.requiredPermission);
+            const retried = await enclaveAIGatewayClient.chat(originalRequest);
+            return { ...retried, originalRequest };
+        });
+    }
+}
+
+function renderEnclaveAIResult(result, originalRequest) {
+    const message = addEnclaveAIMessage("assistant", result.answer || "Non ho una risposta disponibile.");
+    const bubble = message.querySelector(".enclave-ai-bubble");
+    attachEnclaveAIResultControls(bubble, { ...result, originalRequest }, originalRequest);
+    return message;
+}
+
 function enclaveAIUserCollection(name) {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
@@ -11155,6 +11216,11 @@ window.EnclaveAI = Object.freeze({
             // Testo e voce usano esclusivamente il nuovo Agent Engine tramite Gateway.
             const agentResult = await enclaveAIGatewayClient.chat(message);
             answer = agentResult.answer;
+            if (agentResult.status === "awaiting_confirmation") {
+                answer += " Apri la chat EnclaveAI per confermare l’operazione prima che venga eseguita.";
+            } else if (agentResult.status === "permission_required") {
+                answer += " L’autorizzazione può essere concessa dalla chat EnclaveAI.";
+            }
 
             if (!answer) throw new Error("Non sono riuscito a generare una risposta.");
             enclaveAIHistory.push({ role: "assistant", content: answer });
@@ -11635,10 +11701,9 @@ async function sendEnclaveAIMessage(event) {
 
         const idToken = await user.getIdToken();
         const agentResult = await enclaveAIGatewayClient.chat(userContent);
-        let answer = agentResult.answer;
-        if (!answer) answer = "Non sono riuscito a generare una risposta.";
+        const answer = agentResult.answer || "Non sono riuscito a generare una risposta.";
         typing.remove();
-        addEnclaveAIMessage("assistant", answer);
+        renderEnclaveAIResult({ ...agentResult, answer }, userContent);
         enclaveAIHistory.push({ role: "assistant", content: answer });
         enclaveAIHistory = enclaveAIHistory.slice(-12);
         if (hasAttachment) clearEnclaveAIAttachment();
