@@ -1,5 +1,5 @@
 // Narrow PWA-side adapters for Gateway-approved chat, draft and confirmed send actions.
-const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message"]);
+const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message", "create_reminder"]);
 
 function normalize(value) {
     return String(value || "").normalize("NFD")
@@ -15,11 +15,14 @@ export function createEnclavePwaActionAdapters({
     getDraft,
     sendMessageByUid,
     verifySentMessage,
+    createReminder,
+    verifyReminder,
     wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
     timeoutMs = 3000
 } = {}) {
     if ([listContacts, openChatByUid, getActiveChatUid, setDraft, getDraft].some(fn => typeof fn !== "function") ||
-        (typeof sendMessageByUid !== "function") || (typeof verifySentMessage !== "function")) {
+        (typeof sendMessageByUid !== "function") || (typeof verifySentMessage !== "function") ||
+        (typeof createReminder !== "function") || (typeof verifyReminder !== "function")) {
         throw new Error("Adattatori PWA EnclaveAI incompleti.");
     }
 
@@ -48,6 +51,21 @@ export function createEnclavePwaActionAdapters({
     return Object.freeze({
         async dispatch(tool, args, idempotencyKey) {
             if (!ALLOWED_TOOLS.has(tool)) throw new Error("Azione PWA non consentita.");
+            if (tool === "create_reminder") {
+                const title = typeof args.title === "string" ? args.title.trim() : "";
+                const details = typeof args.details === "string" ? args.details.trim() : "";
+                const when = typeof args.when === "string" ? args.when.trim() : "";
+                const whenMs = Date.parse(when);
+                if (!title || title.length > 180 || details.length > 1000 ||
+                    !/(?:Z|[+-]\\d{2}:\\d{2})$/i.test(when) || !Number.isFinite(whenMs) || whenMs < Date.now() + 15000) {
+                    throw new Error("Testo o data del promemoria non validi.");
+                }
+                if (typeof idempotencyKey !== "string" || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
+                    throw new Error("Chiave idempotenza del promemoria non valida.");
+                }
+                const text = details ? title + "\\n" + details : title;
+                return createReminder(text, whenMs, idempotencyKey);
+            }
             const contact = await resolveRecipient(args);
             if (tool === "send_message") {
                 const message = typeof args.message === "string" ? args.message.trim() : "";
@@ -70,6 +88,13 @@ export function createEnclavePwaActionAdapters({
         },
 
         async verify(tool, args, dispatchResult) {
+            if (tool === "create_reminder") {
+                const title = typeof args.title === "string" ? args.title.trim() : "";
+                const details = typeof args.details === "string" ? args.details.trim() : "";
+                const whenMs = Date.parse(String(args.when || ""));
+                const expected = details ? title + "\\n" + details : title;
+                return verifyReminder(expected, whenMs, dispatchResult);
+            }
             const contact = await resolveRecipient(args);
             if (tool === "send_message") {
                 return verifySentMessage(contact.uid, args.message, dispatchResult);
