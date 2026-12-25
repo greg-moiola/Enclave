@@ -9,7 +9,9 @@ on:
       - "js/script.js"
       - "workers/enclave-ai-engine/worker.js"
       - "workers/enclave-ai-engine/worker.test.mjs"
+      - "workers/enclave-ai-agent/**"
       - "workers/enclave-ai-engine/wrangler.jsonc"
+      - "workers/enclave-ai-agent/**"
       - "js/legal-consent.js"
       - "js/future-mode.js"
       - "js/tests/enclave-ai-runtime.test.mjs"
@@ -35,6 +37,13 @@ jobs:
           node-version: "22"
       - name: Test the new EnclaveAI runtime
         run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs workers/enclave-ai-engine/worker.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test Python Agent Engine reasoning
+        run: python -m unittest discover -s workers/enclave-ai-agent -p "test_*.py" -v
+      - name: Compile Python Worker modules
+        run: python -m py_compile workers/enclave-ai-agent/src/entry.py workers/enclave-ai-agent/src/agent.py
       - name: Smoke test deployed EnclaveAI engine
         run: |
           curl --fail --silent --show-error https://enclave-ai-engine.gpvyw7wnf8.workers.dev/health
