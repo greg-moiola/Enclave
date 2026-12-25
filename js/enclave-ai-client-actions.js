@@ -1,6 +1,6 @@
 // Authenticated bridge between Gateway-issued one-time tickets and the Enclave UI.
 // The browser never supplies action arguments: they are read only from the claimed ticket.
-const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message"]);
+const ALLOWED_TOOLS = new Set(["open_chat", "prepare_message", "send_message"]);
 
 function endpoint(base, path) {
     const value = String(base || "").trim();
@@ -79,7 +79,7 @@ export function createEnclaveClientActionRunner({
             }
 
             try {
-                await dispatch(ticket.tool, Object.freeze({ ...ticket.arguments }));
+                var dispatchResult = await dispatch(ticket.tool, Object.freeze({ ...ticket.arguments }), ticket.idempotency_key);
             } catch (error) {
                 await report(ticket.ticket_id, conversationId, "failed").catch(() => {});
                 throw error;
@@ -87,7 +87,7 @@ export function createEnclaveClientActionRunner({
 
             let verification;
             try {
-                verification = await verify(ticket.tool, ticket.arguments);
+                verification = await verify(ticket.tool, ticket.arguments, dispatchResult);
             } catch (error) {
                 await report(ticket.ticket_id, conversationId, "uncertain").catch(() => {});
                 throw error;
