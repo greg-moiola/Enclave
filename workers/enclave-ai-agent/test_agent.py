@@ -31,6 +31,8 @@ class AgentEngineTests(unittest.TestCase):
         })
         self.assertIn('"currentBubbleColor":"Blu"', prompt)
         self.assertIn('"name":"Anna"', prompt)
+        self.assertIn("currentLocalDateTime", prompt)
+        self.assertIn("timeZone", prompt)
         self.assertNotIn("private-uid", prompt)
 
     def test_validate_messages_rejects_empty_or_invalid_history(self):
@@ -81,9 +83,10 @@ class AgentEngineTests(unittest.TestCase):
             })
 
     def test_allowed_tools_are_limited_to_real_app_actions(self):
-        self.assertEqual(len(ALLOWED_ACTIONS), 11)
+        self.assertEqual(len(ALLOWED_ACTIONS), 12)
         self.assertIn("create_calendar_event", ALLOWED_ACTIONS)
         self.assertIn("schedule_reminder", ALLOWED_ACTIONS)
+        self.assertIn("schedule_message", ALLOWED_ACTIONS)
         self.assertIn("list_calendar_events", ALLOWED_ACTIONS)
         self.assertIn("list_reminders", ALLOWED_ACTIONS)
         self.assertNotIn("send_voice_message", ALLOWED_ACTIONS)
