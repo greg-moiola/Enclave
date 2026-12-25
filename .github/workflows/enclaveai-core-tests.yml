@@ -19,6 +19,8 @@ on:
       - "js/enclave-ai-runtime.js"
       - "js/script.js"
       - "js/tests/enclave-ai-runtime.test.mjs"
+      - "workers/enclave-ai-engine/worker.js"
+      - "workers/enclave-ai-engine/worker.test.mjs"
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ jobs:
         with:
           node-version: "22"
       - name: Test the new EnclaveAI runtime
-        run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs workers/enclave-ai-engine/worker.test.mjs workers/enclave-ai-engine/worker.test.mjs
+        run: node --experimental-default-type=module --test js/tests/enclave-ai-runtime.test.mjs workers/enclave-ai-engine/worker.test.mjs
       - name: Smoke test deployed EnclaveAI engine
         run: |
           curl --fail --silent --show-error https://enclave-ai-engine.gpvyw7wnf8.workers.dev/health
