@@ -89,7 +89,7 @@ test("authenticated chat returns a validated action plan from Workers AI", async
         const payload = await response.json();
         assert.equal(payload.actions[0].name, "set_bubble_color");
         assert.deepEqual(payload.actions[0].args, { color: "Rosso" });
-        assert.ok(inferenceInput.tools.some(tool => tool.function?.name === "set_bubble_color"));
+        assert.ok(inferenceInput.tools.some(tool => tool.name === "set_bubble_color" || tool.function?.name === "set_bubble_color"));
     } finally {
         globalThis.fetch = originalFetch;
     }
