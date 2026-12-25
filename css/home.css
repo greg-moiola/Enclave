@@ -6710,3 +6710,360 @@ button > svg {
     }
 }
 
+
+
+
+/* Enclave Calendar & Reminder — refined feature surfaces */
+#enclaveSettingsOverlay .settings-feature-detail {
+    gap: 14px;
+    padding: 4px 1px 24px;
+}
+#enclaveSettingsOverlay .settings-feature-toolbar {
+    gap: 9px;
+    margin-bottom: 1px;
+}
+#enclaveSettingsOverlay .settings-feature-back,
+#enclaveSettingsOverlay .settings-feature-refresh {
+    min-height: 38px;
+    padding: 8px 13px;
+    border: 1px solid #e1e7ee;
+    border-radius: 12px;
+    background: rgba(255,255,255,.82);
+    color: #536171;
+    font-size: 12px;
+    font-weight: 650;
+    transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+#enclaveSettingsOverlay .settings-feature-back:hover,
+#enclaveSettingsOverlay .settings-feature-refresh:hover {
+    background: #fff;
+    border-color: #cbd6e2;
+}
+#enclaveSettingsOverlay .settings-feature-add {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    border: 0;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #172f49, #287c91);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(27, 91, 112, .2);
+    font-size: 27px;
+    font-weight: 400;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform .18s ease, box-shadow .18s ease;
+}
+#enclaveSettingsOverlay .settings-feature-add:hover {
+    box-shadow: 0 8px 20px rgba(27, 91, 112, .27);
+    transform: translateY(-1px);
+}
+#enclaveSettingsOverlay .settings-feature-hero {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 116px;
+    overflow: hidden;
+    padding: 22px;
+    border: 1px solid rgba(95, 155, 175, .18);
+    border-radius: 22px;
+    background:
+        radial-gradient(circle at 88% 8%, rgba(116, 218, 222, .28), transparent 38%),
+        linear-gradient(125deg, #edf5f8 0%, #f7fafb 58%, #e8f3f5 100%);
+}
+#enclaveSettingsOverlay .settings-feature-hero::after {
+    content: "";
+    position: absolute;
+    width: 140px;
+    height: 140px;
+    right: -48px;
+    bottom: -84px;
+    border: 1px solid rgba(53, 132, 151, .13);
+    border-radius: 50%;
+    box-shadow: 0 0 0 16px rgba(53, 132, 151, .035), 0 0 0 34px rgba(53, 132, 151, .025);
+    pointer-events: none;
+}
+#enclaveSettingsOverlay .settings-feature-hero-icon {
+    width: 58px;
+    height: 58px;
+    flex: 0 0 58px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255,255,255,.85);
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fff, #dceef1);
+    color: #246477;
+    box-shadow: 0 5px 16px rgba(35, 91, 112, .10);
+    font-size: 29px;
+    line-height: 1;
+}
+#enclaveSettingsOverlay .is-reminders .settings-feature-hero-icon {
+    color: #6b5b9c;
+    background: linear-gradient(145deg, #fff, #ece8f7);
+}
+#enclaveSettingsOverlay .settings-feature-hero-copy {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+}
+#enclaveSettingsOverlay .settings-feature-detail-title {
+    margin: 0 0 6px;
+    color: #1d2b37;
+    font-size: clamp(20px, 3vw, 25px);
+    font-weight: 760;
+    letter-spacing: -.045em;
+}
+#enclaveSettingsOverlay .settings-feature-detail-description {
+    max-width: 420px;
+    margin: 0;
+    color: #657582;
+    font-size: 13px;
+    line-height: 1.5;
+}
+#enclaveSettingsOverlay .settings-feature-detail-status {
+    width: fit-content;
+    min-height: 27px;
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+    padding: 5px 10px;
+    border: 1px solid #e4eaf0;
+    border-radius: 999px;
+    background: #fff;
+    color: #647383;
+    font-size: 11px;
+    font-weight: 650;
+}
+#enclaveSettingsOverlay .settings-feature-detail-status:empty {
+    display: none;
+}
+#enclaveSettingsOverlay .settings-feature-list {
+    gap: 11px;
+    padding-top: 1px;
+}
+#enclaveSettingsOverlay .settings-feature-item {
+    position: relative;
+    overflow: hidden;
+    padding: 16px 17px 15px 20px;
+    border: 1px solid #e4eaf0;
+    border-radius: 17px;
+    background: linear-gradient(145deg, #fff 0%, #fbfcfd 100%);
+    box-shadow: 0 3px 12px rgba(27, 44, 61, .035);
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+#enclaveSettingsOverlay .settings-feature-item::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 3px;
+    background: linear-gradient(180deg, #4c9eaa, #b0dce0);
+}
+#enclaveSettingsOverlay .is-reminders .settings-feature-item::before {
+    background: linear-gradient(180deg, #8b79bd, #d3c8ed);
+}
+#enclaveSettingsOverlay .settings-feature-item:hover {
+    transform: translateY(-1px);
+    border-color: #d3e0e7;
+    box-shadow: 0 7px 20px rgba(27, 44, 61, .065);
+}
+#enclaveSettingsOverlay .settings-feature-item-title {
+    color: #243342;
+    font-size: 14px;
+    font-weight: 720;
+    line-height: 1.45;
+}
+#enclaveSettingsOverlay .settings-feature-item-meta {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 8px;
+    color: #39798a;
+    font-size: 12px;
+    font-weight: 650;
+}
+#enclaveSettingsOverlay .settings-feature-item-meta::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    flex: 0 0 7px;
+    border-radius: 50%;
+    background: #55a6b0;
+    box-shadow: 0 0 0 3px rgba(85,166,176,.12);
+}
+#enclaveSettingsOverlay .is-reminders .settings-feature-item-meta {
+    color: #75659f;
+}
+#enclaveSettingsOverlay .is-reminders .settings-feature-item-meta::before {
+    background: #9a88c7;
+    box-shadow: 0 0 0 3px rgba(154,136,199,.13);
+}
+#enclaveSettingsOverlay .settings-feature-item-description {
+    margin-top: 9px;
+    color: #788592;
+    font-size: 12px;
+    line-height: 1.55;
+}
+#enclaveSettingsOverlay .settings-feature-item-action {
+    min-height: 32px;
+    margin-top: 12px;
+    padding: 6px 10px;
+    border: 1px solid #f0dddd;
+    border-radius: 10px;
+    background: #fffafa;
+    color: #a45b61;
+    font-size: 11px;
+    font-weight: 650;
+    transition: background .15s ease, border-color .15s ease;
+}
+#enclaveSettingsOverlay .settings-feature-item-action:hover {
+    background: #fff0f0;
+    border-color: #e8caca;
+}
+#enclaveSettingsOverlay .settings-feature-empty {
+    padding: 28px 20px;
+    border: 1px dashed #cbd9e1;
+    border-radius: 18px;
+    background: linear-gradient(145deg, rgba(255,255,255,.9), rgba(240,247,249,.8));
+    color: #71818e;
+    font-size: 13px;
+    line-height: 1.65;
+}
+#enclaveSettingsOverlay .settings-feature-create-form {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding: 18px;
+    border: 1px solid #dce7ec;
+    border-radius: 19px;
+    background: linear-gradient(145deg, #fff, #f4f8fa);
+    box-shadow: 0 8px 24px rgba(33, 72, 91, .07);
+    animation: enclaveFeatureFormIn .2s ease-out;
+}
+#enclaveSettingsOverlay .settings-feature-create-form.hidden {
+    display: none !important;
+}
+#enclaveSettingsOverlay .settings-feature-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    color: #435260;
+    font-size: 12px;
+    font-weight: 680;
+}
+#enclaveSettingsOverlay .settings-feature-field.hidden {
+    display: none !important;
+}
+#enclaveSettingsOverlay .settings-feature-field input,
+#enclaveSettingsOverlay .settings-feature-field textarea {
+    width: 100%;
+    min-height: 43px;
+    box-sizing: border-box;
+    padding: 11px 13px;
+    border: 1px solid #dce4ea;
+    border-radius: 12px;
+    outline: none;
+    background: #fff;
+    color: #243342;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 450;
+    transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+#enclaveSettingsOverlay .settings-feature-field textarea {
+    min-height: 82px;
+    resize: vertical;
+}
+#enclaveSettingsOverlay .settings-feature-field input::placeholder,
+#enclaveSettingsOverlay .settings-feature-field textarea::placeholder {
+    color: #a0aab3;
+}
+#enclaveSettingsOverlay .settings-feature-field input:focus,
+#enclaveSettingsOverlay .settings-feature-field textarea:focus {
+    border-color: #69aab7;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(77, 157, 172, .13);
+}
+#enclaveSettingsOverlay .settings-feature-create-error {
+    min-height: 0;
+    margin: 0;
+    color: #ad4b55;
+    font-size: 12px;
+    line-height: 1.45;
+}
+#enclaveSettingsOverlay .settings-feature-create-error:empty {
+    display: none;
+}
+#enclaveSettingsOverlay .settings-feature-create-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 9px;
+    padding-top: 2px;
+}
+#enclaveSettingsOverlay .settings-feature-create-cancel,
+#enclaveSettingsOverlay .settings-feature-create-submit {
+    min-height: 39px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform .16s ease, background .16s ease, opacity .16s ease;
+}
+#enclaveSettingsOverlay .settings-feature-create-cancel {
+    border: 1px solid #dce4ea;
+    background: #fff;
+    color: #566473;
+}
+#enclaveSettingsOverlay .settings-feature-create-submit {
+    border: 1px solid #244e62;
+    background: linear-gradient(135deg, #24485e, #347e8d);
+    color: #fff;
+    box-shadow: 0 4px 11px rgba(39, 93, 112, .16);
+}
+#enclaveSettingsOverlay .settings-feature-create-submit:hover {
+    box-shadow: 0 6px 15px rgba(39, 93, 112, .23);
+    transform: translateY(-1px);
+}
+#enclaveSettingsOverlay .settings-feature-create-cancel:disabled,
+#enclaveSettingsOverlay .settings-feature-create-submit:disabled {
+    opacity: .55;
+    cursor: wait;
+}
+@keyframes enclaveFeatureFormIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 600px) {
+    #enclaveSettingsOverlay .settings-feature-hero {
+        min-height: 104px;
+        gap: 13px;
+        padding: 17px;
+        border-radius: 18px;
+    }
+    #enclaveSettingsOverlay .settings-feature-hero-icon {
+        width: 49px;
+        height: 49px;
+        flex-basis: 49px;
+        border-radius: 15px;
+        font-size: 25px;
+    }
+    #enclaveSettingsOverlay .settings-feature-detail-title { font-size: 21px; }
+    #enclaveSettingsOverlay .settings-feature-detail-description { font-size: 12px; }
+    #enclaveSettingsOverlay .settings-feature-create-form { padding: 15px; }
+    #enclaveSettingsOverlay .settings-feature-item { padding: 14px 14px 13px 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #enclaveSettingsOverlay .settings-feature-create-form { animation: none; }
+    #enclaveSettingsOverlay .settings-feature-item,
+    #enclaveSettingsOverlay .settings-feature-add,
+    #enclaveSettingsOverlay .settings-feature-create-submit { transition: none; }
+}
