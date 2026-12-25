@@ -95,6 +95,10 @@ test("authenticated chat returns a validated action plan from Workers AI", async
         assert.deepEqual(payload.actions[0].args, { color: "Rosso" });
         assert.ok(inferenceInput.tools.some(tool => tool.name === "set_bubble_color" || tool.function?.name === "set_bubble_color"));
         assert.ok(inferenceInput.tools.some(tool => tool.function?.name === "set_future_mode" || tool.name === "set_future_mode"));
+        const systemPrompt = inferenceInput.messages.find(message => message.role === "system")?.content || "";
+        assert.match(systemPrompt, /richieste vaghe o generiche/);
+        assert.match(systemPrompt, /Apri una chat soltanto quando l’utente lo chiede chiaramente/);
+        assert.match(systemPrompt, /tono spontaneo, caldo e semplice/);
     } finally {
         globalThis.fetch = originalFetch;
     }
