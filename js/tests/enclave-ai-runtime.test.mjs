@@ -106,3 +106,24 @@ test("does not execute the same action twice when the model repeats it", async (
     assert.equal(callCount, 2);
     assert.match(result.answer, /Ho aperto la chat con Luca/);
 });
+
+test("can enable Future Mode through a verified app action", async () => {
+    let enabled = false;
+    const queue = [
+        { actions: [{ name: "set_future_mode", args: { enabled: true } }] },
+        { answer: "Ho attivato la modalità FUTURE." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        actions: {
+            setFutureMode: async value => { enabled = value; },
+            getFutureMode: () => enabled
+        },
+        fetchImpl: async () => response(queue.shift())
+    });
+    const result = await runtime.chat([{ role: "user", content: "Apri la modalità Future." }]);
+    assert.equal(enabled, true);
+    assert.equal(result.actionsExecuted, 1);
+    assert.match(result.answer, /attivato la modalità FUTURE/i);
+});
