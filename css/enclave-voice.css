@@ -1,15 +1,19 @@
 /* ENCLAVEVOICE — floating entry point + focused voice panel. */
 .enclave-voice-float[hidden], .enclave-voice-overlay[hidden], .enclave-voice-consent[hidden] { display:none !important; }
 .enclave-voice-float {
-  position:fixed; z-index:10020; right:max(22px,env(safe-area-inset-right)); bottom:max(22px,env(safe-area-inset-bottom));
-  width:54px; height:54px; display:grid; place-items:center; padding:0;
-  border:1px solid rgba(89,210,255,.48); border-radius:50%;
-  color:#b9f1ff; background:radial-gradient(circle at 35% 25%,rgba(23,151,210,.48),rgba(3,18,34,.96) 70%);
-  box-shadow:0 0 22px rgba(0,160,255,.2),inset 0 0 14px rgba(0,155,220,.15);
+  position:fixed; z-index:10020; right:22px; bottom:88px;
+  width:43px; height:43px; display:grid; place-items:center; padding:0;
+  border:1px solid rgba(190,211,224,.19); border-radius:50%;
+  color:rgba(207,225,236,.78);
+  background:rgba(13,23,33,.58);
+  box-shadow:0 3px 14px rgba(0,0,0,.16),inset 0 1px rgba(255,255,255,.045);
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
   cursor:grab; touch-action:none; -webkit-tap-highlight-color:transparent;
+  transition:background .18s ease,border-color .18s ease,transform .18s ease;
 }
+.enclave-voice-float:hover { background:rgba(25,39,51,.82);border-color:rgba(190,220,236,.3);transform:scale(1.035); }
 .enclave-voice-float:active { cursor:grabbing; }
-.enclave-voice-float svg { width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px rgba(63,210,255,.65)); }
+.enclave-voice-float svg { width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;filter:none;opacity:.88; }
 .enclave-voice-overlay {
   position:fixed; inset:0; z-index:13000; display:grid; place-items:center;
   padding:22px; box-sizing:border-box; color:#eaf8ff;
@@ -55,7 +59,7 @@
   .enclave-voice-orb-wrap {width:min(84vw,48vh);height:min(84vw,48vh)}
   .enclave-voice-header h2 {font-size:21px}
   .enclave-voice-mic {width:66px;height:66px}
-  .enclave-voice-float {width:52px;height:52px}
+  .enclave-voice-float {width:43px;height:43px}
 }
 @media(prefers-reduced-motion:reduce) {
   .enclave-voice-float,.enclave-voice-mic {transition:none!important}
