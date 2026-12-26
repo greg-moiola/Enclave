@@ -6,6 +6,63 @@ function response(payload) {
     return { ok: true, status: 200, json: async () => payload };
 }
 
+test("reads streamed reasoning and web-search activity events before the final answer", async () => {
+    const received = [];
+    const events = [
+        { type: "activity", id: "reasoning", status: "running" },
+        { type: "activity", id: "web_search", status: "running" },
+        { type: "partial-answer", text: "Ecco le ultime novità." },
+        { type: "activity", id: "web_search", status: "completed" },
+        { type: "activity", id: "reasoning", status: "completed" },
+        { type: "final", payload: { answer: "Ecco le ultime novità." }, httpStatus: 200 }
+    ];
+    const body = events.map(event => "data: " + JSON.stringify(event) + "\n\n").join("");
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        onActivity: event => received.push(event),
+        fetchImpl: async () => new Response(body, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream; charset=utf-8" }
+        })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Cerca le ultime novità." }]);
+    assert.equal(result.answer, "Ecco le ultime novità.");
+    assert.deepEqual(received.map(event => event.id || event.type), [
+        "reasoning", "web_search", "partial-answer", "web_search", "reasoning", "reasoning"
+    ]);
+});
+
+test("shows each completed action while the next planned action is still queued", async () => {
+    const received = [];
+    let color = "Blu";
+    const queue = [
+        { actions: [
+            { name: "open_chat", args: { recipient_name: "Luca" } },
+            { name: "set_bubble_color", args: { color: "Rosso" } }
+        ] },
+        { answer: "Ho aperto la chat con Luca e cambiato il colore delle bolle." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        onActivity: event => received.push(event),
+        actions: {
+            openChatByUid: async () => ({ uid: "u1" }),
+            setBubbleColor: async value => { color = value; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async () => response(queue.shift())
+    });
+    await runtime.chat([{ role: "user", content: "Apri la chat con Luca e cambia il colore in rosso." }]);
+    const partialIndex = received.findIndex(event => event.type === "partial-outcome" && /Ho aperto la chat/.test(event.text));
+    const nextStartIndex = received.findIndex(event => event.id === "set_bubble_color" && event.status === "running");
+    assert.ok(partialIndex >= 0);
+    assert.ok(nextStartIndex > partialIndex);
+    assert.equal(color, "Rosso");
+});
+
 test("changes the bubble color through the app adapter without a second planner round", async () => {
     const calls = [];
     let color = "Blu";
