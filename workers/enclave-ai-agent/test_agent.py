@@ -37,7 +37,7 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("Non fingere di aver effettuato ricerche esterne", prompt)
         self.assertIn("non puoi verificare", prompt)
         self.assertIn("web_search", prompt)
-        self.assertIn("non consumare ricerche", prompt)
+        self.assertIn("senza consumare ricerche", prompt)
 
     def test_conversational_tone_is_warm_but_not_forced(self):
         prompt = build_system_prompt({})
