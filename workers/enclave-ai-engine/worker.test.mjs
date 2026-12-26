@@ -157,8 +157,8 @@ test("chat streams reasoning and partial-answer activity events when requested",
             }
         });
         assert.equal(response.status, 200);
-        assert.match(response.headers.get("Content-Type") || "", /text\\/event-stream/);
-        const events = (await response.text()).split("\\n\\n")
+        assert.match(response.headers.get("Content-Type") || "", /text\/event-stream/);
+        const events = (await response.text()).split("\n\n")
             .filter(Boolean)
             .map(block => JSON.parse(block.slice(6)));
         assert.equal(events[0].type, "activity");
