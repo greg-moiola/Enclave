@@ -11,7 +11,7 @@ import { auth } from "./firebase.js";
   const POSITION_KEY = "enclaveVoiceFloatPosition_v2";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
-  let floatingButton, recognition = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
+  let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
   let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
   let currentState = "idle";
 
@@ -24,13 +24,15 @@ import { auth } from "./firebase.js";
     if (!overlay) return;
     overlay.dataset.state = state;
     statusNode.textContent = message;
-    micButton.classList.toggle("is-recording", state === "listening");
-    micButton.classList.toggle("is-busy", state === "thinking" || state === "speaking");
+    micButton.classList.toggle("is-listening", state === "listening");
+    micButton.classList.toggle("is-thinking", state === "thinking");
+    micButton.classList.toggle("is-speaking", state === "speaking");
     micButton.disabled = state === "thinking";
-    micButton.setAttribute("aria-label", state === "listening" ? "Termina registrazione" : "Avvia ascolto");
-    micButton.innerHTML = state === "listening"
-      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>'
-      : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3M8.5 21.5h7"/></svg>';
+    micButton.setAttribute("aria-label",
+      state === "listening" ? "Termina ascolto" :
+      state === "thinking" ? "EnclaveAI sta elaborando" :
+      state === "speaking" ? "EnclaveAI sta parlando" : "Avvia microfono");
+    statusNode.textContent = message || " ";
     drawOrbState();
   }
 
@@ -55,8 +57,9 @@ import { auth } from "./firebase.js";
           <p class="enclave-voice-transcript" aria-live="off" hidden></p>
         </main>
         <footer class="enclave-voice-footer">
-          <button class="enclave-voice-mic" type="button" aria-label="Avvia ascolto">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3M8.5 21.5h7"/></svg>
+          <button class="enclave-voice-mic" type="button" aria-label="Avvia microfono">
+            <span class="enclave-voice-mic-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3M8.5 21.5h7"/></svg></span>
+            <span class="enclave-voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
           </button>
           <span class="enclave-voice-hint">Tocca per parlare</span>
         </footer>
@@ -301,8 +304,13 @@ import { auth } from "./firebase.js";
       return;
     }
     if (recording) {
-      setState("thinking", "Sto preparando la richiesta…");
-      try { recognition?.stop(); } catch (_) {}
+      if (recognition) {
+        setState("thinking", " ");
+        try { recognition.stop(); } catch (_) {}
+      } else if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        setState("thinking", " ");
+        try { mediaRecorder.stop(); } catch (_) {}
+      }
       return;
     }
     let accepted = false;
@@ -311,9 +319,95 @@ import { auth } from "./firebase.js";
     startListening();
   }
 
+  async function startMediaRecorderListening() {
+    if (busy || recording) return;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setState("error", "Questo browser non permette la registrazione vocale. Verifica i permessi del microfono.");
+      return;
+    }
+    if (!window.EnclaveAIForVoice?.transcribe) {
+      setState("error", "Trascrizione mobile non disponibile in questa versione.");
+      return;
+    }
+    const token = ++session;
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      if (token !== session || overlay.hidden) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+        return;
+      }
+      const mimeCandidates = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
+      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported?.(type)) || "";
+      mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType, audioBitsPerSecond: 32000 }) : new MediaRecorder(mediaStream);
+      mediaChunks = [];
+      recording = true;
+      speaking = false;
+      setState("listening", " ");
+      mediaRecorder.ondataavailable = event => {
+        if (event.data?.size) mediaChunks.push(event.data);
+      };
+      mediaRecorder.onerror = event => {
+        console.warn("[EnclaveVoice] MediaRecorder error:", event.error || event);
+        if (token === session) setState("error", "Errore durante la registrazione. Riprova.");
+      };
+      mediaRecorder.onstop = async () => {
+        const recorder = mediaRecorder;
+        mediaRecorder = null;
+        if (recordingTimer) clearTimeout(recordingTimer);
+        recordingTimer = null;
+        const chunks = mediaChunks;
+        mediaChunks = [];
+        const blob = new Blob(chunks, { type: recorder?.mimeType || mimeType || "audio/mp4" });
+        mediaStream?.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+        recording = false;
+        if (token !== session || overlay.hidden) return;
+        if (blob.size < 256) {
+          setState("error", "Non ho ricevuto audio. Riprova.");
+          return;
+        }
+        try {
+          setState("thinking", " ");
+          const extension = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
+          const transcript = await window.EnclaveAIForVoice.transcribe(blob, "enclave-voice." + extension);
+          if (token !== session) return;
+          const command = normalize(transcript);
+          if (!command) throw new Error("Non ho riconosciuto parole nell'audio.");
+          await runCommand(command, token);
+        } catch (error) {
+          if (token === session) {
+            console.warn("[EnclaveVoice] mobile transcription:", error);
+            setState("error", error?.message || "Non sono riuscito a trascrivere l'audio.");
+          }
+        }
+      };
+      mediaRecorder.start(150);
+      // Limite di sicurezza: evita che il microfono resti aperto indefinitamente.
+      recordingTimer = setTimeout(() => {
+        if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+      }, 20000);
+    } catch (error) {
+      recording = false;
+      mediaStream?.getTracks().forEach(track => track.stop());
+      mediaStream = null;
+      console.warn("[EnclaveVoice] mobile microphone:", error);
+      const message = error?.name === "NotAllowedError"
+        ? "Permesso microfono negato. Abilitalo nelle impostazioni del browser."
+        : "Non riesco ad avviare il microfono su questo dispositivo.";
+      setState("error", message);
+    }
+  }
+
   function startListening() {
     if (busy) return;
-    if (!SpeechRecognition) { setState("error", "Il riconoscimento vocale non è supportato. Prova Chrome o Edge."); return; }
+    if (!SpeechRecognition) {
+      startMediaRecorderListening();
+      return;
+    }
     if (!window.EnclaveAIForVoice?.isAuthenticated()) { setState("error", "Accedi a Enclave con un account verificato."); return; }
     stopRecognition();
     window.speechSynthesis?.cancel();
@@ -434,6 +528,13 @@ import { auth } from "./firebase.js";
   function close() {
     session++;
     stopRecognition();
+    if (recordingTimer) clearTimeout(recordingTimer);
+    recordingTimer = null;
+    if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
+    mediaRecorder = null;
+    mediaStream?.getTracks().forEach(track => track.stop());
+    mediaStream = null;
+    mediaChunks = [];
     recording = busy = speaking = false;
     window.speechSynthesis?.cancel();
     if (overlay) overlay.hidden = true;
@@ -461,6 +562,13 @@ import { auth } from "./firebase.js";
   window.addEventListener("pagehide", () => {
     session++;
     stopRecognition();
+    if (recordingTimer) clearTimeout(recordingTimer);
+    recordingTimer = null;
+    if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
+    mediaRecorder = null;
+    mediaStream?.getTracks().forEach(track => track.stop());
+    mediaStream = null;
+    mediaChunks = [];
     window.speechSynthesis?.cancel();
   });
 
