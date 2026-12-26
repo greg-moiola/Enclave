@@ -10426,7 +10426,7 @@ function buildEnclaveAIPanel() {
   </div>
 
   <div class="enclave-ai-disclaimer">
-    La cronologia della chat resta temporanea.Evita dati sensibili.
+    EnclaveAI può commettere errori. Verifica le informazioni importanti. Evita dati sensibili.
   </div>
 </form>
 
