@@ -18,7 +18,7 @@
 .enclave-voice-float-orb i:nth-child(1){top:2px;left:13px}
 .enclave-voice-float-orb i:nth-child(2){right:1px;top:14px;animation:enclaveVoiceFloatOrbit 3.4s linear infinite}
 .enclave-voice-float-orb i:nth-child(3){bottom:3px;left:5px;animation:enclaveVoiceFloatOrbit 4s linear infinite reverse}
-.enclave-voice-float-orb b {position:absolute;width:5px;height:5px;left:12px;top:12px;border-radius:50%;background:#e8fcff;box-shadow:0 0 12px 4px rgba(55,205,255,.8)}
+.enclave-voice-float-orb b {position:absolute;inset:7px;display:grid;place-items:center;border:1px solid rgba(202,249,255,.82);border-radius:50%;background:radial-gradient(circle at 38% 30%,rgba(198,250,255,.95),rgba(50,191,255,.82) 34%,rgba(4,58,112,.96) 76%);color:#f2fdff;font:800 9px/1 system-ui,sans-serif;letter-spacing:-.7px;text-shadow:0 0 5px rgba(255,255,255,.8);box-shadow:0 0 12px 3px rgba(55,205,255,.58),inset 0 0 7px rgba(220,250,255,.55)}
 @keyframes enclaveVoiceFloatBreathe {0%,100%{transform:scale(.94)}50%{transform:scale(1.06)}}
 @keyframes enclaveVoiceFloatOrbit {to{transform:rotate(360deg) translateX(2px) rotate(-360deg)}}
 .enclave-voice-overlay {
