@@ -16,5 +16,19 @@
       "binding": "AGENT_ENGINE",
       "service": "enclave-ai-agent"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SEARCH_QUOTA",
+        "class_name": "SearchQuota"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-search-quota",
+      "new_sqlite_classes": ["SearchQuota"]
+    }
   ]
 }
