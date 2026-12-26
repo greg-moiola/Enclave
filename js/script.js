@@ -8798,6 +8798,170 @@ async function listEnclaveContacts() {
 
 // Invia un messaggio in una chat privata già esistente (stesse operazioni di sendMessage,
 // ma senza dipendere dalla chat aperta o dalla casella di testo).
+
+// EnclaveAI: funzioni di gruppo riusate senza modificare il flusso UI esistente.
+function normalizeEnclaveAIGroupName(value) {
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+async function listEnclaveAIGroups() {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    const snapshot = await getDocs(query(collection(db, "chats"), where("participants", "array-contains", user.uid)));
+    return snapshot.docs.map(item => {
+        const data = item.data();
+        if (data.type !== "group" || !Array.isArray(data.participants) || !data.participants.includes(user.uid)) return null;
+        return { chatId: item.id, name: String(data.name || "Gruppo senza nome").slice(0, 100),
+            participants: data.participants.slice(0, 20), createdBy: data.createdBy || "",
+            participantCount: data.participants.length };
+    }).filter(Boolean);
+}
+
+async function resolveEnclaveAIGroup(groupName) {
+    const groups = await listEnclaveAIGroups();
+    const needle = normalizeEnclaveAIGroupName(groupName);
+    if (!needle) throw new Error("Quale gruppo intendi?");
+    const exact = groups.filter(group => normalizeEnclaveAIGroupName(group.name) === needle);
+    const matches = exact.length ? exact : groups.filter(group => {
+        const name = normalizeEnclaveAIGroupName(group.name);
+        return name.includes(needle) || needle.includes(name);
+    });
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) throw new Error("Ho trovato più gruppi compatibili: " + matches.map(group => group.name).join(", ") + ". Quale intendi?");
+    throw new Error("Non trovo un gruppo chiamato «" + String(groupName).slice(0, 80) + "» tra i tuoi gruppi.");
+}
+
+async function getEnclaveAIGroupMessages(groupName, maxItems = 20) {
+    const group = await resolveEnclaveAIGroup(groupName);
+    const cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - 2);
+    const snapshot = await getDocs(query(collection(db, "chats", group.chatId, "messages"),
+        where("createdAt", ">=", cutoff), orderBy("createdAt", "desc"),
+        limit(Math.max(1, Math.min(30, maxItems)))));
+    const messages = snapshot.docs.map(item => ({ id: item.id, ...item.data() })).reverse();
+    const senderIds = [...new Set(messages.map(item => item.senderId).filter(Boolean))];
+    const senderNames = new Map();
+    await Promise.all(senderIds.map(async uid => {
+        try {
+            const profile = await getDoc(doc(db, "publicUsers", uid));
+            senderNames.set(uid, profile.exists() ? String(profile.data().nickname || "Utente") : "Utente");
+        } catch { senderNames.set(uid, "Utente"); }
+    }));
+    return messages.map(item => {
+        const date = item.createdAt?.toDate ? item.createdAt.toDate() : new Date(item.createdAt || 0);
+        return { sender: item.senderId === auth.currentUser?.uid ? "Tu" : (senderNames.get(item.senderId) || "Utente"),
+            text: String(item.text || "").slice(0, 2000),
+            when: Number.isFinite(date.getTime()) ? date.toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "Ora non disponibile" };
+    }).filter(item => item.text);
+}
+
+async function createEnclaveAIGroup({ name, memberEnclaveIds }) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    const groupName = String(name || "").trim().slice(0, 80);
+    if (!groupName) throw new Error("Il gruppo deve avere un nome.");
+    if (!Array.isArray(memberEnclaveIds) || !memberEnclaveIds.length || memberEnclaveIds.length > 19) throw new Error("Indica da 1 a 19 Enclave ID per creare il gruppo.");
+    const uids = [];
+    for (const rawId of memberEnclaveIds) {
+        const enclaveId = String(rawId || "").trim().toUpperCase();
+        if (!/^[A-Z0-9]{2}-[A-Z0-9]{4}$/.test(enclaveId)) throw new Error("Enclave ID non valido: " + enclaveId);
+        const idDoc = await getDoc(doc(db, "enclaveIds", enclaveId));
+        if (!idDoc.exists() || typeof idDoc.data().uid !== "string") throw new Error("Non trovo l'Enclave ID " + enclaveId + ".");
+        const uid = idDoc.data().uid;
+        if (uid === user.uid) throw new Error("Non puoi aggiungere te stesso: sei già incluso nel gruppo.");
+        if (!uids.includes(uid)) uids.push(uid);
+    }
+    if (uids.length + 1 > 20) throw new Error("Un gruppo può avere al massimo 20 partecipanti, creatore incluso.");
+    const ref = await addDoc(collection(db, "chats"), {
+        type: "group", name: groupName, participants: [user.uid, ...uids],
+        createdBy: user.uid, lastMessage: "", lastMessageAt: null, lastSenderId: null,
+        createdAt: serverTimestamp()
+    });
+    void loadConversations();
+    return { id: ref.id, name: groupName, participantCount: uids.length + 1 };
+}
+
+async function addEnclaveAIGroupMember({ groupName, memberEnclaveId }) {
+    const user = auth.currentUser;
+    const group = await resolveEnclaveAIGroup(groupName);
+    if (group.createdBy !== user?.uid) throw new Error("Solo il proprietario può aggiungere partecipanti.");
+    if (group.participants.length >= 20) throw new Error("Il gruppo ha già raggiunto il limite di 20 partecipanti.");
+    const enclaveId = String(memberEnclaveId || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{2}-[A-Z0-9]{4}$/.test(enclaveId)) throw new Error("Enclave ID non valido.");
+    const idDoc = await getDoc(doc(db, "enclaveIds", enclaveId));
+    if (!idDoc.exists() || typeof idDoc.data().uid !== "string") throw new Error("Non trovo questo Enclave ID.");
+    const uid = idDoc.data().uid;
+    if (group.participants.includes(uid)) throw new Error("Questa persona è già nel gruppo.");
+    await updateDoc(doc(db, "chats", group.chatId), { participants: [...group.participants, uid] });
+    void loadConversations();
+    return { name: group.name, participantCount: group.participants.length + 1 };
+}
+
+async function removeEnclaveAIGroupMember({ groupName, memberEnclaveId }) {
+    const user = auth.currentUser;
+    const group = await resolveEnclaveAIGroup(groupName);
+    if (group.createdBy !== user?.uid) throw new Error("Solo il proprietario può rimuovere partecipanti.");
+    const enclaveId = String(memberEnclaveId || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{2}-[A-Z0-9]{4}$/.test(enclaveId)) throw new Error("Enclave ID non valido.");
+    const idDoc = await getDoc(doc(db, "enclaveIds", enclaveId));
+    if (!idDoc.exists() || typeof idDoc.data().uid !== "string") throw new Error("Non trovo questo Enclave ID.");
+    const uid = idDoc.data().uid;
+    if (uid === group.createdBy) throw new Error("Il proprietario non può rimuovere sé stesso.");
+    if (!group.participants.includes(uid)) throw new Error("Questa persona non fa parte del gruppo.");
+    const participants = group.participants.filter(item => item !== uid);
+    await updateDoc(doc(db, "chats", group.chatId), { participants });
+    void loadConversations();
+    return { name: group.name, participantCount: participants.length };
+}
+
+async function leaveEnclaveAIGroup(groupName) {
+    const user = auth.currentUser;
+    const group = await resolveEnclaveAIGroup(groupName);
+    const participants = group.participants.filter(uid => uid !== user?.uid);
+    if (!participants.length) await deleteDoc(doc(db, "chats", group.chatId));
+    else await updateDoc(doc(db, "chats", group.chatId), {
+        participants, createdBy: group.createdBy === user.uid ? participants[0] : group.createdBy
+    });
+    void loadConversations();
+    return { name: group.name, left: true };
+}
+
+async function sendEnclaveAIGroupMessage({ groupName, message, idempotencyKey }) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    const group = await resolveEnclaveAIGroup(groupName);
+    const text = String(message || "").trim();
+    if (!text || text.length > 4000) throw new Error("Il testo del messaggio non è valido.");
+    const stableId = typeof idempotencyKey === "string" && /^[a-f0-9-]{36}$/i.test(idempotencyKey) ? idempotencyKey : null;
+    const messageRef = stableId ? doc(db, "chats", group.chatId, "messages", stableId) : null;
+    if (messageRef) {
+        const previous = await getDoc(messageRef);
+        if (previous.exists()) {
+            const data = previous.data();
+            if (data.senderId !== user.uid || data.text !== text) throw new Error("Chiave idempotenza già usata per un altro messaggio.");
+            return { chatId: group.chatId, messageId: messageRef.id, duplicate: true };
+        }
+    }
+    const base = { text, senderId: user.uid, createdAt: serverTimestamp(), edited: false, readBy: [user.uid] };
+    let savedRef = messageRef;
+    try {
+        const data = { ...base, viaAI: true };
+        if (savedRef) await setDoc(savedRef, data);
+        else savedRef = await addDoc(collection(db, "chats", group.chatId, "messages"), data);
+    } catch (error) {
+        if (error?.code !== "permission-denied") throw error;
+        if (savedRef) await setDoc(savedRef, base);
+        else savedRef = await addDoc(collection(db, "chats", group.chatId, "messages"), base);
+    }
+    await updateDoc(doc(db, "chats", group.chatId), {
+        lastMessage: text, lastMessageAt: serverTimestamp(), lastSenderId: user.uid
+    });
+    void postToNotificationWorker({ chatId: group.chatId, messageId: savedRef.id }).catch(error => console.error("Notifica messaggio gruppo EnclaveAI:", error));
+    return { chatId: group.chatId, messageId: savedRef.id, duplicate: false };
+}
+
 async function sendPrivateMessageByUid(contactUid, text, idempotencyKey = null) {
     const currentUser = auth.currentUser;
     if (!currentUser) throw new Error("Devi aver effettuato l'accesso.");
@@ -11025,6 +11189,8 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         return {
             // Usa la rubrica già renderizzata nell'elenco chat: evita una seconda query
             // Firestore che può essere negata dalle regole e bloccare l'intero contesto AI.
+            groups: Array.from(document.querySelectorAll(".conversation-item:not([data-contact-uid]) .conversation-nickname"))
+                .map(element => element.textContent?.trim() || "").filter(Boolean).slice(0, 40),
             contacts: Array.from(document.querySelectorAll(".conversation-item[data-contact-uid]"))
                 .slice(0, 40)
                 .map(row => ({
@@ -11046,6 +11212,24 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         };
     },
     actions: {
+        listGroups: listEnclaveAIGroups,
+        listGroupMessages: getEnclaveAIGroupMessages,
+        createGroup: createEnclaveAIGroup,
+        addGroupMember: addEnclaveAIGroupMember,
+        removeGroupMember: removeEnclaveAIGroupMember,
+        leaveGroup: leaveEnclaveAIGroup,
+        sendGroupMessage: sendEnclaveAIGroupMessage,
+        openGroup: async name => {
+            const group = await resolveEnclaveAIGroup(name);
+            const row = Array.from(document.querySelectorAll(".conversation-item[data-chat-id]"))
+                .find(item => item.dataset.chatId === group.chatId);
+            if (!row) throw new Error("Il gruppo non è presente nell'elenco delle conversazioni.");
+            row.click();
+            const deadline = Date.now() + 3000;
+            while (currentChatId !== group.chatId && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+            if (currentChatId !== group.chatId) throw new Error("Il gruppo richiesto non si è aperto.");
+            return { name: group.name };
+        },
         setBubbleColor: setBubbleColorByName,
         getBubbleColorName,
         setNickname: setMyNickname,
