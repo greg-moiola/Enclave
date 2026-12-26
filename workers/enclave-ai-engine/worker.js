@@ -11,7 +11,8 @@ const ALLOWED_ACTIONS = new Set([
   "send_message", "set_nickname", "set_chat_wallpaper",
   "create_calendar_event", "schedule_reminder", "schedule_message",
   "list_calendar_events", "list_reminders", "list_groups", "open_group", "list_group_messages",
-  "create_group", "add_group_member", "remove_group_member", "leave_group", "send_group_message"
+  "create_group", "add_group_member", "remove_group_member", "leave_group", "send_group_message",
+  "get_group_info", "list_private_messages"
 ]);
 
 function corsHeaders(origin) {
