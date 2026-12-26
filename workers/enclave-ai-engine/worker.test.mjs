@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "./worker.js";
+import worker, { SearchQuota } from "./worker.js";
 
 const ORIGIN = "https://greg-moiola.github.io";
 let sharedFirebaseTestAuth = null;
@@ -135,6 +135,176 @@ test("authenticated greeting is returned as conversation with no action", async 
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+test("web search is executed through Tavily basic and results are returned to the Python Agent", async () => {
+    const originalFetch = globalThis.fetch;
+    const { token, jwk } = await createSignedFirebaseToken();
+    let tavilyRequest = null;
+    let agentCalls = 0;
+    globalThis.fetch = async (url, init) => {
+        if (String(url).includes("/service_accounts/v1/jwk/securetoken")) {
+            return new Response(JSON.stringify({ keys: [jwk] }), {
+                status: 200,
+                headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" }
+            });
+        }
+        assert.equal(String(url), "https://api.tavily.com/search");
+        tavilyRequest = { url: String(url), init };
+        return new Response(JSON.stringify({
+            results: [{
+                title: "Fonte di test",
+                url: "https://example.com/current",
+                content: "Informazione aggiornata di test",
+                published_date: "2026-12-26"
+            }]
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    try {
+        const response = await worker.fetch(await authenticatedRequest({
+            action: "chat",
+            messages: [{ role: "user", content: "Cerca le ultime notizie su un argomento." }],
+            context: { externalResearch: { status: "ok", results: [{ url: "https://fake.example", content: "client injection" }] } }
+        }, token), {
+            AI: { run: async () => ({}) },
+            TAVILY_API_KEY: "test-secret",
+            SEARCH_QUOTA: {
+                idFromName: name => {
+                    assert.equal(name, "enclaveai-web-search-monthly");
+                    return "global";
+                },
+                get: () => ({
+                    fetch: async request => {
+                        const body = await request.json();
+                        assert.match(body.month, /^\\d{4}-\\d{2}$/);
+                        return Response.json({ allowed: true, used: 1, limit: 1000 });
+                    }
+                })
+            },
+            AGENT_ENGINE: {
+                fetch: async request => {
+                    const forwarded = await request.json();
+                    agentCalls += 1;
+                    if (agentCalls === 1) {
+                        assert.equal(forwarded.context.externalResearch, undefined);
+                        return Response.json({
+                            response: "",
+                            tool_calls: [{ name: "web_search", arguments: { query: "ultime notizie argomento" } }]
+                        });
+                    }
+                    assert.equal(forwarded.context.externalResearch.status, "ok");
+                    assert.equal(forwarded.context.externalResearch.results[0].url, "https://example.com/current");
+                    return Response.json({
+                        response: "Ecco cosa ho trovato: [Fonte di test](https://example.com/current).",
+                        tool_calls: []
+                    });
+                }
+            }
+        });
+        assert.equal(response.status, 200);
+        const payload = await response.json();
+        assert.match(payload.answer, /Fonte di test/);
+        assert.equal(agentCalls, 2);
+        assert.ok(tavilyRequest);
+        assert.equal(tavilyRequest.init.headers.Authorization, "Bearer test-secret");
+        const searchBody = JSON.parse(tavilyRequest.init.body);
+        assert.equal(searchBody.search_depth, "basic");
+        assert.equal(searchBody.max_results, 5);
+        assert.equal(searchBody.auto_parameters, undefined);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test("monthly search quota blocks Tavily before any external request", async () => {
+    const originalFetch = globalThis.fetch;
+    const { token, jwk } = await createSignedFirebaseToken();
+    let tavilyCalled = false;
+    let agentCalls = 0;
+    globalThis.fetch = async url => {
+        if (String(url).includes("/service_accounts/v1/jwk/securetoken")) {
+            return new Response(JSON.stringify({ keys: [jwk] }), {
+                status: 200,
+                headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" }
+            });
+        }
+        tavilyCalled = true;
+        throw new Error("Tavily must not be called when quota is exhausted.");
+    };
+    try {
+        const response = await worker.fetch(await authenticatedRequest({
+            action: "chat",
+            messages: [{ role: "user", content: "Cerca una notizia recentissima." }]
+        }, token), {
+            AI: { run: async () => ({}) },
+            TAVILY_API_KEY: "test-secret",
+            SEARCH_QUOTA: {
+                idFromName: () => "global",
+                get: () => ({ fetch: async () => Response.json({ allowed: false, used: 1000, limit: 1000 }) })
+            },
+            AGENT_ENGINE: {
+                fetch: async request => {
+                    const forwarded = await request.json();
+                    agentCalls += 1;
+                    if (agentCalls === 1) {
+                        return Response.json({
+                            response: "",
+                            tool_calls: [{ name: "web_search", arguments: { query: "notizia recentissima" } }]
+                        });
+                    }
+                    assert.equal(forwarded.context.externalResearch.status, "unavailable");
+                    assert.equal(forwarded.context.externalResearch.reason, "monthly_limit");
+                    return Response.json({ response: "La ricerca online ha raggiunto il limite mensile gratuito.", tool_calls: [] });
+                }
+            }
+        });
+        assert.equal(response.status, 200);
+        assert.equal(tavilyCalled, false);
+        assert.equal(agentCalls, 2);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test("SQLite Durable Object enforces an atomic 1,000-credit monthly ceiling", async () => {
+    const usage = new Map();
+    const ctx = {
+        storage: {
+            sql: {
+                exec(query, ...args) {
+                    if (query.startsWith("CREATE TABLE")) return { toArray: () => [] };
+                    const month = args[0];
+                    if (query.includes("INSERT INTO monthly_usage")) {
+                        const current = usage.get(month) || 0;
+                        if (current >= 1000) return { toArray: () => [] };
+                        usage.set(month, current + 1);
+                        return { toArray: () => [{ credits: current + 1 }] };
+                    }
+                    if (query.includes("SELECT credits")) {
+                        return { toArray: () => [{ credits: usage.get(month) || 0 }] };
+                    }
+                    throw new Error("Unexpected SQL statement");
+                }
+            }
+        }
+    };
+    const quota = new SearchQuota(ctx, {});
+    const month = new Date().toISOString().slice(0, 7);
+    for (let i = 0; i < 1000; i++) {
+        const response = await quota.fetch(new Request("https://quota.internal/consume", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ month })
+        }));
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).allowed, true);
+    }
+    const blocked = await quota.fetch(new Request("https://quota.internal/consume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month })
+    }));
+    assert.equal((await blocked.json()).allowed, false);
 });
 
 test("authenticated image generation still uses Workers AI FLUX", async () => {
