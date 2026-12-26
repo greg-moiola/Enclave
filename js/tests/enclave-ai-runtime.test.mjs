@@ -63,6 +63,66 @@ test("shows each completed action while the next planned action is still queued"
     assert.equal(color, "Rosso");
 });
 
+test("replans after a failed step and can safely complete a separate objective", async () => {
+    const receivedMessages = [];
+    let opened = 0;
+    let color = "Blu";
+    const plans = [
+        { actions: [
+            { name: "open_chat", args: { recipient_name: "Luca" } },
+            { name: "set_bubble_color", args: { color: "Rosso" } }
+        ] },
+        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
+        { answer: "Non sono riuscito ad aprire la chat con Luca, ma ho cambiato il colore delle bolle in rosso." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: {
+            openChatByUid: async () => { opened++; throw new Error("Chat temporaneamente non raggiungibile."); },
+            setBubbleColor: async value => { color = value; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async (_url, init) => {
+            receivedMessages.push(JSON.parse(init.body).messages);
+            return response(plans.shift());
+        }
+    });
+    const result = await runtime.chat([{ role: "user", content: "Apri la chat con Luca e cambia il colore delle bolle in rosso." }]);
+    assert.equal(opened, 1);
+    assert.equal(color, "Rosso");
+    assert.equal(result.actionsExecuted, 1);
+    assert.equal(receivedMessages.length, 3);
+    assert.match(JSON.stringify(receivedMessages[1]), /Chat temporaneamente non raggiungibile/);
+    assert.match(result.answer, /non sono riuscito ad aprire/i);
+});
+
+test("does not retry a message send when the first attempt has an uncertain outcome", async () => {
+    let sendAttempts = 0;
+    const plans = [
+        { actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ci vediamo alle 18." } }] },
+        { actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ci vediamo alle 18." } }] },
+        { answer: "Non posso verificare l'esito dell'invio, quindi non lo ripeto per evitare un duplicato." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: {
+            sendMessage: async () => {
+                sendAttempts++;
+                throw new Error("Timeout: esito invio non verificabile.");
+            }
+        },
+        fetchImpl: async () => response(plans.shift())
+    });
+    const result = await runtime.chat([{ role: "user", content: "Invia a Luca: Ci vediamo alle 18." }]);
+    assert.equal(sendAttempts, 1);
+    assert.equal(result.actionsExecuted, 0);
+    assert.match(result.answer, /evitare un duplicato/i);
+});
+
 test("changes the bubble color through the app adapter without a second planner round", async () => {
     const calls = [];
     let color = "Blu";

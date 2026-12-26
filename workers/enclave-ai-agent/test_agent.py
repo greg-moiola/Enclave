@@ -24,6 +24,14 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("sistemami un po' le chat", prompt)
         self.assertIn("fai una sola domanda semplice", prompt)
 
+    def test_agent_replans_safely_after_action_failure(self):
+        prompt = build_system_prompt({})
+        self.assertIn("Gestione imprevisti e ripianificazione", prompt)
+        self.assertIn("interrompi i passaggi successivi", prompt)
+        self.assertIn("Non ripetere azioni già completate", prompt)
+        self.assertIn("esito incerto", prompt)
+        self.assertIn("Non dichiarare mai riuscita un’operazione", prompt)
+
     def test_general_knowledge_is_not_confused_with_personal_calendar(self):
         prompt = build_system_prompt({})
         self.assertIn("rispondi usando prima la conoscenza generale del modello", prompt)

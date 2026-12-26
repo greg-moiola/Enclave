@@ -403,8 +403,9 @@ export function createEnclaveAIRuntime({
             let researchPerformed = false;
             let lastOutcomes = [];
             const actionResults = new Map();
+            const maxPlanningRounds = 3;
 
-            for (let round = 0; round < 2; round++) {
+            for (let round = 0; round < maxPlanningRounds; round++) {
                 const result = await request(messages);
                 onActivity({ type: "activity", id: "reasoning", status: "completed" });
                 researchPerformed = researchPerformed || result.researchPerformed === true;
@@ -425,11 +426,19 @@ export function createEnclaveAIRuntime({
 
                 const context = await getContext();
                 lastOutcomes = [];
-                for (const action of proposed) {
+                let failedAt = -1;
+                for (let index = 0; index < proposed.length; index++) {
+                    const action = proposed[index];
                     const key = actionKey(action);
                     let outcome;
                     if (actionResults.has(key)) {
                         outcome = actionResults.get(key);
+                        onActivity({
+                            type: "activity",
+                            id: action.name,
+                            label: ACTIVITY_LABELS[action.name] || "Operazione",
+                            status: outcome.ok ? "completed" : "failed"
+                        });
                     } else {
                         outcome = await executeAction(action, context);
                         actionResults.set(key, outcome);
@@ -444,12 +453,34 @@ export function createEnclaveAIRuntime({
                         return { answer: outcome.message, actionsExecuted, status: "completed" };
                     }
                     if (!outcome.ok) {
-                        return { answer: outcome.message, actionsExecuted, status: "completed" };
+                        failedAt = index;
+                        break;
                     }
                 }
+
+                if (failedAt >= 0) {
+                    const skippedActions = proposed.slice(failedAt + 1);
+                    for (const skipped of skippedActions) {
+                        const message = "Non eseguita perché un passaggio precedente non è riuscito.";
+                        lastOutcomes.push({ ok: false, skipped: true, name: skipped.name, message });
+                        onActivity({
+                            type: "activity",
+                            id: skipped.name,
+                            label: "Non eseguita: passaggio precedente non riuscito.",
+                            status: "failed"
+                        });
+                    }
+                }
+
+                const recoveryGuidance = failedAt >= 0
+                    ? "Una o più operazioni sono fallite. Fermati e rivaluta l'obiettivo: puoi proporre soltanto un'alternativa supportata e sicura oppure spiegare il blocco e chiedere un chiarimento. Non ripetere le azioni già completate; non ripetere la stessa azione fallita. Se l'esito di un invio o di una scrittura è incerto, non tentare un nuovo invio: comunica che non puoi verificarne l'esito. Le azioni successive saltate non sono state eseguite."
+                    : "Le operazioni indicate sono state completate. Formula una risposta finale veritiera e naturale senza ripeterle.";
                 messages = [
                     ...messages,
-                    { role: "assistant", content: "Esito delle operazioni richieste: " + JSON.stringify(lastOutcomes) + ". Rispondi all'utente in modo naturale e veritiero. Non ripetere le azioni già completate." }
+                    {
+                        role: "assistant",
+                        content: "Esito delle operazioni richieste: " + JSON.stringify(lastOutcomes) + ". " + recoveryGuidance
+                    }
                 ].slice(-12);
             }
 
@@ -457,6 +488,7 @@ export function createEnclaveAIRuntime({
                 answer: lastOutcomes.map(item => item.message).filter(Boolean).join("\n") ||
                     "Ho completato i passaggi disponibili, ma non ho ricevuto una risposta finale.",
                 actionsExecuted,
+                researchPerformed,
                 status: "completed"
             };
         }
