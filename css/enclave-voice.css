@@ -2,16 +2,25 @@
 .enclave-voice-float[hidden], .enclave-voice-overlay[hidden], .enclave-voice-consent[hidden] { display:none !important; }
 .enclave-voice-float {
   position:fixed; z-index:10020; right:max(22px,env(safe-area-inset-right)); bottom:max(22px,env(safe-area-inset-bottom));
-  width:54px; height:54px; display:grid; place-items:center; padding:0;
-  border:1px solid rgba(89,210,255,.48); border-radius:50%;
-  color:#b9f1ff; background:radial-gradient(circle at 35% 25%,rgba(23,151,210,.48),rgba(3,18,34,.96) 70%);
-  box-shadow:0 0 22px rgba(0,160,255,.2),inset 0 0 14px rgba(0,155,220,.15);
+  width:52px; height:52px; display:grid; place-items:center; padding:0;
+  border:1px solid rgba(87,211,255,.58); border-radius:50%;
+  background:radial-gradient(circle at 38% 30%,rgba(69,205,255,.32),rgba(5,33,57,.96) 58%,rgba(1,9,20,.99));
+  box-shadow:0 0 24px rgba(0,166,255,.28),inset 0 0 16px rgba(52,192,255,.2),0 0 0 3px rgba(49,177,236,.06);
   cursor:grab; touch-action:none; -webkit-tap-highlight-color:transparent;
-  transition:transform .2s ease,box-shadow .2s ease;
+  transition:transform .22s ease,box-shadow .22s ease,filter .22s ease;
 }
-.enclave-voice-float:hover { transform:scale(1.045);box-shadow:0 0 28px rgba(0,160,255,.3),inset 0 0 16px rgba(0,155,220,.2); }
+.enclave-voice-float:hover { transform:scale(1.055);filter:brightness(1.12);box-shadow:0 0 30px rgba(0,190,255,.38),inset 0 0 18px rgba(52,192,255,.25); }
 .enclave-voice-float:active { cursor:grabbing; }
-.enclave-voice-float svg { width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px rgba(63,210,255,.65)); }
+.enclave-voice-float-orb {position:relative;width:29px;height:29px;display:block;border-radius:50%;background:radial-gradient(circle at 38% 34%,#b7f5ff 0 2px,#55d9ff 3px,rgba(18,148,220,.72) 24%,rgba(5,44,79,.12) 68%,transparent 72%);filter:drop-shadow(0 0 7px rgba(62,211,255,.9));animation:enclaveVoiceFloatBreathe 2.8s ease-in-out infinite}
+.enclave-voice-float-orb:before,.enclave-voice-float-orb:after {content:"";position:absolute;inset:2px;border:1px solid rgba(115,224,255,.42);border-radius:50%;transform:scaleX(.78) rotate(-28deg)}
+.enclave-voice-float-orb:after {inset:5px;transform:scaleY(.72) rotate(34deg);border-color:rgba(95,194,255,.32)}
+.enclave-voice-float-orb i {position:absolute;width:3px;height:3px;border-radius:50%;background:#c9f8ff;box-shadow:0 0 7px #58dfff}
+.enclave-voice-float-orb i:nth-child(1){top:2px;left:13px}
+.enclave-voice-float-orb i:nth-child(2){right:1px;top:14px;animation:enclaveVoiceFloatOrbit 3.4s linear infinite}
+.enclave-voice-float-orb i:nth-child(3){bottom:3px;left:5px;animation:enclaveVoiceFloatOrbit 4s linear infinite reverse}
+.enclave-voice-float-orb b {position:absolute;width:5px;height:5px;left:12px;top:12px;border-radius:50%;background:#e8fcff;box-shadow:0 0 12px 4px rgba(55,205,255,.8)}
+@keyframes enclaveVoiceFloatBreathe {0%,100%{transform:scale(.94)}50%{transform:scale(1.06)}}
+@keyframes enclaveVoiceFloatOrbit {to{transform:rotate(360deg) translateX(2px) rotate(-360deg)}}
 .enclave-voice-overlay {
   position:fixed; inset:0; z-index:13000; display:grid; place-items:center;
   padding:22px; box-sizing:border-box; color:#eaf8ff;
@@ -41,9 +50,9 @@
 .enclave-voice-footer {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:13px 0 3px;flex:none}
 .enclave-voice-mic {width:62px;height:62px;display:grid;place-items:center;position:relative;overflow:hidden;border:1px solid rgba(91,214,255,.48);border-radius:50%;background:linear-gradient(145deg,#087eb8,#073d70);color:#effcff;box-shadow:0 0 25px rgba(0,157,255,.24),inset 0 1px rgba(255,255,255,.18);cursor:pointer;transition:transform .24s ease,box-shadow .24s ease,background .24s ease}
 .enclave-voice-mic:hover {transform:translateY(-2px);box-shadow:0 0 32px rgba(0,174,255,.34),inset 0 1px rgba(255,255,255,.2)}
-.enclave-voice-mic-glyph {display:grid;place-items:center;transition:opacity .24s ease,transform .32s cubic-bezier(.2,.8,.2,1)}
+.enclave-voice-mic-glyph {display:grid;place-items:center;transition:opacity .3s ease,transform .42s cubic-bezier(.2,.8,.2,1)}
 .enclave-voice-mic-glyph svg {width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.enclave-voice-dots {position:absolute;display:flex;align-items:center;gap:5px;opacity:0;transform:scale(.55);transition:opacity .22s ease,transform .32s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.enclave-voice-dots {position:absolute;display:flex;align-items:center;gap:5px;opacity:0;transform:scale(.45);transition:opacity .32s ease,transform .42s cubic-bezier(.2,.8,.2,1);pointer-events:none}
 .enclave-voice-dots i {width:6px;height:6px;border-radius:50%;background:#eafaff;animation:enclaveVoiceDot 1s ease-in-out infinite}
 .enclave-voice-dots i:nth-child(2) {animation-delay:.14s}
 .enclave-voice-dots i:nth-child(3) {animation-delay:.28s}
@@ -65,6 +74,7 @@
 .enclave-voice-consent-actions button {min-height:42px;padding:0 16px;border-radius:999px;border:1px solid rgba(93,193,231,.24);background:rgba(42,105,143,.16);color:#dff8ff;font:500 12px Inter,"Segoe UI",sans-serif;cursor:pointer}
 .enclave-voice-consent-accept {background:linear-gradient(110deg,#087bb7,#07558d)!important;border-color:rgba(92,220,255,.55)!important;color:white!important}
 @media(max-width:700px) {
+  .enclave-voice-float {width:52px;height:52px}
   .enclave-voice-overlay {padding:0;display:block;background:radial-gradient(ellipse at 50% 42%,rgba(0,105,174,.17),transparent 52%),#020812}
   .enclave-voice-panel {width:100%;height:100dvh;min-height:0;border:0;border-radius:0;padding:max(20px,env(safe-area-inset-top)) 22px max(18px,env(safe-area-inset-bottom));}
   .enclave-voice-orb-wrap {width:min(84vw,48vh);height:min(84vw,48vh)}
