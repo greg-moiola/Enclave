@@ -11,15 +11,7 @@
 }
 .enclave-voice-float:hover { transform:scale(1.055);filter:brightness(1.12);box-shadow:0 0 30px rgba(0,160,255,.48),inset 0 1px 7px rgba(255,255,255,.32); }
 .enclave-voice-float:active { cursor:grabbing; }
-.enclave-voice-float-orb {position:relative;width:34px;height:34px;display:block;border-radius:50%;background:radial-gradient(circle at 36% 30%,#e0fbff 0 1px,#8cecff 4%,#29baff 18%,#087bdc 48%,rgba(2,31,86,.18) 73%,transparent 76%);filter:drop-shadow(0 0 6px rgba(111,226,255,.95));animation:enclaveVoiceFloatBreathe 2.8s ease-in-out infinite}
-.enclave-voice-float-orb:before,.enclave-voice-float-orb:after {content:"";position:absolute;inset:1px;border:1px solid rgba(190,245,255,.68);border-radius:50%;transform:scaleX(.72) rotate(-28deg);pointer-events:none}
-.enclave-voice-float-orb:after {inset:4px;transform:scaleY(.68) rotate(34deg);border-color:rgba(145,220,255,.48)}
-.enclave-voice-float-orb i {position:absolute;width:3px;height:3px;border-radius:50%;background:#e5fcff;box-shadow:0 0 7px #58dfff}
-.enclave-voice-float-orb i:nth-child(1){top:2px;left:16px}
-.enclave-voice-float-orb i:nth-child(2){right:1px;top:16px;animation:enclaveVoiceFloatOrbit 3.4s linear infinite}
-.enclave-voice-float-orb i:nth-child(3){bottom:3px;left:5px;animation:enclaveVoiceFloatOrbit 4s linear infinite reverse}
-.enclave-voice-float-orb b {position:absolute;inset:0;z-index:2;display:grid;place-items:center;color:#fff;font:900 11px/1 system-ui,sans-serif;letter-spacing:-.15px;text-shadow:0 1px 2px rgba(0,18,55,.95),0 0 7px rgba(0,28,75,.9);pointer-events:none}
-@keyframes enclaveVoiceFloatBreathe {0%,100%{transform:scale(.94)}50%{transform:scale(1.06)}}
+.enclave-voice-float-orb {width:48px;height:48px;display:block;pointer-events:none}
 @keyframes enclaveVoiceFloatOrbit {to{transform:rotate(360deg) translateX(2px) rotate(-360deg)}}
 .enclave-voice-overlay {
   position:fixed; inset:0; z-index:13000; display:grid; place-items:center;
