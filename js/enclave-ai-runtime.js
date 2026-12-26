@@ -67,6 +67,18 @@ function resolveContact(query, contacts) {
         : "Non trovo questo contatto nella rubrica delle chat private." };
 }
 
+function extractExplicitOpenChatAction(messages) {
+    const latestUser = [...messages].reverse().find(item => item?.role === "user" && typeof item.content === "string");
+    if (!latestUser) return null;
+    const source = latestUser.content.trim();
+    const match = /\\b(?:apri|aprimi|aprite|aprire)\\s+(?:la\\s+)?chat\\s+con\\s+(.+?)(?=\\s+(?:e|poi|ma|mentre|dopo|prima)\\b|[,.;!?]|$)/iu.exec(source);
+    if (!match) return null;
+    const prefix = source.slice(0, match.index);
+    if (/\\bnon\\s*$/iu.test(prefix)) return null;
+    const recipientName = match[1].trim().replace(/^(?:il|lo|la|l['’])\\s+/iu, "");
+    return recipientName ? { name: "open_chat", args: { recipient_name: recipientName } } : null;
+}
+
 function actionKey(action) {
     const args = action?.args && typeof action.args === "object" && !Array.isArray(action.args) ? action.args : {};
     const stableArgs = Object.fromEntries(Object.keys(args).sort().map(key => [key, args[key]]));
@@ -449,6 +461,15 @@ export function createEnclaveAIRuntime({
                 onActivity({ type: "activity", id: "reasoning", status: "completed" });
                 researchPerformed = researchPerformed || result.researchPerformed === true;
                 const proposed = Array.isArray(result.actions) ? result.actions.slice(0, 4) : [];
+                // Preserve an explicit "open chat with X" objective even if the
+                // model omitted that tool while planning another independent action.
+                const explicitOpenChat = extractExplicitOpenChatAction(messages);
+                if (explicitOpenChat && !proposed.some(action =>
+                    action?.name === "open_chat" &&
+                    normalizeName(action.args?.recipient_name) === normalizeName(explicitOpenChat.args.recipient_name)
+                )) {
+                    proposed.push(explicitOpenChat);
+                }
                 for (const action of proposed) {
                     onActivity({ type: "activity", id: action.name, label: ACTIVITY_LABELS[action.name] || "Operazione in coda…", status: "queued" });
                 }
