@@ -162,6 +162,7 @@ async function handleChat(body, env, origin) {
     }
 
     let calls = Array.isArray(result.tool_calls) ? result.tool_calls : [];
+    let researchPerformed = false;
     if (calls.length > 4) return jsonResponse({ error: "Il piano contiene troppe azioni." }, 502, origin);
 
     const searchCalls = calls.filter(call => (call?.name || call?.function?.name) === "web_search");
@@ -177,6 +178,7 @@ async function handleChat(body, env, origin) {
       const query = typeof searchArgs?.query === "string" ? searchArgs.query.trim().slice(0, 300) : "";
       if (query.length < 3) return jsonResponse({ error: "La ricerca richiesta non è valida." }, 502, origin);
 
+      researchPerformed = true;
       const research = await runTavilySearch(query, env);
       const secondPass = await callAgent({ ...safeClientContext, externalResearch: research });
       if (!secondPass.response.ok) {
@@ -213,7 +215,7 @@ async function handleChat(body, env, origin) {
     if (!answer && !actions.length) {
       return jsonResponse({ error: "Il motore conversazionale non ha restituito una risposta valida." }, 502, origin);
     }
-    return jsonResponse({ success: true, answer, actions }, 200, origin);
+    return jsonResponse({ success: true, answer, actions, researchPerformed }, 200, origin);
   } catch (error) {
     console.error("EnclaveAI request failed", {
       name: error?.name || "Error",
