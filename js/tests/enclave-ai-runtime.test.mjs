@@ -267,7 +267,7 @@ test("preserves verified partial action results if final reasoning request fails
     assert.match(result.answer, /colore delle bolle modificato in Rosso/i);
     assert.match(result.answer, /Non trovo nessun Marco tra i tuoi contatti/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
-    assert.equal(result.answer, "Colore delle bolle modificato in Rosso.\\nNon trovo nessun Marco tra i tuoi contatti. Chi intendevi?");
+    assert.equal(result.answer, "Colore delle bolle modificato in Rosso.\nNon trovo nessun Marco tra i tuoi contatti. Chi intendevi?");
 });
 
 test("does not retry a message send when the first attempt has an uncertain outcome", async () => {
