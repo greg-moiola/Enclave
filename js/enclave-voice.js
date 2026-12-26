@@ -68,7 +68,7 @@ import { auth } from "./firebase.js";
         <div class="enclave-voice-consent-card" role="alertdialog" aria-modal="true" aria-labelledby="enclaveVoiceConsentTitle">
           <span class="enclave-voice-eyebrow">MICROFONO</span>
           <h3 id="enclaveVoiceConsentTitle">Attiva EnclaveVoice</h3>
-          <p>EnclaveVoice usa il microfono solo quando premi il pulsante. In base al browser, l'audio viene riconosciuto dal browser oppure inviato al Worker Enclave Voice per la trascrizione; il testo viene poi inviato a EnclaveAI e la risposta viene letta ad alta voce.</p>
+          <p>EnclaveVoice usa il microfono e il riconoscimento vocale del browser quando premi il pulsante. Il browser potrebbe elaborare l'audio tramite i propri servizi. Il testo riconosciuto viene inviato a EnclaveAI; la risposta viene letta ad alta voce.</p>
           <div class="enclave-voice-consent-actions">
             <button class="enclave-voice-consent-cancel" type="button">Annulla</button>
             <button class="enclave-voice-consent-accept" type="button">Continua</button>
