@@ -225,11 +225,13 @@ export function createEnclaveAIRuntime({
                 item && ["user", "assistant"].includes(item.role) && typeof item.content === "string"
             ).slice(-12);
             let actionsExecuted = 0;
+            let researchPerformed = false;
             let lastOutcomes = [];
             const actionResults = new Map();
 
             for (let round = 0; round < 2; round++) {
                 const result = await request(messages);
+                researchPerformed = researchPerformed || result.researchPerformed === true;
                 const proposed = Array.isArray(result.actions) ? result.actions.slice(0, 4) : [];
                 if (!proposed.length) {
                     return {
@@ -237,7 +239,7 @@ export function createEnclaveAIRuntime({
                             ? result.answer.trim()
                             : lastOutcomes.map(item => item.message).filter(Boolean).join("\n"),
                         actionsExecuted,
-                        researchPerformed: result.researchPerformed === true,
+                        researchPerformed,
                         status: "completed"
                     };
                 }
