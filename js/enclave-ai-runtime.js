@@ -467,7 +467,7 @@ export function createEnclaveAIRuntime({
                 // Preserve an explicit "open chat with X" objective even if the
                 // model omitted that tool while planning another independent action.
                 const explicitOpenChat = extractExplicitOpenChatAction(messages);
-                if (explicitOpenChat && !proposed.some(action =>
+                if (explicitOpenChat && !actionResults.has(actionKey(explicitOpenChat)) && !proposed.some(action =>
                     action?.name === "open_chat" &&
                     normalizeName(action.args?.recipient_name) === normalizeName(explicitOpenChat.args.recipient_name)
                 )) {
