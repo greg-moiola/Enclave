@@ -12,7 +12,15 @@ const ACTIVITY_LABELS = {
     set_bubble_color: "Sto modificando il colore delle bolle…",
     set_future_mode: "Sto aggiornando la modalità FUTURE…",
     set_nickname: "Sto aggiornando il nickname…",
-    set_chat_wallpaper: "Sto aggiornando lo sfondo della chat…"
+    set_chat_wallpaper: "Sto aggiornando lo sfondo della chat…",
+    list_groups: "Sto consultando i gruppi…",
+    open_group: "Sto aprendo il gruppo…",
+    list_group_messages: "Sto consultando i messaggi del gruppo…",
+    create_group: "Sto preparando il nuovo gruppo…",
+    add_group_member: "Sto preparando aggiunta al gruppo…",
+    remove_group_member: "Sto preparando rimozione dal gruppo…",
+    leave_group: "Sto preparando uscita dal gruppo…",
+    send_group_message: "Sto preparando il messaggio al gruppo…"
 };
 
 const ALLOWED_ACTIONS = new Set([
@@ -27,7 +35,8 @@ const ALLOWED_ACTIONS = new Set([
     "schedule_reminder",
     "schedule_message",
     "list_calendar_events",
-    "list_reminders"
+    "list_reminders", "list_groups", "open_group", "list_group_messages",
+    "create_group", "add_group_member", "remove_group_member", "leave_group", "send_group_message"
 ]);
 
 function normalizeName(value) {
@@ -184,6 +193,74 @@ export function createEnclaveAIRuntime({
                     ? items.map(item => "• " + item.text + " — " + item.when).join("\\n")
                     : "Non hai promemoria programmati.";
                 return { ok: true, message: summary };
+            }
+
+            if (action.name === "list_groups") {
+                if (typeof actions.listGroups !== "function") throw new Error("Elenco gruppi non disponibile.");
+                const groups = await actions.listGroups();
+                return { ok: true, message: groups.length
+                    ? "I tuoi gruppi Enclave: " + groups.map(group => group.name + " (" + group.participantCount + "/20)").join("; ")
+                    : "Non fai ancora parte di gruppi Enclave." };
+            }
+            if (action.name === "open_group") {
+                const groupName = String(args.group_name || "").trim();
+                if (!groupName || typeof actions.openGroup !== "function") throw new Error("Non riesco ad aprire il gruppo richiesto.");
+                const opened = await actions.openGroup(groupName);
+                return { ok: true, message: "Ho aperto il gruppo " + opened.name + "." };
+            }
+            if (action.name === "list_group_messages") {
+                const groupName = String(args.group_name || "").trim();
+                if (!groupName || typeof actions.listGroupMessages !== "function") throw new Error("Consultazione messaggi dei gruppi non disponibile.");
+                const items = await actions.listGroupMessages(groupName, 20);
+                const summary = items.length
+                    ? "Messaggi recenti nel gruppo " + groupName + ":\n" + items.map(item => "[" + item.when + "] " + item.sender + ": " + item.text).join("\n")
+                    : "Non risultano messaggi recenti nel gruppo " + groupName + ".";
+                return { ok: true, message: summary };
+            }
+            if (action.name === "create_group") {
+                const name = String(args.name || "").trim();
+                const ids = Array.isArray(args.member_enclave_ids) ? args.member_enclave_ids.map(value => String(value || "").trim().toUpperCase()) : [];
+                if (!name || !ids.length || ids.length > 19 || ids.some(id => !/^[A-Z0-9]{2}-[A-Z0-9]{4}$/.test(id))) {
+                    throw new Error("Per creare il gruppo servono un nome e da 1 a 19 Enclave ID validi.");
+                }
+                if (typeof actions.createGroup !== "function") throw new Error("Creazione gruppi non disponibile.");
+                const approved = await confirmImpl("Vuoi creare il gruppo «" + name + "» con " + ids.length + " partecipanti invitati? Il tuo account sarà il partecipante numero " + (ids.length + 1) + ".");
+                if (!approved) return { ok: true, cancelled: true, message: "Creazione del gruppo annullata. Non ho creato nulla." };
+                const saved = await actions.createGroup({ name, memberEnclaveIds: ids });
+                if (!saved?.id) throw new Error("Non ho ricevuto conferma della creazione del gruppo.");
+                return { ok: true, message: "Gruppo «" + saved.name + "» creato con " + saved.participantCount + " partecipanti." };
+            }
+            if (action.name === "add_group_member" || action.name === "remove_group_member") {
+                const groupName = String(args.group_name || "").trim();
+                const memberEnclaveId = String(args.member_enclave_id || "").trim().toUpperCase();
+                if (!groupName || !/^[A-Z0-9]{2}-[A-Z0-9]{4}$/.test(memberEnclaveId)) throw new Error("Indica il gruppo e un Enclave ID valido.");
+                const add = action.name === "add_group_member";
+                const method = add ? actions.addGroupMember : actions.removeGroupMember;
+                if (typeof method !== "function") throw new Error("Gestione partecipanti non disponibile.");
+                const approved = await confirmImpl((add ? "Vuoi aggiungere " : "Vuoi rimuovere ") + memberEnclaveId + " dal gruppo " + groupName + "?");
+                if (!approved) return { ok: true, cancelled: true, message: "Modifica dei partecipanti annullata." };
+                const saved = await method({ groupName, memberEnclaveId });
+                return { ok: true, message: (add ? "Partecipante aggiunto al gruppo " : "Partecipante rimosso dal gruppo ") + saved.name + ". Ora ci sono " + saved.participantCount + " partecipanti." };
+            }
+            if (action.name === "leave_group") {
+                const groupName = String(args.group_name || "").trim();
+                if (!groupName || typeof actions.leaveGroup !== "function") throw new Error("Uscita dai gruppi non disponibile.");
+                const approved = await confirmImpl("Vuoi davvero abbandonare il gruppo «" + groupName + "»?");
+                if (!approved) return { ok: true, cancelled: true, message: "Uscita dal gruppo annullata." };
+                const saved = await actions.leaveGroup(groupName);
+                return { ok: true, message: "Hai abbandonato il gruppo " + saved.name + "." };
+            }
+            if (action.name === "send_group_message") {
+                const groupName = String(args.group_name || "").trim();
+                const message = String(args.message || "").trim();
+                if (!groupName || !message || message.length > 4000) throw new Error("Indica il gruppo e un messaggio valido.");
+                if (typeof actions.sendGroupMessage !== "function") throw new Error("Invio ai gruppi non disponibile.");
+                const approved = await confirmImpl("Vuoi inviare questo messaggio al gruppo «" + groupName + "»?\n\n" + message);
+                if (!approved) return { ok: true, cancelled: true, message: "Invio al gruppo annullato. Non ho inviato nulla." };
+                onActivity({ type: "activity", id: action.name, label: "Sto inviando il messaggio al gruppo…", status: "running" });
+                const sent = await actions.sendGroupMessage({ groupName, message, idempotencyKey: globalThis.crypto?.randomUUID?.() });
+                if (!sent?.messageId) throw new Error("Non ho ricevuto conferma del salvataggio del messaggio nel gruppo.");
+                return { ok: true, message: "Messaggio inviato al gruppo " + groupName + "." };
             }
             if (action.name === "set_bubble_color") {
                 const color = String(args.color || "").trim();
