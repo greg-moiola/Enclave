@@ -105,7 +105,7 @@ test("completes independent actions even when another action needs clarification
             { name: "open_chat", args: { recipient_name: "Marco" } },
             { name: "set_bubble_color", args: { color: "Rosso" } }
         ] },
-        { answer: "Non trovo Marco tra i tuoi contatti, quindi non ho aperto la chat. Ho comunque cambiato il colore delle bolle in rosso." }
+        { answer: "Ho aperto la chat con Marco e cambiato il colore delle bolle in rosso." }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -126,8 +126,10 @@ test("completes independent actions even when another action needs clarification
     assert.equal(color, "Rosso");
     assert.equal(result.actionsExecuted, 1);
     assert.equal(result.status, "clarification_required");
-    assert.match(result.answer, /Marco/i);
+    assert.match(result.answer, /Non trovo questo contatto/i);
     assert.match(result.answer, /rosso/i);
+    assert.match(result.answer, /Quale contatto intendevi/i);
+    assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
 });
 
 test("preserves verified partial action results if final reasoning request fails", async () => {
