@@ -180,6 +180,7 @@ import { auth } from "./firebase.js";
   }
 
   function syncControls() {
+    if (!startButton || !pauseButton || !interruptButton) return;
     startButton.disabled = enabled && !paused;
     pauseButton.disabled = !enabled && !paused;
     interruptButton.disabled = !busy && !window.speechSynthesis?.speaking;
