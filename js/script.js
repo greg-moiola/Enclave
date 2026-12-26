@@ -11385,6 +11385,31 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
     }
 });
 
+// EnclaveVoice riutilizza lo stesso Agent Engine e le stesse azioni di EnclaveAI.
+// Il lock evita due richieste concorrenti sul runtime condiviso.
+window.EnclaveAIForVoice = Object.freeze({
+    isAuthenticated: () => Boolean(auth.currentUser && auth.currentUser.emailVerified),
+    chat: async history => {
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+        if (enclaveAIWaiting) throw new Error("EnclaveAI sta già elaborando un'altra richiesta. Riprova tra poco.");
+        if (!Array.isArray(history) || !history.length) throw new Error("La richiesta vocale è vuota.");
+        enclaveAIWaiting = true;
+        const previousActivityItem = enclaveAICurrentActivityItem;
+        const voiceActivityItem = document.createElement("div");
+        voiceActivityItem.innerHTML = '<div class="enclave-ai-bubble"></div>';
+        enclaveAICurrentActivityItem = voiceActivityItem;
+        enclaveAIPartialAnswerQueue = Promise.resolve();
+        try {
+            return await enclaveAIRuntime.chat(history.slice(-12));
+        } finally {
+            await enclaveAIPartialAnswerQueue.catch(() => {});
+            enclaveAICurrentActivityItem = previousActivityItem;
+            enclaveAIWaiting = false;
+        }
+    }
+});
+
 async function sendEnclaveAIMessage(event) {
     event.preventDefault();
     if (enclaveAIWaiting) return;
