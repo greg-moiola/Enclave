@@ -10512,18 +10512,19 @@ function updateEnclaveAIActivity(item, event) {
     if (content) content.scrollTop = content.scrollHeight;
 }
 
-async function typeEnclaveAIPartialAnswer(item, text) {
+async function typeEnclaveAIPartialAnswer(item, text, append = false) {
     if (!item || typeof text !== "string" || !text.trim()) return;
     const bubble = item.querySelector(".enclave-ai-bubble");
     if (!bubble) return;
     const { answer } = ensureEnclaveAIActivityLayout(bubble);
-    answer.textContent = "";
-    item._enclaveAIPartialText = text;
-    const parts = text.match(/\s+|\S+/g) || [];
+    const previous = append ? answer.textContent : "";
+    answer.textContent = previous ? previous + "\\n" : "";
+    item._enclaveAIPartialText = previous ? previous + "\\n" + text : text;
+    const parts = text.match(/\\s+|\\S+/g) || [];
     let wordCount = 0;
     for (const part of parts) {
         answer.appendChild(document.createTextNode(part));
-        if (/\S/.test(part)) {
+        if (/\\S/.test(part)) {
             wordCount++;
             await new Promise(resolve => setTimeout(resolve, 24));
         }
@@ -10533,6 +10534,7 @@ async function typeEnclaveAIPartialAnswer(item, text) {
         }
     }
 }
+
 
 async function typeEnclaveAIAnswer(bubble, answer) {
     const parts = String(answer || "").match(/\s+|\S+/g) || [];
@@ -10997,9 +10999,13 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
 const enclaveAIRuntime = createEnclaveAIRuntime({
     workerUrl: ENCLAVE_AI_WORKER_URL,
     onActivity: event => {
-        if (event.type === "partial-answer") {
+        if (event.type === "partial-answer" || event.type === "partial-outcome") {
             enclaveAIPartialAnswerQueue = enclaveAIPartialAnswerQueue
-                .then(() => typeEnclaveAIPartialAnswer(enclaveAICurrentActivityItem, event.text))
+                .then(() => typeEnclaveAIPartialAnswer(
+                    enclaveAICurrentActivityItem,
+                    event.text,
+                    event.type === "partial-outcome"
+                ))
                 .catch(error => console.warn("EnclaveAI partial answer:", error));
         } else {
             updateEnclaveAIActivity(enclaveAICurrentActivityItem, event);
