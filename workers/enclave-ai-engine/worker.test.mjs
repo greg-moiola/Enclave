@@ -241,7 +241,7 @@ test("web search is executed through Tavily basic and results are returned to th
             }
         });
         assert.equal(response.status, 200);
-        const events = (await response.text()).split("\\n\\n")
+        const events = (await response.text()).split("\n\n")
             .filter(Boolean)
             .map(block => JSON.parse(block.slice(6)));
         const finalEvent = events.find(event => event.type === "final");
