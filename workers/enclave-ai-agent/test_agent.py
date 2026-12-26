@@ -164,6 +164,7 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("list_private_messages", build_system_prompt({}))
         self.assertIn("delete_last_message", build_system_prompt({}))
         self.assertIn("senza chiedere una seconda conferma", build_system_prompt({}))
+        self.assertIn("salva direttamente senza una seconda conferma", build_system_prompt({}))
         self.assertIn("Gruppi Enclave", build_system_prompt({}))
         self.assertNotIn("send_voice_message", ALLOWED_ACTIONS)
         self.assertNotIn("remember_user_fact", ALLOWED_ACTIONS)
