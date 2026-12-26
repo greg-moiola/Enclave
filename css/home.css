@@ -7094,3 +7094,24 @@ button > svg {
     line-height: 1;
     opacity: .9;
 }
+
+
+/* EnclaveAI: risposta progressiva e tipografia Markdown */
+.enclave-ai-bubble p { margin: 0 0 10px; }
+.enclave-ai-bubble p:last-child { margin-bottom: 0; }
+.enclave-ai-bubble h2,
+.enclave-ai-bubble h3,
+.enclave-ai-bubble h4 { margin: 15px 0 7px; color: #fff; line-height: 1.35; }
+.enclave-ai-bubble h2 { font-size: 1.16em; }
+.enclave-ai-bubble h3 { font-size: 1.08em; }
+.enclave-ai-bubble ul,
+.enclave-ai-bubble ol { margin: 7px 0 10px; padding-left: 22px; }
+.enclave-ai-bubble li { margin: 4px 0; padding-left: 2px; }
+.enclave-ai-bubble blockquote { margin: 9px 0; padding: 7px 11px; border-left: 2px solid var(--enclave-ai-accent-light, #80cbd8); background: rgba(255,255,255,.045); color: #c9d2dc; }
+.enclave-ai-bubble a { color: var(--enclave-ai-accent-light, #8bd8e7); text-decoration: underline; text-decoration-color: rgba(139,216,231,.45); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.enclave-ai-message.is-streaming .enclave-ai-bubble { white-space: pre-wrap; }
+.enclave-ai-message.is-streaming .enclave-ai-bubble::after { content: ""; display: inline-block; width: 5px; height: 1em; margin-left: 2px; vertical-align: -2px; border-radius: 2px; background: var(--enclave-ai-accent-light, #8bd8e7); animation: enclaveAICaret .8s steps(2, start) infinite; }
+@keyframes enclaveAICaret { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) {
+  .enclave-ai-message.is-streaming .enclave-ai-bubble::after { animation: none; }
+}
