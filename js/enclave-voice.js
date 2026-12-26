@@ -206,7 +206,7 @@ import { auth } from "./firebase.js";
     const footerRect = profileFooter?.getBoundingClientRect();
     if (rect && rect.width && rect.height) {
       const x = clamp(rect.right - size, 8, innerWidth - size - 8);
-      const dividerTop = footerRect?.height ? footerRect.top : rect.top - 10;
+      const dividerTop = innerWidth <= 700 && footerRect?.height ? footerRect.top : rect.top - 10;
       const y = clamp(dividerTop - size - 8, 8, innerHeight - size - 8);
       floatingButton.style.left = x + "px";
       floatingButton.style.top = y + "px";
