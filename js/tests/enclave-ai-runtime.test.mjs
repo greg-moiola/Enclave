@@ -291,7 +291,7 @@ test("preserves verified partial action results if final reasoning request fails
     assert.equal(result.actionsExecuted, 1);
     assert.equal(result.status, "clarification_required");
     assert.match(result.answer, /colore delle bolle modificato in Rosso/i);
-    assert.match(result.answer, /non trovo Marco tra i tuoi contatti/i);
+    assert.match(result.answer, /non trovo nessun Marco tra i tuoi contatti/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
     assert.equal(result.answer, "Colore delle bolle modificato in Rosso.\nNon trovo nessun Marco tra i tuoi contatti. Chi intendevi?");
 });
