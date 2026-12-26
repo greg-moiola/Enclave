@@ -86,7 +86,7 @@ import { auth } from "./firebase.js";
     overlay.querySelector(".enclave-voice-close").addEventListener("click", close);
     overlay.querySelector(".enclave-voice-consent-cancel").addEventListener("click", () => {
       consentLayer.hidden = true;
-      setState("idle", "Pronto per parlare");
+      setState("idle", " ");
     });
     overlay.querySelector(".enclave-voice-consent-accept").addEventListener("click", () => {
       try { localStorage.setItem(CONSENT_KEY, "accepted"); } catch (_) {}
@@ -112,7 +112,7 @@ import { auth } from "./firebase.js";
     floatingButton.className = "enclave-voice-float";
     floatingButton.setAttribute("aria-label", "Apri EnclaveVoice");
     floatingButton.title = "EnclaveVoice";
-    floatingButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a8.8 8.8 0 1 0 8.8 8.8A8.8 8.8 0 0 0 12 3.2Z"/><path d="M12 7v10M8.5 9.5v5M15.5 9.5v5"/></svg>';
+    floatingButton.innerHTML = '<span class="enclave-voice-float-orb" aria-hidden="true"><i></i><i></i><i></i><b></b></span>';
     document.body.appendChild(floatingButton);
     restoreFloatPosition();
     floatingButton.hidden = true;
@@ -405,7 +405,9 @@ import { auth } from "./firebase.js";
   function startListening() {
     if (busy) return;
     if (!window.EnclaveAIForVoice?.isAuthenticated()) { setState("error", "Accedi a Enclave con un account verificato."); return; }
-    if (!SpeechRecognition) {
+    // Su dispositivi touch preferiamo la registrazione nativa: Web Speech può
+    // risultare assente o instabile su Safari/iOS anche quando espone il prefisso webkit.
+    if (!SpeechRecognition || window.matchMedia("(pointer: coarse)").matches) {
       startMediaRecorderListening();
       return;
     }
@@ -422,7 +424,7 @@ import { auth } from "./firebase.js";
     let finalText = "";
     recording = true;
     speaking = false;
-    setState("listening", "Ti ascolto…");
+    setState("listening", " ");
     transcriptNode.textContent = "Parla pure.";
     instance.onresult = event => {
       let interim = "";
@@ -462,7 +464,7 @@ import { auth } from "./firebase.js";
   async function runCommand(command, token) {
     if (token !== session || busy) return;
     busy = true;
-    setState("thinking", "EnclaveAI sta elaborando…");
+    setState("thinking", " ");
     try {
       if (!window.EnclaveAIForVoice?.isAuthenticated()) throw new Error("La sessione Enclave non è attiva. Accedi di nuovo.");
       history.push({ role: "user", content: command });
@@ -494,8 +496,8 @@ import { auth } from "./firebase.js";
     if (italianVoice) utterance.voice = italianVoice;
     utterance.rate = 1.02;
     utterance.pitch = 1;
-    utterance.onstart = () => { if (token === session) { speaking = true; setState("speaking", "EnclaveAI sta parlando…"); } };
-    utterance.onend = () => { if (token === session) { speaking = false; setState("idle", "Tocca il microfono per continuare"); } };
+    utterance.onstart = () => { if (token === session) { speaking = true; setState("speaking", " "); } };
+    utterance.onend = () => { if (token === session) { speaking = false; setState("idle", " "); } };
     utterance.onerror = event => {
       if (token === session) {
         speaking = false;
