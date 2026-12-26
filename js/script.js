@@ -8857,6 +8857,53 @@ async function getEnclaveAIGroupMessages(groupName, maxItems = 20) {
     }).filter(item => item.text);
 }
 
+
+async function getEnclaveAIGroupInfo(groupName) {
+    const group = await resolveEnclaveAIGroup(groupName);
+    const members = await Promise.all(group.participants.map(async uid => {
+        try {
+            const profile = await getDoc(doc(db, "publicUsers", uid));
+            const data = profile.exists() ? profile.data() : {};
+            return {
+                name: String(data.nickname || "Utente").slice(0, 80),
+                enclaveId: String(data.enclaveId || "").slice(0, 12),
+                role: uid === group.createdBy ? "Proprietario" : "Partecipante"
+            };
+        } catch {
+            return { name: "Utente", enclaveId: "", role: uid === group.createdBy ? "Proprietario" : "Partecipante" };
+        }
+    }));
+    return { name: group.name, participantCount: members.length, members };
+}
+
+async function getEnclaveAIPrivateMessages({ contactUid, contactName }, maxItems = 20) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    if (!contactUid || contactUid === user.uid) throw new Error("Contatto non valido.");
+    const chatId = createChatId(user.uid, contactUid);
+    const chatDoc = await getDoc(doc(db, "chats", chatId));
+    if (!chatDoc.exists()) throw new Error("Non esiste ancora una conversazione privata con " + contactName + ".");
+    const chatData = chatDoc.data();
+    if (chatData.type === "group" || !Array.isArray(chatData.participants) ||
+        !chatData.participants.includes(user.uid) || !chatData.participants.includes(contactUid)) {
+        throw new Error("La conversazione richiesta non è una chat privata valida.");
+    }
+    const cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - 2);
+    const snapshot = await getDocs(query(collection(db, "chats", chatId, "messages"),
+        where("createdAt", ">=", cutoff), orderBy("createdAt", "desc"),
+        limit(Math.max(1, Math.min(30, maxItems)))));
+    return snapshot.docs.map(item => item.data()).reverse().map(item => {
+        const date = item.createdAt?.toDate ? item.createdAt.toDate() : new Date(item.createdAt || 0);
+        return {
+            sender: item.senderId === user.uid ? "Tu" : String(contactName || "Contatto").slice(0, 80),
+            text: String(item.text || "").slice(0, 2000),
+            when: Number.isFinite(date.getTime()) ? date.toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" }) : "Ora non disponibile"
+        };
+    }).filter(item => item.text);
+}
+
 async function createEnclaveAIGroup({ name, memberEnclaveIds }) {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
@@ -11214,6 +11261,9 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
     actions: {
         listGroups: listEnclaveAIGroups,
         listGroupMessages: getEnclaveAIGroupMessages,
+        getGroupInfo: getEnclaveAIGroupInfo,
+        listPrivateMessages: getEnclaveAIPrivateMessages,
+
         createGroup: createEnclaveAIGroup,
         addGroupMember: addEnclaveAIGroupMember,
         removeGroupMember: removeEnclaveAIGroupMember,
