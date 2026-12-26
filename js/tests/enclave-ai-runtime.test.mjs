@@ -185,7 +185,7 @@ test("preserves an explicit chat-opening request when the planner only proposes 
     assert.equal(color, "Rosso");
     assert.equal(openAttempts, 0);
     assert.equal(result.status, "clarification_required");
-    assert.match(result.answer, /Non trovo nessun Marco tra i tuoi contatti/i);
+    assert.match(result.answer, /non trovo Marco tra i tuoi contatti/i);
     assert.match(result.answer, /Chi intendevi\?/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
 });
@@ -219,7 +219,7 @@ test("completes independent actions even when another action needs clarification
     assert.equal(color, "Rosso");
     assert.equal(result.actionsExecuted, 1);
     assert.equal(result.status, "clarification_required");
-    assert.match(result.answer, /Non trovo nessun Marco tra i tuoi contatti/i);
+    assert.match(result.answer, /non trovo Marco tra i tuoi contatti/i);
     assert.match(result.answer, /rosso/i);
     assert.match(result.answer, /Chi intendevi\?/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
@@ -257,7 +257,7 @@ test("retains a missing-contact clarification when the planner repeats a success
     assert.equal(colorChanges, 1);
     assert.equal(result.actionsExecuted, 1);
     assert.equal(result.status, "clarification_required");
-    assert.match(result.answer, /Non trovo nessun Marco tra i tuoi contatti/i);
+    assert.match(result.answer, /non trovo Marco tra i tuoi contatti/i);
     assert.match(result.answer, /bolle sono già rosse/i);
     assert.match(result.answer, /Chi intendevi\?/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
@@ -291,7 +291,7 @@ test("preserves verified partial action results if final reasoning request fails
     assert.equal(result.actionsExecuted, 1);
     assert.equal(result.status, "clarification_required");
     assert.match(result.answer, /colore delle bolle modificato in Rosso/i);
-    assert.match(result.answer, /Non trovo nessun Marco tra i tuoi contatti/i);
+    assert.match(result.answer, /non trovo Marco tra i tuoi contatti/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
     assert.equal(result.answer, "Colore delle bolle modificato in Rosso.\nNon trovo nessun Marco tra i tuoi contatti. Chi intendevi?");
 });
