@@ -237,6 +237,7 @@ export function createEnclaveAIRuntime({
                             ? result.answer.trim()
                             : lastOutcomes.map(item => item.message).filter(Boolean).join("\n"),
                         actionsExecuted,
+                        researchPerformed: result.researchPerformed === true,
                         status: "completed"
                     };
                 }
