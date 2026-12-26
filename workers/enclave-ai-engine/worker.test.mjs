@@ -176,7 +176,7 @@ test("web search is executed through Tavily basic and results are returned to th
                 get: () => ({
                     fetch: async request => {
                         const body = await request.json();
-                        assert.match(body.month, /^\\d{4}-\\d{2}$/);
+                        assert.match(body.month, /^\d{4}-\d{2}$/);
                         return Response.json({ allowed: true, used: 1, limit: 1000 });
                     }
                 })
