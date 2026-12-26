@@ -10468,6 +10468,7 @@ const ENCLAVE_AI_ACTIVITY_LABELS = {
     response: "Sto preparando la risposta…"
 };
 let enclaveAICurrentActivityItem = null;
+let enclaveAIPartialAnswerQueue = Promise.resolve();
 
 function ensureEnclaveAIActivityLayout(bubble) {
     let answer = bubble.querySelector(".enclave-ai-answer");
@@ -10509,6 +10510,28 @@ function updateEnclaveAIActivity(item, event) {
     }
     const content = enclaveAIOverlay?.querySelector("#enclaveAIContent");
     if (content) content.scrollTop = content.scrollHeight;
+}
+
+async function typeEnclaveAIPartialAnswer(item, text) {
+    if (!item || typeof text !== "string" || !text.trim()) return;
+    const bubble = item.querySelector(".enclave-ai-bubble");
+    if (!bubble) return;
+    const { answer } = ensureEnclaveAIActivityLayout(bubble);
+    answer.textContent = "";
+    item._enclaveAIPartialText = text;
+    const parts = text.match(/\\s+|\\S+/g) || [];
+    let wordCount = 0;
+    for (const part of parts) {
+        answer.appendChild(document.createTextNode(part));
+        if (/\\S/.test(part)) {
+            wordCount++;
+            await new Promise(resolve => setTimeout(resolve, 24));
+        }
+        if (wordCount % 4 === 0) {
+            const content = enclaveAIOverlay?.querySelector("#enclaveAIContent");
+            if (content) content.scrollTop = content.scrollHeight;
+        }
+    }
 }
 
 async function typeEnclaveAIAnswer(bubble, answer) {
@@ -10563,7 +10586,14 @@ async function renderEnclaveAIResult(result, existingItem = null) {
     item.classList.remove("is-typing");
     item.classList.add("is-streaming");
     updateEnclaveAIActivity(item, { id: "response", status: "running" });
-    await typeEnclaveAIAnswer(bubble, result.answer || "Non ho una risposta disponibile.");
+    await enclaveAIPartialAnswerQueue.catch(() => {});
+    const finalAnswer = result.answer || "Non ho una risposta disponibile.";
+    if (item._enclaveAIPartialText === finalAnswer) {
+        const { answer } = ensureEnclaveAIActivityLayout(bubble);
+        answer.innerHTML = renderEnclaveAIText(finalAnswer);
+    } else {
+        await typeEnclaveAIAnswer(bubble, finalAnswer);
+    }
     item.querySelector(".enclave-ai-activities")?.remove();
     item.classList.remove("is-streaming");
     return item;
@@ -10966,7 +10996,15 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
 
 const enclaveAIRuntime = createEnclaveAIRuntime({
     workerUrl: ENCLAVE_AI_WORKER_URL,
-    onActivity: event => updateEnclaveAIActivity(enclaveAICurrentActivityItem, event),
+    onActivity: event => {
+        if (event.type === "partial-answer") {
+            enclaveAIPartialAnswerQueue = enclaveAIPartialAnswerQueue
+                .then(() => typeEnclaveAIPartialAnswer(enclaveAICurrentActivityItem, event.text))
+                .catch(error => console.warn("EnclaveAI partial answer:", error));
+        } else {
+            updateEnclaveAIActivity(enclaveAICurrentActivityItem, event);
+        }
+    },
     getIdToken: async () => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
@@ -11094,6 +11132,7 @@ async function sendEnclaveAIMessage(event) {
             : (likelyNeedsWeb ? "Sto cercando sul web…" : "Sto ragionando…")));
     typing.classList.add("is-typing");
     enclaveAICurrentActivityItem = typing;
+    enclaveAIPartialAnswerQueue = Promise.resolve();
     updateEnclaveAIActivity(typing, { id: "reasoning", status: "running" });
     let userMessageAdded = false;
 
