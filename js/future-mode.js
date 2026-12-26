@@ -660,7 +660,7 @@
       hub.classList.remove("is-active");
       hub.classList.add("is-routing");
       startAnimation("routing");
-      window.setTimeout(() => window.EnclaveVoice?.open(), 180);
+      window.setTimeout(() => window.EnclaveVoice?.open({ autoStart: true }), 180);
       return;
     }
     // Each destination exits the hub before opening its existing Enclave view.
@@ -689,6 +689,16 @@
       }
     }, 180);
   }
+  // La sfera centrale è l'accesso vocale in FUTURE: un tap sul nucleo apre
+  // EnclaveVoice e avvia una singola acquisizione, senza wake word né ascolto continuo.
+  hub.addEventListener("click", event => {
+    if (event.target.closest(".future-hub-branch, .future-search-dock, button, input, textarea, select")) return;
+    const rect = hub.getBoundingClientRect();
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const radius = Math.min(rect.width, rect.height) * (rect.width < 700 ? .185 : .205);
+    if (dx * dx + dy * dy <= radius * radius * .72) routeAway("voice");
+  });
   hub.querySelectorAll(".future-hub-branch").forEach(button => {
     button.addEventListener("click", () => routeAway(button.dataset.target));
   });
