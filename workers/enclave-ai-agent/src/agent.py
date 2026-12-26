@@ -19,6 +19,7 @@ ALLOWED_ACTIONS = {
     "schedule_message",
     "list_calendar_events",
     "list_reminders",
+    "web_search",
 }
 
 
@@ -79,6 +80,9 @@ CHAT_TOOLS = [
     }, ["recipient_name", "message", "send_at"]),
     _tool("list_calendar_events", "Consulta gli eventi futuri già salvati nel calendario personale dell'utente.", {}, []),
     _tool("list_reminders", "Consulta i promemoria già programmati dell'utente.", {}, []),
+    _tool("web_search", "Cerca sul web solo per notizie, dati recenti o informazioni che richiedono verifica aggiornata. Non usarlo per conoscenza generale stabile.", {
+        "query": {"type": "string", "description": "Ricerca web concisa e specifica, in italiano o nella lingua più utile."},
+    }, ["query"]),
 ]
 
 
@@ -127,6 +131,7 @@ def build_system_prompt(context: Any) -> str:
         "currentDateTime": context.get("currentDateTime", "") if isinstance(context.get("currentDateTime"), str) else "",
         "currentLocalDateTime": context.get("currentLocalDateTime", "") if isinstance(context.get("currentLocalDateTime"), str) else "",
         "timeZone": context.get("timeZone", "") if isinstance(context.get("timeZone"), str) else "",
+        "externalResearch": context.get("externalResearch", {}) if isinstance(context.get("externalResearch"), dict) else {},
     }
 
     guidance = [
@@ -142,6 +147,9 @@ def build_system_prompt(context: Any) -> str:
         "Conoscenza generale: per domande su fatti, cultura, storia, geografia, scienza, festività, ricorrenze e significati, rispondi usando prima la conoscenza generale del modello. Non consultare il calendario personale per stabilire fatti pubblici o ricorrenze: per esempio, il 25 dicembre è Natale anche se nel calendario dell'utente non esiste alcun evento.",
         "Distingui sempre conoscenza pubblica e dati personali. Usa calendario, promemoria e chat solo quando l'utente chiede cosa ha programmato, cosa gli riguarda personalmente o quando quei dati sono chiaramente necessari. Se chiede sia un fatto generale sia un dettaglio personale, rispondi a entrambe le parti separandole.",
         "Segui il contesto conversazionale: se l'utente sottolinea una ricorrenza o corregge un fatto ovvio, riconosci il riferimento e rispondi con naturalezza; non limitarti a dire che non era nel calendario.",
+        "Ricerca web: usa web_search solo quando la richiesta riguarda notizie, aggiornamenti, dati recenti o fatti che richiedono una verifica attuale. Per cultura, storia, scienza, geografia e fatti stabili usa prima la conoscenza generale senza consumare ricerche. Non cercare per domande personali sul calendario o sui promemoria.",
+        "Se externalResearch contiene risultati, rispondi usando quei risultati e cita le fonti con titolo e URL cliccabile in formato Markdown. Non inventare fonti, date o dettagli assenti dai risultati e non ripetere web_search nella stessa richiesta.",
+        "Se externalResearch indica status unavailable, comunica con naturalezza che la ricerca online non è disponibile in questo momento; non fingere di aver cercato e separa eventuali informazioni generali non verificate.",
         "Accuratezza: non inventare fatti. Se una domanda riguarda notizie, dati o cambiamenti recenti che non puoi verificare con le informazioni disponibili, dichiara il limite e distingui ciò che sai da ciò che non puoi confermare. Non fingere di aver effettuato ricerche esterne.",
         "Calore conversazionale: parla in modo accogliente, spontaneo e umano nel ritmo, senza diventare teatrale. Lascia emergere entusiasmo quando qualcosa è davvero bello o divertente, curiosità quando serve approfondire e delicatezza quando l'utente racconta qualcosa di difficile. Riconosci le battute e l'ironia quando sono chiare.",
         "Adatta l'intensità al contesto: non rispondere sempre con entusiasmo, non esagerare con punti esclamativi o emoji e non usare formule affettuose in ogni messaggio. Puoi usare occasionalmente un'emoji se rende il tono più naturale, ma la risposta deve funzionare anche senza.",
