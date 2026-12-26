@@ -174,8 +174,9 @@ test("web search is executed through Tavily basic and results are returned to th
                     return "global";
                 },
                 get: () => ({
-                    fetch: async request => {
-                        const body = await request.json();
+                    fetch: async (url, init) => {
+                        assert.equal(String(url), "https://search-quota.internal/consume");
+                        const body = JSON.parse(init.body);
                         assert.match(body.month, /^\d{4}-\d{2}$/);
                         return Response.json({ allowed: true, used: 1, limit: 1000 });
                     }
