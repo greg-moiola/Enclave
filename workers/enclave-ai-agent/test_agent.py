@@ -26,7 +26,7 @@ class AgentEngineTests(unittest.TestCase):
 
     def test_general_knowledge_is_not_confused_with_personal_calendar(self):
         prompt = build_system_prompt({})
-        self.assertIn("usa prima la conoscenza generale del modello", prompt)
+        self.assertIn("rispondi usando prima la conoscenza generale del modello", prompt)
         self.assertIn("il 25 dicembre è Natale", prompt)
         self.assertIn("Non consultare il calendario personale", prompt)
         self.assertIn("Distingui sempre conoscenza pubblica e dati personali", prompt)
