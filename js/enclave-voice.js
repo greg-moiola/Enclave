@@ -142,6 +142,7 @@ import { auth } from "./firebase.js";
   function beginDrag(event) {
     if (event.button !== undefined && event.button !== 0) return;
     const rect = floatingButton.getBoundingClientRect();
+    floatingButton.dataset.dragged = "false";
     drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, left: rect.left, top: rect.top, moved: false };
     floatingButton.setPointerCapture?.(event.pointerId);
   }
@@ -180,7 +181,6 @@ import { auth } from "./firebase.js";
       floatingButton.style.bottom = "auto";
       floatingButton.dataset.dragged = "true";
       try { localStorage.setItem(POSITION_KEY, JSON.stringify({ x: snap.x, y: snap.y })); } catch (_) {}
-      window.setTimeout(() => { if (floatingButton) floatingButton.dataset.dragged = "false"; }, 0);
     }
     drag = null;
   }
@@ -243,11 +243,11 @@ import { auth } from "./firebase.js";
       orbCtx.fill();
     }
     orbCtx.restore();
-    animationFrame = requestAnimationFrame(drawOrb);
+    animationFrame = reducedMotion ? 0 : requestAnimationFrame(drawOrb);
   }
   function startOrbAnimation() {
-    if (reducedMotion || animationFrame) return;
-    animationFrame = requestAnimationFrame(drawOrb);
+    if (animationFrame) return;
+    drawOrb(performance.now());
   }
 
   function stopRecognition() {
@@ -267,9 +267,8 @@ import { auth } from "./firebase.js";
       return;
     }
     if (recording) {
-      stopRecognition();
-      recording = false;
       setState("thinking", "Sto preparando la richiesta…");
+      try { recognition?.stop(); } catch (_) {}
       return;
     }
     let accepted = false;
