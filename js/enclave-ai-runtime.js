@@ -473,8 +473,12 @@ export function createEnclaveAIRuntime({
                 }
                 if (!proposed.length) {
                     return {
-                        answer: outcomeHistory.size ? verifiedOutcomeAnswer() :
-                            (typeof result.answer === "string" ? result.answer.trim() : ""),
+                        // The reasoning model owns user-facing language. Runtime outcomes are
+                        // factual evidence, not canned replies; use the model's final
+                        // answer whenever it has produced one.
+                        answer: (typeof result.answer === "string" && result.answer.trim())
+                            ? result.answer.trim()
+                            : verifiedOutcomeAnswer(),
                         actionsExecuted,
                         researchPerformed,
                         status: needsClarification ? "clarification_required" : "completed"
@@ -513,16 +517,9 @@ export function createEnclaveAIRuntime({
                     if (!outcome.ok) hasUnresolvedOutcome = true;
                 }
 
-                // If the planner only repeats already successful work, stop instead of
-                // spending another inference round or risking a duplicate side effect.
-                if (reusedCachedAction && !attemptedNewAction && lastOutcomes.every(item => item.ok)) {
-                    return {
-                        answer: verifiedOutcomeAnswer(),
-                        actionsExecuted,
-                        researchPerformed,
-                        status: needsClarification ? "clarification_required" : "completed"
-                    };
-                }
+                // Repeated tool calls are served from the result cache, never re-executed.
+                // Give the model another chance to turn verified facts into a
+                // natural-language response instead of returning runtime wording.
 
                 const recoveryGuidance = hasUnresolvedOutcome
                     ? "Una o più operazioni non sono riuscite o richiedono chiarimento. Non considerare fallita l'intera richiesta: completa e conserva gli esiti di tutte le altre operazioni indipendenti già proposte. Non interrompere automaticamente le operazioni successive solo perché una precedente è fallita. Evita soltanto un'azione che dipende direttamente da un prerequisito non riuscito (per esempio inviare un messaggio a un gruppo che non è stato creato). Non ripetere azioni già completate o la stessa azione fallita. Se l'esito di un invio o di una scrittura è incerto, non ritentare: comunica che non puoi verificarne l'esito. Nella risposta finale distingui i successi dai blocchi e chiedi un chiarimento mirato soltanto per questi ultimi."
