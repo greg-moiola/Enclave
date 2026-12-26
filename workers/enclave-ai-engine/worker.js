@@ -167,10 +167,15 @@ async function handleChat(body, env, origin, onActivity = () => {}) {
 
     const searchCalls = calls.filter(call => (call?.name || call?.function?.name) === "web_search");
     if (searchCalls.length) {
-      onActivity({ id: "web_search", status: "running" });
-      if (calls.length !== 1 || searchCalls.length !== 1) {
-        return jsonResponse({ error: "La ricerca web deve essere completata prima delle altre azioni." }, 502, origin);
+      const plannedAppActions = calls.filter(call => (call?.name || call?.function?.name) !== "web_search");
+      if (searchCalls.length !== 1) {
+        return jsonResponse({ error: "Il piano contiene più ricerche web non supportate nella stessa richiesta." }, 502, origin);
       }
+      for (const call of plannedAppActions) {
+        const name = call?.name || call?.function?.name;
+        if (ALLOWED_ACTIONS.has(name)) onActivity({ id: name, status: "queued" });
+      }
+      onActivity({ id: "web_search", status: "running" });
       let searchArgs = searchCalls[0]?.arguments ?? searchCalls[0]?.function?.arguments ?? {};
       if (typeof searchArgs === "string") {
         try { searchArgs = JSON.parse(searchArgs); }
@@ -190,7 +195,23 @@ async function handleChat(body, env, origin, onActivity = () => {}) {
         }, secondPass.response.status === 429 ? 429 : 502, origin);
       }
       result = secondPass.payload;
-      calls = Array.isArray(result.tool_calls) ? result.tool_calls : [];
+      const secondPassCalls = Array.isArray(result.tool_calls) ? result.tool_calls : [];
+      const combinedCalls = [...plannedAppActions];
+      const seenCalls = new Set(combinedCalls.map(call => {
+        const name = call?.name || call?.function?.name;
+        const args = call?.arguments ?? call?.function?.arguments ?? {};
+        return name + ":" + JSON.stringify(args);
+      }));
+      for (const call of secondPassCalls) {
+        const name = call?.name || call?.function?.name;
+        const args = call?.arguments ?? call?.function?.arguments ?? {};
+        const signature = name + ":" + JSON.stringify(args);
+        if (!seenCalls.has(signature)) {
+          seenCalls.add(signature);
+          combinedCalls.push(call);
+        }
+      }
+      calls = combinedCalls;
       if (calls.some(call => (call?.name || call?.function?.name) === "web_search")) {
         return jsonResponse({ error: "La ricerca web non può essere ripetuta nella stessa richiesta." }, 502, origin);
       }
