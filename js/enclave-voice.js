@@ -26,6 +26,7 @@ import { auth } from "./firebase.js";
     statusNode.textContent = message;
     micButton.classList.toggle("is-recording", state === "listening");
     micButton.classList.toggle("is-busy", state === "thinking" || state === "speaking");
+    micButton.disabled = state === "thinking";
     micButton.setAttribute("aria-label", state === "listening" ? "Termina registrazione" : "Avvia ascolto");
     micButton.innerHTML = state === "listening"
       ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>'
@@ -260,6 +261,7 @@ import { auth } from "./firebase.js";
   }
 
   function toggleListening() {
+    if (busy) return;
     if (currentState === "speaking") {
       window.speechSynthesis?.cancel();
       speaking = false;
@@ -278,6 +280,7 @@ import { auth } from "./firebase.js";
   }
 
   function startListening() {
+    if (busy) return;
     if (!SpeechRecognition) { setState("error", "Il riconoscimento vocale non è supportato. Prova Chrome o Edge."); return; }
     if (!window.EnclaveAIForVoice?.isAuthenticated()) { setState("error", "Accedi a Enclave con un account verificato."); return; }
     stopRecognition();
