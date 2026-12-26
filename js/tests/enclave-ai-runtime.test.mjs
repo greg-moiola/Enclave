@@ -234,7 +234,7 @@ test("retrieves recent private chat messages only for the resolved contact", asy
     let requested = null;
     const queue = [
         { actions: [{ name: "list_private_messages", args: { recipient_name: "Anna" } }] },
-        { answer: "Anna ti ha scritto che arriverà alle 18." }
+        { answer: "" }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -258,7 +258,7 @@ test("returns group owner and member details through the group info adapter", as
     let requested = "";
     const queue = [
         { actions: [{ name: "get_group_info", args: { group_name: "Amici" } }] },
-        { answer: "Il gruppo Amici ha tre partecipanti." }
+        { answer: "" }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
