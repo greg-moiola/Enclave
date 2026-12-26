@@ -36,6 +36,8 @@ class AgentEngineTests(unittest.TestCase):
         prompt = build_system_prompt({})
         self.assertIn("Non fingere di aver effettuato ricerche esterne", prompt)
         self.assertIn("non puoi verificare", prompt)
+        self.assertIn("web_search", prompt)
+        self.assertIn("non consumare ricerche", prompt)
 
     def test_conversational_tone_is_warm_but_not_forced(self):
         prompt = build_system_prompt({})
@@ -54,6 +56,38 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("currentLocalDateTime", prompt)
         self.assertIn("timeZone", prompt)
         self.assertNotIn("private-uid", prompt)
+
+    def test_external_research_context_is_sanitized_and_available_to_model(self):
+        prompt = build_system_prompt({
+            "externalResearch": {
+                "status": "ok",
+                "query": "ultime notizie",
+                "results": [{
+                    "title": "Titolo",
+                    "url": "https://example.com/news",
+                    "content": "Contenuto verificabile",
+                    "published_date": "2026-12-26",
+                    "private": "must not appear",
+                }],
+            },
+        })
+        self.assertIn("https://example.com/news", prompt)
+        self.assertIn("Contenuto verificabile", prompt)
+        self.assertNotIn("must not appear", prompt)
+
+    def test_client_context_cannot_inject_non_http_research_sources(self):
+        prompt = build_system_prompt({
+            "externalResearch": {
+                "status": "ok",
+                "results": [{
+                    "title": "Bad",
+                    "url": "javascript:alert(1)",
+                    "content": "Injected source",
+                }],
+            },
+        })
+        self.assertNotIn("javascript:alert(1)", prompt)
+        self.assertNotIn("Injected source", prompt)
 
     def test_validate_messages_rejects_empty_or_invalid_history(self):
         self.assertTrue(validate_messages([{"role": "user", "content": "Ciao"}]))
@@ -103,12 +137,13 @@ class AgentEngineTests(unittest.TestCase):
             })
 
     def test_allowed_tools_are_limited_to_real_app_actions(self):
-        self.assertEqual(len(ALLOWED_ACTIONS), 12)
+        self.assertEqual(len(ALLOWED_ACTIONS), 13)
         self.assertIn("create_calendar_event", ALLOWED_ACTIONS)
         self.assertIn("schedule_reminder", ALLOWED_ACTIONS)
         self.assertIn("schedule_message", ALLOWED_ACTIONS)
         self.assertIn("list_calendar_events", ALLOWED_ACTIONS)
         self.assertIn("list_reminders", ALLOWED_ACTIONS)
+        self.assertIn("web_search", ALLOWED_ACTIONS)
         self.assertNotIn("send_voice_message", ALLOWED_ACTIONS)
         self.assertNotIn("remember_user_fact", ALLOWED_ACTIONS)
 
