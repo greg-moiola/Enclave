@@ -15,6 +15,7 @@
     <button class="future-hub-branch" type="button" data-direction="left" data-target="chat">CHAT</button>
     <button class="future-hub-branch" type="button" data-direction="right" data-target="settings">IMPOSTAZIONI</button>
     <button class="future-hub-branch" type="button" data-direction="bottom" data-target="ai">ENCLAVEAI</button>
+    <button class="future-hub-branch" type="button" data-direction="voice" data-target="voice">ENCLAVEVOICE</button>
     <div class="future-hub-caption">ENCLAVE · FUTURE INTERFACE</div>`;
   document.body.appendChild(hub);
 
@@ -654,6 +655,14 @@
     }
     restoreSearch();
     hub.classList.remove("is-searching");
+    if (target === "voice") {
+      futureDestination = "voice";
+      hub.classList.remove("is-active");
+      hub.classList.add("is-routing");
+      startAnimation("routing");
+      window.setTimeout(() => window.EnclaveVoice?.open(), 180);
+      return;
+    }
     // Each destination exits the hub before opening its existing Enclave view.
     if (target === "settings") {
       futureDestination = "settings";
@@ -683,7 +692,16 @@
   hub.querySelectorAll(".future-hub-branch").forEach(button => {
     button.addEventListener("click", () => routeAway(button.dataset.target));
   });
-  returnButton.addEventListener("click", () => showHub(false));
+  returnButton.addEventListener("click", () => {
+    if (futureDestination === "voice") window.EnclaveVoice?.close();
+    else showHub(false);
+  });
+  document.addEventListener("enclave:voice-closed", () => {
+    if (futureDestination === "voice") {
+      futureDestination = null;
+      showHub(false);
+    }
+  });
   searchResults?.addEventListener("click", event => {
     const result = event.target.closest(".search-result, .user-result");
     if (!result || !hub.classList.contains("is-searching")) return;
