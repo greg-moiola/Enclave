@@ -104,6 +104,55 @@ import { auth } from "./firebase.js";
     new ResizeObserver(resizeOrb).observe(overlay.querySelector(".enclave-voice-orb-wrap"));
   }
 
+  // Mini Orb launcher: stessa sfera a particelle blu di FUTURE, ridotta
+  // e resa leggera per il pulsante flottante.
+  let launcherOrbFrame = 0;
+  let launcherOrbParticles = [];
+  function initLauncherOrb() {
+    const canvas = floatingButton?.querySelector("canvas");
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const count = 112, golden = Math.PI * (3 - Math.sqrt(5));
+    launcherOrbParticles = Array.from({ length: count }, (_, i) => {
+      const y = 1 - (i / (count - 1)) * 2;
+      const radius = Math.sqrt(1 - y * y);
+      const theta = golden * i;
+      return { x: Math.cos(theta) * radius, y, z: Math.sin(theta) * radius,
+        size: .7 + Math.random() * .65, seed: Math.random() * Math.PI * 2 };
+    });
+    const draw = now => {
+      if (!floatingButton || !canvas.isConnected) { launcherOrbFrame = 0; return; }
+      if (floatingButton.hidden || document.hidden) {
+        launcherOrbFrame = requestAnimationFrame(draw);
+        return;
+      }
+      const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+      const rot = now * .00024, radius = 30, pulse = 1 + .035 * Math.sin(now * .0011);
+      ctx.globalCompositeOperation = "lighter";
+      for (const p of launcherOrbParticles) {
+        const x = p.x * Math.cos(rot) - p.z * Math.sin(rot);
+        const z = p.x * Math.sin(rot) + p.z * Math.cos(rot);
+        const depth = 1 / (1.8 - z * .52);
+        const front = (z + 1) / 2;
+        const px = cx + x * radius * pulse * depth;
+        const py = cy + p.y * radius * pulse * depth;
+        const r = p.size * (.72 + front * .42);
+        ctx.globalAlpha = (.22 + front * .78);
+        ctx.fillStyle = `rgb(${Math.round(55 + 35 * front)},${Math.round(166 + 82 * front)},255)`;
+        ctx.shadowBlur = 3 + front * 5;
+        ctx.shadowColor = "rgba(28,164,255,.9)";
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+      launcherOrbFrame = requestAnimationFrame(draw);
+    };
+    if (!launcherOrbFrame) launcherOrbFrame = requestAnimationFrame(draw);
+  }
+
   function createFloatingButton() {
     if (floatingButton) return;
     floatingButton = document.createElement("button");
@@ -112,8 +161,9 @@ import { auth } from "./firebase.js";
     floatingButton.className = "enclave-voice-float";
     floatingButton.setAttribute("aria-label", "Apri EnclaveVoice");
     floatingButton.title = "EnclaveVoice";
-    floatingButton.innerHTML = '<span class="enclave-voice-float-orb" aria-hidden="true"><i></i><i></i><i></i><b>EI</b></span>';
+    floatingButton.innerHTML = '<canvas class="enclave-voice-float-orb" width="96" height="96" aria-hidden="true"></canvas>';
     document.body.appendChild(floatingButton);
+    initLauncherOrb();
     restoreFloatPosition();
     floatingButton.hidden = true;
     floatingButton.addEventListener("pointerdown", beginDrag);
