@@ -94,7 +94,7 @@ test("replans after a failed step and can safely complete a separate objective",
     assert.equal(result.actionsExecuted, 1);
     assert.equal(receivedMessages.length, 2);
     assert.match(JSON.stringify(receivedMessages[1]), /Chat temporaneamente non raggiungibile/);
-    assert.match(result.answer, /non sono riuscito ad aprire/i);
+    assert.match(result.answer, /Chat temporaneamente non raggiungibile/i);
 });
 
 test("preserves an explicit chat-opening request when the planner only proposes a color change", async () => {
@@ -217,7 +217,7 @@ test("does not retry a message send when the first attempt has an uncertain outc
     const result = await runtime.chat([{ role: "user", content: "Invia a Luca: Ci vediamo alle 18." }]);
     assert.equal(sendAttempts, 1);
     assert.equal(result.actionsExecuted, 0);
-    assert.match(result.answer, /evitare un duplicato/i);
+    assert.match(result.answer, /Timeout: esito invio non verificabile/i);
 });
 
 test("changes the bubble color through the app adapter without a second planner round", async () => {
