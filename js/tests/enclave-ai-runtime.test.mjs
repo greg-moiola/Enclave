@@ -97,6 +97,36 @@ test("replans after a failed step and can safely complete a separate objective",
     assert.match(result.answer, /non sono riuscito ad aprire/i);
 });
 
+test("preserves an explicit chat-opening request when the planner only proposes a color change", async () => {
+    let color = "Blu";
+    let openAttempts = 0;
+    const plans = [
+        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
+        { answer: "Ho cambiato il colore delle bolle in rosso." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [] }),
+        actions: {
+            openChatByUid: async () => { openAttempts++; },
+            setBubbleColor: async value => { color = value; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async () => response(plans.shift())
+    });
+    const result = await runtime.chat([{
+        role: "user",
+        content: "Apri la chat con Marco e cambia le bolle in rosse."
+    }]);
+    assert.equal(color, "Rosso");
+    assert.equal(openAttempts, 0);
+    assert.equal(result.status, "clarification_required");
+    assert.match(result.answer, /Non trovo un contatto chiamato/i);
+    assert.match(result.answer, /Quale contatto intendevi/i);
+    assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
+});
+
 test("completes independent actions even when another action needs clarification", async () => {
     let color = "Blu";
     let openAttempts = 0;
