@@ -195,6 +195,7 @@ export function createEnclaveAIRuntime({
                 return { ok: true, message: summary };
             }
 
+            // Group actions: writes are confirmed by the user before the app adapter is called.
             if (action.name === "list_groups") {
                 if (typeof actions.listGroups !== "function") throw new Error("Elenco gruppi non disponibile.");
                 const groups = await actions.listGroups();
