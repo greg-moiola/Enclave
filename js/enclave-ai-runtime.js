@@ -61,10 +61,7 @@ function resolveContact(query, contacts) {
     );
     if (matches.length === 1) return { contact: matches[0] };
     if (matches.length > 1) return { error: "Ho trovato più contatti compatibili: " + matches.map(item => item.name).join(", ") + ". Quale intendi?" };
-    const suggestions = contacts.slice(0, 8).map(item => item.name).filter(Boolean);
-    return { error: suggestions.length
-        ? "Non trovo un contatto chiamato “" + query + "”. Tra i contatti disponibili vedo: " + suggestions.join(", ") + ". Chi intendi?"
-        : "Non trovo questo contatto nella rubrica delle chat private." };
+    return { error: "Non trovo nessun " + query + " tra i tuoi contatti. Chi intendevi?" };
 }
 
 function extractExplicitOpenChatAction(messages) {
@@ -308,6 +305,10 @@ export function createEnclaveAIRuntime({
                 if (!color || typeof actions.setBubbleColor !== "function" || typeof actions.getBubbleColorName !== "function") {
                     throw new Error("Modifica del colore delle bolle non disponibile.");
                 }
+                const current = actions.getBubbleColorName();
+                if (normalizeName(current) === normalizeName(color)) {
+                    return { ok: true, message: "Le bolle sono già " + current + "." };
+                }
                 const saved = await actions.setBubbleColor(color);
                 const actual = actions.getBubbleColorName();
                 if (normalizeName(actual) !== normalizeName(saved || color)) throw new Error("Non sono riuscito a verificare il nuovo colore.");
@@ -431,7 +432,9 @@ export function createEnclaveAIRuntime({
                 const parts = [];
                 if (succeeded.length) parts.push(succeeded.map(item => item.message).filter(Boolean).join(" "));
                 if (blocked.length) parts.push(blocked.map(item => item.message).filter(Boolean).join(" "));
-                if (needsClarification) parts.push("Quale contatto intendevi?");
+                if (needsClarification && !blocked.some(item => /[?？]\\s*$/.test(String(item.message || "")))) {
+                    parts.push("Quale contatto intendevi?");
+                }
                 return parts.join("\n");
             };
 
