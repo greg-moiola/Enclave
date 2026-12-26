@@ -10519,11 +10519,11 @@ async function typeEnclaveAIPartialAnswer(item, text) {
     const { answer } = ensureEnclaveAIActivityLayout(bubble);
     answer.textContent = "";
     item._enclaveAIPartialText = text;
-    const parts = text.match(/\\s+|\\S+/g) || [];
+    const parts = text.match(/\s+|\S+/g) || [];
     let wordCount = 0;
     for (const part of parts) {
         answer.appendChild(document.createTextNode(part));
-        if (/\\S/.test(part)) {
+        if (/\S/.test(part)) {
             wordCount++;
             await new Promise(resolve => setTimeout(resolve, 24));
         }
