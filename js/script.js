@@ -10826,7 +10826,16 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         const now = new Date();
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome";
         return {
-            contacts: (await listEnclaveContacts()).slice(0, 40).map(({ uid, name, aliases }) => ({ uid, name, aliases: aliases || [] })),
+            // Usa la rubrica già renderizzata nell'elenco chat: evita una seconda query
+            // Firestore che può essere negata dalle regole e bloccare l'intero contesto AI.
+            contacts: Array.from(document.querySelectorAll(".conversation-item[data-contact-uid]"))
+                .slice(0, 40)
+                .map(row => ({
+                    uid: row.dataset.contactUid,
+                    name: row.querySelector(".conversation-nickname")?.textContent?.trim() || "",
+                    aliases: []
+                }))
+                .filter(contact => contact.uid && contact.name),
             currentBubbleColor: getBubbleColorName(),
             currentNickname: getMyNickname(),
             futureModeEnabled: document.body.classList.contains("enclave-future-mode"),
