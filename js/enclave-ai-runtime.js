@@ -20,7 +20,9 @@ const ACTIVITY_LABELS = {
     add_group_member: "Sto preparando aggiunta al gruppo…",
     remove_group_member: "Sto preparando rimozione dal gruppo…",
     leave_group: "Sto preparando uscita dal gruppo…",
-    send_group_message: "Sto preparando il messaggio al gruppo…"
+    send_group_message: "Sto preparando il messaggio al gruppo…",
+    get_group_info: "Sto consultando i dettagli del gruppo…",
+    list_private_messages: "Sto consultando la conversazione privata…"
 };
 
 const ALLOWED_ACTIONS = new Set([
@@ -36,7 +38,7 @@ const ALLOWED_ACTIONS = new Set([
     "schedule_message",
     "list_calendar_events",
     "list_reminders", "list_groups", "open_group", "list_group_messages",
-    "create_group", "add_group_member", "remove_group_member", "leave_group", "send_group_message"
+    "create_group", "add_group_member", "remove_group_member", "leave_group", "send_group_message", "get_group_info", "list_private_messages"
 ]);
 
 function normalizeName(value) {
@@ -196,6 +198,29 @@ export function createEnclaveAIRuntime({
             }
 
             // Group actions: writes are confirmed by the user before the app adapter is called.
+            if (action.name === "get_group_info") {
+                const groupName = String(args.group_name || "").trim();
+                if (!groupName || typeof actions.getGroupInfo !== "function") throw new Error("Dettagli del gruppo non disponibili.");
+                const info = await actions.getGroupInfo(groupName);
+                return { ok: true, message: "Gruppo " + info.name + " (" + info.participantCount + "/20). " +
+                    info.members.map(member => member.name + (member.role === "Proprietario" ? " [Proprietario]" : "") +
+                    (member.enclaveId ? " — " + member.enclaveId : "")).join("; ") };
+            }
+            if (action.name === "list_private_messages") {
+                const recipientName = String(args.recipient_name || "").trim();
+                const resolved = resolveContact(recipientName, Array.isArray(context.contacts) ? context.contacts : []);
+                if (!resolved.contact) return { ok: false, clarification: true, message: resolved.error };
+                if (typeof actions.listPrivateMessages !== "function") throw new Error("Consultazione chat private non disponibile.");
+                const items = await actions.listPrivateMessages({
+                    contactUid: resolved.contact.uid,
+                    contactName: resolved.contact.name
+                }, 20);
+                const summary = items.length
+                    ? "Messaggi recenti nella chat con " + resolved.contact.name + ":\n" +
+                        items.map(item => "[" + item.when + "] " + item.sender + ": " + item.text).join("\n")
+                    : "Non risultano messaggi recenti nella chat con " + resolved.contact.name + ".";
+                return { ok: true, message: summary };
+            }
             if (action.name === "list_groups") {
                 if (typeof actions.listGroups !== "function") throw new Error("Elenco gruppi non disponibile.");
                 const groups = await actions.listGroups();
