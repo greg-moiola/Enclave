@@ -10385,17 +10385,96 @@ function resetEnclaveAI() {
 }
 
 
-function renderEnclaveAIText(text) {
-    const escaped = String(text)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-    return escaped
-        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+function escapeEnclaveAIHtml(value) {
+    return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function renderEnclaveAIInline(value) {
+    let output = escapeEnclaveAIHtml(value);
+    const protectedParts = [];
+    const protect = html => {
+        const marker = "\u0000" + protectedParts.length + "\u0000";
+        protectedParts.push(html);
+        return marker;
+    };
+    output = output.replace(/`([^`\n]+)`/g, (_, code) => protect("<code>" + code + "</code>"));
+    output = output.replace(/\[([^\]]{1,240})\]\((https?:\/\/[^\s)]+)\)/g, (match, label, rawUrl) => {
+        const url = rawUrl.replace(/&amp;/g, "&");
+        if (!/^https?:\/\//i.test(url)) return label;
+        return protect('<a href="' + escapeEnclaveAIHtml(url) + '" target="_blank" rel="noopener noreferrer">' + label + "</a>");
+    });
+    output = output
         .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
         .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-        .replace(/\n/g, "<br>");
+        .replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>");
+    return output.replace(/\u0000(\d+)\u0000/g, (_, index) => protectedParts[Number(index)] || "");
+}
+
+function renderEnclaveAIText(text) {
+    const lines = String(text || "").replace(/\r/g, "").split("\n");
+    const html = [];
+    let paragraph = [];
+    let listType = "";
+    const closeList = () => {
+        if (listType) html.push(listType === "ul" ? "</ul>" : "</ol>");
+        listType = "";
+    };
+    const flushParagraph = () => {
+        if (paragraph.length) {
+            html.push("<p>" + paragraph.map(renderEnclaveAIInline).join("<br>") + "</p>");
+            paragraph = [];
+        }
+    };
+    for (const line of lines) {
+        const heading = line.match(/^\s{0,3}(#{1,3})\s+(.+)$/);
+        const bullet = line.match(/^\s*[-+*]\s+(.+)$/);
+        const numbered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+        if (!line.trim()) { flushParagraph(); closeList(); continue; }
+        if (heading) {
+            flushParagraph(); closeList();
+            const level = Math.min(heading[1].length + 1, 4);
+            html.push("<h" + level + ">" + renderEnclaveAIInline(heading[2]) + "</h" + level + ">");
+            continue;
+        }
+        if (bullet || numbered) {
+            flushParagraph();
+            const nextType = bullet ? "ul" : "ol";
+            if (listType !== nextType) { closeList(); html.push("<" + nextType + ">"); listType = nextType; }
+            html.push("<li>" + renderEnclaveAIInline((bullet || numbered)[1]) + "</li>");
+            continue;
+        }
+        const quote = line.match(/^\s*&gt;\s?(.*)$/);
+        if (quote) {
+            flushParagraph(); closeList();
+            html.push("<blockquote>" + renderEnclaveAIInline(quote[1]) + "</blockquote>");
+            continue;
+        }
+        closeList();
+        paragraph.push(line);
+    }
+    flushParagraph(); closeList();
+    return html.join("");
+}
+
+async function typeEnclaveAIAnswer(bubble, answer) {
+    const parts = String(answer || "").match(/\s+|\S+/g) || [];
+    bubble.textContent = "";
+    let wordCount = 0;
+    for (const part of parts) {
+        bubble.appendChild(document.createTextNode(part));
+        if (/\S/.test(part)) {
+            wordCount++;
+            await new Promise(resolve => setTimeout(resolve, 24));
+        }
+        if (wordCount % 4 === 0) {
+            const content = enclaveAIOverlay?.querySelector("#enclaveAIContent");
+            if (content) content.scrollTop = content.scrollHeight;
+        }
+    }
+    setEnclaveAIBubbleText(bubble, "assistant", answer);
+    const content = enclaveAIOverlay?.querySelector("#enclaveAIContent");
+    if (content) content.scrollTop = content.scrollHeight;
 }
 
 function setEnclaveAIBubbleText(bubble, role, text) {
@@ -10416,8 +10495,13 @@ function addEnclaveAIMessage(role, text) {
     return item;
 }
 
-function renderEnclaveAIResult(result) {
-    return addEnclaveAIMessage("assistant", result.answer || "Non ho una risposta disponibile.");
+async function renderEnclaveAIResult(result) {
+    const item = addEnclaveAIMessage("assistant", "");
+    const bubble = item.querySelector(".enclave-ai-bubble");
+    item.classList.add("is-streaming");
+    await typeEnclaveAIAnswer(bubble, result.answer || "Non ho una risposta disponibile.");
+    item.classList.remove("is-streaming");
+    return item;
 }
 
 // Converte l'immagine in JPEG ridimensionato per rispettare i limiti del Worker.
@@ -10936,9 +11020,12 @@ async function sendEnclaveAIMessage(event) {
     const send = enclaveAIOverlay.querySelector("#enclaveAISend");
     send.disabled = true;
     const mode = commandName === "volti" ? "volti" : "analizza";
+    const likelyNeedsWeb = /\b(ultim[ei]|recent[ei]|oggi|attual[ei]|novit[aà]|notizi[ae]|aggiornament[oi]|prezz[oi]|meteo|risultat[oi]|classific[ae]|in corso|questa settimana|questo mese|nel 202[5-9]|nel 20[3-9]\d|cerca sul web|ricerca sul web)\b/i.test(text);
     const typing = addEnclaveAIMessage("assistant", hasAttachment
         ? "NEXUS sta analizzando l'allegato…"
-        : (commandName === "immagine" || isEnclaveAIImageGenerationRequest(text) ? "Preparo la generazione dell'immagine…" : "Sto elaborando…"));
+        : (commandName === "immagine" || isEnclaveAIImageGenerationRequest(text)
+            ? "Preparo la generazione dell'immagine…"
+            : (likelyNeedsWeb ? "Sto cercando sul web…" : "Sto ragionando…")));
     typing.classList.add("is-typing");
     let userMessageAdded = false;
 
@@ -10985,8 +11072,13 @@ async function sendEnclaveAIMessage(event) {
 
         const agentResult = await enclaveAIRuntime.chat(enclaveAIHistory);
         const answer = agentResult.answer || "Non sono riuscito a generare una risposta.";
+        if (agentResult.researchPerformed) {
+            setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Ricerca web completata · preparo la risposta…");
+            typing.classList.remove("is-typing");
+            await new Promise(resolve => setTimeout(resolve, 220));
+        }
+        await renderEnclaveAIResult({ ...agentResult, answer });
         typing.remove();
-        renderEnclaveAIResult({ ...agentResult, answer });
         enclaveAIHistory.push({ role: "assistant", content: answer });
         enclaveAIHistory = enclaveAIHistory.slice(-12);
         if (hasAttachment) clearEnclaveAIAttachment();
