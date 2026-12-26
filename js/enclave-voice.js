@@ -127,7 +127,7 @@ import { auth } from "./firebase.js";
     });
     syncModeVisibility();
     new MutationObserver(syncModeVisibility).observe(document.documentElement, { attributes: true, attributeFilter: ["data-enclave-mode"] });
-    new MutationObserver(syncModeVisibility).observe(document.body, { attributes: true, attributeFilter: ["class"], subtree: true, childList: true });
+    new MutationObserver(syncModeVisibility).observe(document.body, { attributes: true, attributeFilter: ["class"] });
     const startup = document.getElementById("startupScreen");
     const home = document.getElementById("homeScreen");
     if (startup) new MutationObserver(syncModeVisibility).observe(startup, { attributes: true, attributeFilter: ["class"] });
