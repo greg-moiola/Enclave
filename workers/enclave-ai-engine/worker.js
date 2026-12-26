@@ -141,12 +141,17 @@ async function handleChat(body, env, origin) {
   }
   const context = body.context && typeof body.context === "object" && !Array.isArray(body.context) ? body.context : {};
   try {
-    const agentResponse = await env.AGENT_ENGINE.fetch(new Request("https://enclave-ai-agent.internal/v1/infer", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, context })
-    }));
-    const result = await agentResponse.json().catch(() => ({}));
+    const callAgent = async agentContext => {
+      const response = await env.AGENT_ENGINE.fetch(new Request("https://enclave-ai-agent.internal/v1/infer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages, context: agentContext })
+      }));
+      const payload = await response.json().catch(() => ({}));
+      return { response, payload };
+    };
+
+    let { response: agentResponse, payload: result } = await callAgent(context);
     if (!agentResponse.ok) {
       return jsonResponse({
         error: typeof result.error === "string" ? result.error : "Il motore conversazionale non è disponibile.",
@@ -154,7 +159,37 @@ async function handleChat(body, env, origin) {
       }, agentResponse.status === 429 ? 429 : 502, origin);
     }
 
-    const calls = Array.isArray(result.tool_calls) ? result.tool_calls : [];
+    let calls = Array.isArray(result.tool_calls) ? result.tool_calls : [];
+    if (calls.length > 4) return jsonResponse({ error: "Il piano contiene troppe azioni." }, 502, origin);
+
+    const searchCalls = calls.filter(call => (call?.name || call?.function?.name) === "web_search");
+    if (searchCalls.length) {
+      if (calls.length !== 1 || searchCalls.length !== 1) {
+        return jsonResponse({ error: "La ricerca web deve essere completata prima delle altre azioni." }, 502, origin);
+      }
+      let searchArgs = searchCalls[0]?.arguments ?? searchCalls[0]?.function?.arguments ?? {};
+      if (typeof searchArgs === "string") {
+        try { searchArgs = JSON.parse(searchArgs); }
+        catch { return jsonResponse({ error: "La richiesta di ricerca non è valida." }, 502, origin); }
+      }
+      const query = typeof searchArgs?.query === "string" ? searchArgs.query.trim().slice(0, 300) : "";
+      if (query.length < 3) return jsonResponse({ error: "La ricerca richiesta non è valida." }, 502, origin);
+
+      const research = await runTavilySearch(query, env);
+      const secondPass = await callAgent({ ...context, externalResearch: research });
+      if (!secondPass.response.ok) {
+        return jsonResponse({
+          error: typeof secondPass.payload.error === "string" ? secondPass.payload.error : "Non è stato possibile elaborare i risultati della ricerca.",
+          code: secondPass.payload.code || "AGENT_ENGINE_ERROR"
+        }, secondPass.response.status === 429 ? 429 : 502, origin);
+      }
+      result = secondPass.payload;
+      calls = Array.isArray(result.tool_calls) ? result.tool_calls : [];
+      if (calls.some(call => (call?.name || call?.function?.name) === "web_search")) {
+        return jsonResponse({ error: "La ricerca web non può essere ripetuta nella stessa richiesta." }, 502, origin);
+      }
+    }
+
     if (calls.length > 4) return jsonResponse({ error: "Il piano contiene troppe azioni." }, 502, origin);
     const actions = [];
     for (const call of calls) {
@@ -178,11 +213,89 @@ async function handleChat(body, env, origin) {
     }
     return jsonResponse({ success: true, answer, actions }, 200, origin);
   } catch (error) {
-    console.error("EnclaveAI Python Agent service binding failed", {
+    console.error("EnclaveAI request failed", {
       name: error?.name || "Error",
       message: String(error?.message || "unknown").slice(0, 180)
     });
-    return jsonResponse({ error: "Il motore conversazionale di EnclaveAI non è riuscito a completare la richiesta.", code: "AGENT_ENGINE_UNAVAILABLE" }, 502, origin);
+    return jsonResponse({ error: "EnclaveAI non è riuscito a completare la richiesta.", code: "AGENT_ENGINE_UNAVAILABLE" }, 502, origin);
+  }
+}
+
+async function runTavilySearch(query, env) {
+  if (typeof env.TAVILY_API_KEY !== "string" || !env.TAVILY_API_KEY.trim()) {
+    return { status: "unavailable", reason: "missing_configuration", results: [] };
+  }
+  if (!env.SEARCH_QUOTA || typeof env.SEARCH_QUOTA.idFromName !== "function") {
+    return { status: "unavailable", reason: "quota_guard_unavailable", results: [] };
+  }
+
+  let quota;
+  try {
+    const id = env.SEARCH_QUOTA.idFromName("enclaveai-web-search-monthly");
+    quota = await env.SEARCH_QUOTA.get(id).fetch("https://search-quota.internal/consume", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ month: new Date().toISOString().slice(0, 7) })
+    });
+  } catch (error) {
+    console.error("EnclaveAI search quota guard failed", {
+      message: String(error?.message || "unknown").slice(0, 120)
+    });
+    return { status: "unavailable", reason: "quota_guard_unavailable", results: [] };
+  }
+  if (!quota?.ok) return { status: "unavailable", reason: "quota_guard_unavailable", results: [] };
+  const quotaState = await quota.json().catch(() => ({}));
+  if (quotaState.allowed !== true) {
+    return { status: "unavailable", reason: "monthly_limit", results: [] };
+  }
+
+  try {
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + env.TAVILY_API_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        query,
+        topic: "general",
+        search_depth: "basic",
+        max_results: 5,
+        include_answer: false,
+        include_raw_content: false,
+        include_images: false,
+        include_usage: true,
+        safe_search: true
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const reason = response.status === 429 || response.status === 432
+        ? "provider_limit"
+        : response.status === 401 || response.status === 403
+          ? "provider_authentication"
+          : "provider_error";
+      return { status: "unavailable", reason, results: [] };
+    }
+    const results = Array.isArray(payload.results) ? payload.results.slice(0, 5).map(item => {
+      let url = "";
+      try {
+        const parsed = new URL(item?.url || "");
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") url = parsed.href;
+      } catch {}
+      return {
+        title: typeof item?.title === "string" ? item.title.slice(0, 240) : "",
+        url,
+        content: typeof item?.content === "string" ? item.content.slice(0, 1600) : "",
+        published_date: typeof item?.published_date === "string" ? item.published_date.slice(0, 40) : ""
+      };
+    }).filter(item => item.url && item.content) : [];
+    return { status: "ok", query, results };
+  } catch (error) {
+    console.error("Tavily search request failed", {
+      message: String(error?.message || "unknown").slice(0, 120)
+    });
+    return { status: "unavailable", reason: "provider_unreachable", results: [] };
   }
 }
 
@@ -209,6 +322,50 @@ async function handleImageGeneration(body, env, origin) {
       message: String(error?.message || "unknown").slice(0, 180)
     });
     return jsonResponse({ error: "Non è stato possibile generare l'immagine. Riprova tra poco.", code: "IMAGE_GENERATION_FAILED" }, 502, origin);
+  }
+}
+
+export class SearchQuota {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS monthly_usage (month TEXT PRIMARY KEY, credits INTEGER NOT NULL)"
+    );
+  }
+
+  async fetch(request) {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/consume") {
+      return new Response("Not found", { status: 404 });
+    }
+    let body;
+    try { body = await request.json(); }
+    catch { return new Response("Invalid JSON", { status: 400 }); }
+    const month = typeof body?.month === "string" ? body.month : "";
+    if (!/^\\d{4}-\\d{2}$/.test(month) || month !== new Date().toISOString().slice(0, 7)) {
+      return new Response("Invalid month", { status: 400 });
+    }
+
+    // One atomic SQLite statement reserves one basic-search credit. Concurrent
+    // requests cannot push the monthly total above the hard 1,000-credit cap.
+    const reserved = this.ctx.storage.sql.exec(
+      `INSERT INTO monthly_usage (month, credits) VALUES (?, 1)
+       ON CONFLICT(month) DO UPDATE SET credits = monthly_usage.credits + 1
+       WHERE monthly_usage.credits < 1000
+       RETURNING credits`,
+      month
+    ).toArray();
+    if (reserved.length) {
+      return Response.json({ allowed: true, used: reserved[0].credits, limit: 1000 });
+    }
+    const current = this.ctx.storage.sql.exec(
+      "SELECT credits FROM monthly_usage WHERE month = ?",
+      month
+    ).toArray();
+    return Response.json({
+      allowed: false,
+      used: current.length ? current[0].credits : 1000,
+      limit: 1000
+    });
   }
 }
 
