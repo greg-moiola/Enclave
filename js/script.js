@@ -11133,7 +11133,7 @@ async function sendEnclaveAIMessage(event) {
     const send = enclaveAIOverlay.querySelector("#enclaveAISend");
     send.disabled = true;
     const mode = commandName === "volti" ? "volti" : "analizza";
-    const likelyNeedsWeb = /\\b(ultim[ei]|recent[ei]|attual[ei]|novit[aà]|notizi[ae]|aggiornament[oi]|prezz[oi]|meteo|risultat[oi]|classific[ae]|in corso|questa settimana|questo mese|nel 202[5-9]|nel 20[3-9]\\d|cerca sul web|ricerca sul web)\\b/i.test(text);
+    const likelyNeedsWeb = /\b(ultim[ei]|recent[ei]|attual[ei]|novit[aà]|notizi[ae]|aggiornament[oi]|prezz[oi]|meteo|risultat[oi]|classific[ae]|in corso|questa settimana|questo mese|nel 202[5-9]|nel 20[3-9]\d|cerca sul web|ricerca sul web)\b/i.test(text);
     const imageGenerationRequested = commandName === "immagine" || (!hasAttachment && isEnclaveAIImageGenerationRequest(text));
     const initialActivityId = hasAttachment ? "nexus_analysis" : imageGenerationRequested ? "image_generation" : "reasoning";
     const typing = addEnclaveAIMessage("assistant", hasAttachment
