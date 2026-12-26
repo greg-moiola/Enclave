@@ -420,12 +420,14 @@ export function createEnclaveAIRuntime({
             let actionsExecuted = 0;
             let researchPerformed = false;
             let lastOutcomes = [];
+            const outcomeHistory = new Map();
             let needsClarification = false;
             const actionResults = new Map();
             const maxPlanningRounds = 3;
             const verifiedOutcomeAnswer = () => {
-                const succeeded = lastOutcomes.filter(item => item.ok && !item.cancelled);
-                const blocked = lastOutcomes.filter(item => !item.ok || item.cancelled);
+                const allOutcomes = Array.from(outcomeHistory.values());
+                const succeeded = allOutcomes.filter(item => item.ok && !item.cancelled);
+                const blocked = allOutcomes.filter(item => !item.ok || item.cancelled);
                 const parts = [];
                 if (succeeded.length) parts.push(succeeded.map(item => item.message).filter(Boolean).join(" "));
                 if (blocked.length) parts.push(blocked.map(item => item.message).filter(Boolean).join(" "));
@@ -441,8 +443,9 @@ export function createEnclaveAIRuntime({
                     // Once app actions have run, a failure in the follow-up reasoning
                     // must not erase the verified outcomes or surface as a total failure.
                     if (!actionsExecuted && !lastOutcomes.length) throw error;
-                    const succeeded = lastOutcomes.filter(item => item.ok && !item.cancelled);
-                    const blocked = lastOutcomes.filter(item => !item.ok || item.cancelled);
+                    const allOutcomes = Array.from(outcomeHistory.values());
+                    const succeeded = allOutcomes.filter(item => item.ok && !item.cancelled);
+                    const blocked = allOutcomes.filter(item => !item.ok || item.cancelled);
                     const parts = [];
                     if (succeeded.length) {
                         parts.push("Ho completato: " + succeeded.map(item => item.message).filter(Boolean).join(" "));
@@ -475,7 +478,7 @@ export function createEnclaveAIRuntime({
                 }
                 if (!proposed.length) {
                     return {
-                        answer: lastOutcomes.length ? verifiedOutcomeAnswer() :
+                        answer: outcomeHistory.size ? verifiedOutcomeAnswer() :
                             (typeof result.answer === "string" ? result.answer.trim() : ""),
                         actionsExecuted,
                         researchPerformed,
@@ -508,7 +511,8 @@ export function createEnclaveAIRuntime({
                         if (outcome.ok && !outcome.cancelled) actionsExecuted++;
                     }
                     lastOutcomes.push(outcome);
-                    if (outcome.message) onActivity({ type: "partial-outcome", text: outcome.message });
+                    outcomeHistory.set(key, outcome);
+                    if (!reusedCachedAction && outcome.message) onActivity({ type: "partial-outcome", text: outcome.message });
                     if (outcome.clarification) needsClarification = true;
                     if (outcome.cancelled) continue;
                     if (!outcome.ok) hasUnresolvedOutcome = true;
@@ -521,7 +525,7 @@ export function createEnclaveAIRuntime({
                         answer: verifiedOutcomeAnswer(),
                         actionsExecuted,
                         researchPerformed,
-                        status: "completed"
+                        status: needsClarification ? "clarification_required" : "completed"
                     };
                 }
 
@@ -538,7 +542,7 @@ export function createEnclaveAIRuntime({
             }
 
             return {
-                answer: lastOutcomes.map(item => item.message).filter(Boolean).join("\n") ||
+                answer: verifiedOutcomeAnswer() ||
                     "Ho completato i passaggi disponibili, ma non ho ricevuto una risposta finale.",
                 actionsExecuted,
                 researchPerformed,
