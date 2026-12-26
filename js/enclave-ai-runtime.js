@@ -1,14 +1,14 @@
 const ACTIVITY_LABELS = {
     reasoning: "Sto ragionando…",
     web_search: "Sto cercando sul web…",
-    create_calendar_event: "Sto salvando l'evento…",
+    create_calendar_event: "Sto preparando l'evento…",
     list_calendar_events: "Sto consultando il calendario…",
-    schedule_reminder: "Sto salvando il promemoria…",
+    schedule_reminder: "Sto preparando il promemoria…",
     list_reminders: "Sto consultando i promemoria…",
     open_chat: "Sto aprendo la chat…",
     prepare_message: "Sto preparando il messaggio…",
-    send_message: "Sto inviando il messaggio…",
-    schedule_message: "Sto programmando il messaggio…",
+    send_message: "Sto preparando l'invio del messaggio…",
+    schedule_message: "Sto preparando il messaggio programmato…",
     set_bubble_color: "Sto modificando il colore delle bolle…",
     set_future_mode: "Sto aggiornando la modalità FUTURE…",
     set_nickname: "Sto aggiornando il nickname…",
@@ -149,6 +149,7 @@ export function createEnclaveAIRuntime({
                 const location = String(args.location || "").trim().slice(0, 300);
                 const approved = await confirmImpl("Vuoi salvare questo evento in Enclave Calendar?\\n\\n" + title + "\\n" + new Date(whenMs).toLocaleString("it-IT") + (location ? "\\n" + location : ""));
                 if (!approved) return { ok: true, cancelled: true, message: "Creazione dell'evento annullata. Non ho salvato nulla." };
+                onActivity({ type: "activity", id: action.name, label: "Sto salvando l'evento…", status: "running" });
                 const saved = await actions.createCalendarEvent({ title, startAt: new Date(whenMs), location, details });
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio dell'evento.");
                 return { ok: true, message: "Evento «" + title + "» salvato in Enclave Calendar per " + new Date(whenMs).toLocaleString("it-IT") + "." };
@@ -163,6 +164,7 @@ export function createEnclaveAIRuntime({
                 if (typeof actions.createReminder !== "function") throw new Error("Enclave Reminder non è disponibile.");
                 const approved = await confirmImpl("Vuoi programmare questo promemoria?\\n\\n" + text + "\\n" + new Date(whenMs).toLocaleString("it-IT"));
                 if (!approved) return { ok: true, cancelled: true, message: "Promemoria non programmato." };
+                onActivity({ type: "activity", id: action.name, label: "Sto salvando il promemoria…", status: "running" });
                 const saved = await actions.createReminder({ text, whenMs });
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio del promemoria.");
                 return { ok: true, message: "Promemoria programmato per " + new Date(whenMs).toLocaleString("it-IT") + "." };
@@ -244,6 +246,7 @@ export function createEnclaveAIRuntime({
                 if (typeof actions.scheduleMessage !== "function") throw new Error("Programmazione dei messaggi non disponibile.");
                 const approved = await confirmImpl("Vuoi programmare l'invio a " + contact.name + "?\n\n" + message + "\n" + new Date(whenMs).toLocaleString("it-IT"));
                 if (!approved) return { ok: true, cancelled: true, message: "Invio programmato annullato. Non ho salvato nulla." };
+                onActivity({ type: "activity", id: action.name, label: "Sto programmando il messaggio…", status: "running" });
                 const saved = await actions.scheduleMessage({ uid: contact.uid, name: contact.name, message, whenMs });
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio del messaggio programmato.");
                 return { ok: true, message: "Messaggio per " + contact.name + " programmato per " + new Date(whenMs).toLocaleString("it-IT") + "." };
@@ -258,6 +261,7 @@ export function createEnclaveAIRuntime({
             if (action.name === "send_message") {
                 const approved = await confirmImpl("Vuoi inviare questo messaggio a " + contact.name + "?\n\n" + message);
                 if (!approved) return { ok: true, cancelled: true, message: "Invio annullato. Non ho inviato il messaggio." };
+                onActivity({ type: "activity", id: action.name, label: "Sto inviando il messaggio…", status: "running" });
                 if (typeof actions.sendMessage !== "function") throw new Error("Invio messaggi non disponibile.");
                 const result = await actions.sendMessage(contact.uid, message, globalThis.crypto?.randomUUID?.());
                 if (!result?.messageId) throw new Error("Non ho ricevuto la conferma del salvataggio del messaggio.");
@@ -319,6 +323,7 @@ export function createEnclaveAIRuntime({
                         if (outcome.ok && !outcome.cancelled) actionsExecuted++;
                     }
                     lastOutcomes.push(outcome);
+                    if (outcome.message) onActivity({ type: "partial-outcome", text: outcome.message });
                     if (outcome.clarification) {
                         return { answer: outcome.message, actionsExecuted, status: "clarification_required" };
                     }
