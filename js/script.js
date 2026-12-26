@@ -10457,13 +10457,68 @@ function renderEnclaveAIText(text) {
     return html.join("");
 }
 
+const ENCLAVE_AI_ACTIVITY_LABELS = {
+    reasoning: "Sto ragionando…", web_search: "Sto cercando sul web…",
+    create_calendar_event: "Sto salvando l'evento…", list_calendar_events: "Sto consultando il calendario…",
+    schedule_reminder: "Sto salvando il promemoria…", list_reminders: "Sto consultando i promemoria…",
+    open_chat: "Sto aprendo la chat…", prepare_message: "Sto preparando il messaggio…",
+    send_message: "Sto inviando il messaggio…", schedule_message: "Sto programmando il messaggio…",
+    set_bubble_color: "Sto modificando il colore delle bolle…", set_future_mode: "Sto aggiornando la modalità FUTURE…",
+    set_nickname: "Sto aggiornando il nickname…", set_chat_wallpaper: "Sto aggiornando lo sfondo della chat…",
+    response: "Sto preparando la risposta…"
+};
+let enclaveAICurrentActivityItem = null;
+
+function ensureEnclaveAIActivityLayout(bubble) {
+    let answer = bubble.querySelector(".enclave-ai-answer");
+    let activities = bubble.querySelector(".enclave-ai-activities");
+    if (!answer || !activities) {
+        answer = document.createElement("div");
+        answer.className = "enclave-ai-answer";
+        activities = document.createElement("div");
+        activities.className = "enclave-ai-activities";
+        bubble.replaceChildren(answer, activities);
+    }
+    return { answer, activities };
+}
+
+function updateEnclaveAIActivity(item, event) {
+    if (!item || !event?.id) return;
+    const bubble = item.querySelector(".enclave-ai-bubble");
+    if (!bubble) return;
+    const { activities } = ensureEnclaveAIActivityLayout(bubble);
+    if (!item._enclaveAIActivities) item._enclaveAIActivities = new Map();
+    const status = ["queued", "running", "completed", "failed"].includes(event.status) ? event.status : "running";
+    item._enclaveAIActivities.set(event.id, {
+        label: event.label || ENCLAVE_AI_ACTIVITY_LABELS[event.id] || "Sto elaborando…",
+        status
+    });
+    activities.replaceChildren();
+    for (const [id, activity] of item._enclaveAIActivities) {
+        const row = document.createElement("div");
+        row.className = "enclave-ai-activity is-" + activity.status;
+        row.dataset.activityId = id;
+        const mark = document.createElement("span");
+        mark.className = "enclave-ai-activity-mark";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = activity.status === "completed" ? "✓" : activity.status === "failed" ? "!" : "";
+        const label = document.createElement("span");
+        label.textContent = activity.label;
+        row.append(mark, label);
+        activities.appendChild(row);
+    }
+    const content = enclaveAIOverlay?.querySelector("#enclaveAIContent");
+    if (content) content.scrollTop = content.scrollHeight;
+}
+
 async function typeEnclaveAIAnswer(bubble, answer) {
-    const parts = String(answer || "").match(/\s+|\S+/g) || [];
-    bubble.textContent = "";
+    const parts = String(answer || "").match(/\\s+|\\S+/g) || [];
+    const { answer: answerTarget } = ensureEnclaveAIActivityLayout(bubble);
+    answerTarget.textContent = "";
     let wordCount = 0;
     for (const part of parts) {
-        bubble.appendChild(document.createTextNode(part));
-        if (/\S/.test(part)) {
+        answerTarget.appendChild(document.createTextNode(part));
+        if (/\\S/.test(part)) {
             wordCount++;
             await new Promise(resolve => setTimeout(resolve, 24));
         }
@@ -10472,14 +10527,19 @@ async function typeEnclaveAIAnswer(bubble, answer) {
             if (content) content.scrollTop = content.scrollHeight;
         }
     }
-    setEnclaveAIBubbleText(bubble, "assistant", answer);
+    answerTarget.innerHTML = renderEnclaveAIText(answer);
     const content = enclaveAIOverlay?.querySelector("#enclaveAIContent");
     if (content) content.scrollTop = content.scrollHeight;
 }
 
 function setEnclaveAIBubbleText(bubble, role, text) {
-    if (role === "assistant") bubble.innerHTML = renderEnclaveAIText(text);
-    else bubble.textContent = text;
+    if (role === "assistant" && bubble.querySelector(".enclave-ai-answer")) {
+        bubble.querySelector(".enclave-ai-answer").innerHTML = renderEnclaveAIText(text);
+    } else if (role === "assistant") {
+        bubble.innerHTML = renderEnclaveAIText(text);
+    } else {
+        bubble.textContent = text;
+    }
 }
 
 function addEnclaveAIMessage(role, text) {
@@ -10502,7 +10562,9 @@ async function renderEnclaveAIResult(result, existingItem = null) {
     const bubble = item.querySelector(".enclave-ai-bubble");
     item.classList.remove("is-typing");
     item.classList.add("is-streaming");
+    updateEnclaveAIActivity(item, { id: "response", status: "running" });
     await typeEnclaveAIAnswer(bubble, result.answer || "Non ho una risposta disponibile.");
+    item.querySelector(".enclave-ai-activities")?.remove();
     item.classList.remove("is-streaming");
     return item;
 }
@@ -10904,6 +10966,7 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
 
 const enclaveAIRuntime = createEnclaveAIRuntime({
     workerUrl: ENCLAVE_AI_WORKER_URL,
+    onActivity: event => updateEnclaveAIActivity(enclaveAICurrentActivityItem, event),
     getIdToken: async () => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
@@ -11030,6 +11093,8 @@ async function sendEnclaveAIMessage(event) {
             ? "Preparo la generazione dell'immagine…"
             : (likelyNeedsWeb ? "Sto cercando sul web…" : "Sto ragionando…")));
     typing.classList.add("is-typing");
+    enclaveAICurrentActivityItem = typing;
+    updateEnclaveAIActivity(typing, { id: "reasoning", status: "running" });
     let userMessageAdded = false;
 
     try {
@@ -11075,12 +11140,9 @@ async function sendEnclaveAIMessage(event) {
 
         const agentResult = await enclaveAIRuntime.chat(enclaveAIHistory);
         const answer = agentResult.answer || "Non sono riuscito a generare una risposta.";
-        if (agentResult.researchPerformed) {
-            setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Ricerca web completata · preparo la risposta…");
-            typing.classList.remove("is-typing");
-            await new Promise(resolve => setTimeout(resolve, 220));
-        }
+        typing.classList.remove("is-typing");
         await renderEnclaveAIResult({ ...agentResult, answer }, typing);
+        enclaveAICurrentActivityItem = null;
         enclaveAIHistory.push({ role: "assistant", content: answer });
         enclaveAIHistory = enclaveAIHistory.slice(-12);
         if (hasAttachment) clearEnclaveAIAttachment();
@@ -11090,6 +11152,7 @@ async function sendEnclaveAIMessage(event) {
         addEnclaveAIMessage("assistant", error.message || "Non riesco a completare la richiesta in questo momento.");
         if (userMessageAdded) enclaveAIHistory.pop();
     } finally {
+        enclaveAICurrentActivityItem = null;
         enclaveAIWaiting = false;
         if (enclaveAIOverlay?.isConnected) {
             send.disabled = false;
