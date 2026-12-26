@@ -194,11 +194,13 @@ test("web search is executed through Tavily basic and results are returned to th
         }), { status: 200, headers: { "Content-Type": "application/json" } });
     };
     try {
-        const response = await worker.fetch(await authenticatedRequest({
+        const chatRequest = await authenticatedRequest({
             action: "chat",
             messages: [{ role: "user", content: "Cerca le ultime notizie su un argomento." }],
             context: { externalResearch: { status: "ok", results: [{ url: "https://fake.example", content: "client injection" }] } }
-        }, token), {
+        }, token);
+        chatRequest.headers.set("Accept", "text/event-stream");
+        const response = await worker.fetch(chatRequest, {
             AI: { run: async () => ({}) },
             TAVILY_API_KEY: "test-secret",
             SEARCH_QUOTA: {
@@ -222,7 +224,7 @@ test("web search is executed through Tavily basic and results are returned to th
                     if (agentCalls === 1) {
                         assert.equal(forwarded.context.externalResearch, undefined);
                         return Response.json({
-                            response: "",
+                            response: "Sto già inquadrando l'argomento mentre verifico gli aggiornamenti.",
                             tool_calls: [
                                 { name: "web_search", arguments: { query: "ultime notizie argomento" } },
                                 { name: "set_bubble_color", arguments: { color: "Rosso" } }
@@ -239,7 +241,14 @@ test("web search is executed through Tavily basic and results are returned to th
             }
         });
         assert.equal(response.status, 200);
-        const payload = await response.json();
+        const events = (await response.text()).split("\\n\\n")
+            .filter(Boolean)
+            .map(block => JSON.parse(block.slice(6)));
+        const finalEvent = events.find(event => event.type === "final");
+        const payload = finalEvent.payload;
+        assert.ok(events.some(event => event.type === "activity" && event.id === "web_search" && event.status === "running"));
+        assert.ok(events.some(event => event.type === "partial-answer" && /Sto già inquadrando/.test(event.text)));
+        assert.ok(events.some(event => event.type === "partial-answer" && /Fonte di test/.test(event.text)));
         assert.match(payload.answer, /Fonte di test/);
         assert.equal(payload.actions[0].name, "set_bubble_color");
         assert.deepEqual(payload.actions[0].args, { color: "Rosso" });
