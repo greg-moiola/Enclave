@@ -5,7 +5,7 @@ from typing import Any
 MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
 MAX_MESSAGES = 12
 MAX_MESSAGE_LENGTH = 8000
-MAX_TOOLS = 12
+MAX_TOOLS = 13
 ALLOWED_ACTIONS = {
     "set_bubble_color",
     "set_future_mode",
@@ -119,6 +119,43 @@ def build_system_prompt(context: Any) -> str:
                 if isinstance(aliases, list) else [],
             })
 
+    raw_research = context.get("externalResearch")
+    external_research = {}
+    if isinstance(raw_research, dict):
+        research_status = raw_research.get("status")
+        if research_status == "ok":
+            safe_results = []
+            raw_results = raw_research.get("results")
+            if isinstance(raw_results, list):
+                for item in raw_results[:5]:
+                    if not isinstance(item, dict):
+                        continue
+                    url = item.get("url")
+                    content = item.get("content")
+                    if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+                        continue
+                    if not isinstance(content, str) or not content.strip():
+                        continue
+                    safe_results.append({
+                        "title": item.get("title", "")[:240] if isinstance(item.get("title"), str) else "",
+                        "url": url[:1000],
+                        "content": content[:1600],
+                        "published_date": item.get("published_date", "")[:40]
+                        if isinstance(item.get("published_date"), str) else "",
+                    })
+            external_research = {
+                "status": "ok",
+                "query": raw_research.get("query", "")[:300]
+                if isinstance(raw_research.get("query"), str) else "",
+                "results": safe_results,
+            }
+        elif research_status == "unavailable":
+            external_research = {
+                "status": "unavailable",
+                "reason": raw_research.get("reason", "unavailable")[:80]
+                if isinstance(raw_research.get("reason"), str) else "unavailable",
+            }
+
     safe_context = {
         "currentBubbleColor": context.get("currentBubbleColor", "")
         if isinstance(context.get("currentBubbleColor"), str) else "",
@@ -131,7 +168,7 @@ def build_system_prompt(context: Any) -> str:
         "currentDateTime": context.get("currentDateTime", "") if isinstance(context.get("currentDateTime"), str) else "",
         "currentLocalDateTime": context.get("currentLocalDateTime", "") if isinstance(context.get("currentLocalDateTime"), str) else "",
         "timeZone": context.get("timeZone", "") if isinstance(context.get("timeZone"), str) else "",
-        "externalResearch": context.get("externalResearch", {}) if isinstance(context.get("externalResearch"), dict) else {},
+        "externalResearch": external_research,
     }
 
     guidance = [
