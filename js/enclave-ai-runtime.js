@@ -103,7 +103,7 @@ export function createEnclaveAIRuntime({
                     if (!dataLine) continue;
                     let event;
                     try { event = JSON.parse(dataLine.slice(6)); } catch { continue; }
-                    if (event.type === "activity") onActivity(event);
+                    if (event.type === "activity" || event.type === "partial-answer") onActivity(event);
                     if (event.type === "final") finalEvent = event;
                 }
                 if (done) break;
