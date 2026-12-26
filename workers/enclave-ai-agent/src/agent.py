@@ -261,6 +261,13 @@ def normalize_completion(result: Any) -> dict:
             raise ValueError("Chiamata strumento non valida.")
         function = call.get("function") if isinstance(call.get("function"), dict) else call
         name = function.get("name")
+        # Gemma may phrase the same delete intent with a descriptive alias.
+        # Normalize only known synonyms; all other unknown tools remain rejected.
+        name = {
+            "delete_last_private_message": "delete_last_message",
+            "delete_message": "delete_last_message",
+            "delete_last_sent_message": "delete_last_message",
+        }.get(name, name)
         arguments = function.get("arguments", {})
         if name not in ALLOWED_ACTIONS:
             raise ValueError("Il modello ha proposto un'azione non consentita.")
