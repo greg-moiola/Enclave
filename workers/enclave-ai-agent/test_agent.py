@@ -137,13 +137,22 @@ class AgentEngineTests(unittest.TestCase):
             })
 
     def test_allowed_tools_are_limited_to_real_app_actions(self):
-        self.assertEqual(len(ALLOWED_ACTIONS), 13)
+        self.assertEqual(len(ALLOWED_ACTIONS), 21)
         self.assertIn("create_calendar_event", ALLOWED_ACTIONS)
         self.assertIn("schedule_reminder", ALLOWED_ACTIONS)
         self.assertIn("schedule_message", ALLOWED_ACTIONS)
         self.assertIn("list_calendar_events", ALLOWED_ACTIONS)
         self.assertIn("list_reminders", ALLOWED_ACTIONS)
         self.assertIn("web_search", ALLOWED_ACTIONS)
+        self.assertIn("list_groups", ALLOWED_ACTIONS)
+        self.assertIn("open_group", ALLOWED_ACTIONS)
+        self.assertIn("list_group_messages", ALLOWED_ACTIONS)
+        self.assertIn("create_group", ALLOWED_ACTIONS)
+        self.assertIn("add_group_member", ALLOWED_ACTIONS)
+        self.assertIn("remove_group_member", ALLOWED_ACTIONS)
+        self.assertIn("leave_group", ALLOWED_ACTIONS)
+        self.assertIn("send_group_message", ALLOWED_ACTIONS)
+        self.assertIn("Gruppi Enclave", build_system_prompt({}))
         self.assertNotIn("send_voice_message", ALLOWED_ACTIONS)
         self.assertNotIn("remember_user_fact", ALLOWED_ACTIONS)
 
