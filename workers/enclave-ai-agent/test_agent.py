@@ -48,6 +48,14 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("web_search", prompt)
         self.assertIn("senza consumare ricerche", prompt)
 
+    def test_final_responses_are_natural_language_not_copied_runtime_templates(self):
+        prompt = build_system_prompt({})
+        self.assertIn("i messaggi di esito che ricevi dal runtime sono dati interni", prompt)
+        self.assertIn("formula tu la risposta finale in linguaggio naturale", prompt)
+        self.assertIn("le bolle sono già rosse", prompt)
+        self.assertIn("Non ripetere stringhe tecniche", prompt)
+        self.assertIn("senza ripetere azioni", prompt)
+
     def test_conversational_tone_is_warm_but_not_forced(self):
         prompt = build_system_prompt({})
         self.assertIn("Calore conversazionale", prompt)
