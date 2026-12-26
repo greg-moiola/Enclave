@@ -123,6 +123,22 @@ class AgentEngineTests(unittest.TestCase):
         self.assertEqual(result["tool_calls"][0]["name"], "set_bubble_color")
         self.assertEqual(result["tool_calls"][0]["arguments"], {"color": "Tiffany"})
 
+    def test_normalizes_private_message_delete_tool_aliases(self):
+        for alias in ("delete_last_private_message", "delete_message", "delete_last_sent_message"):
+            with self.subTest(alias=alias):
+                result = normalize_completion({
+                    "choices": [{
+                        "message": {
+                            "content": "",
+                            "tool_calls": [{
+                                "function": {"name": alias, "arguments": '{"recipient_name":"Anna"}'},
+                            }],
+                        },
+                    }],
+                })
+                self.assertEqual(result["tool_calls"][0]["name"], "delete_last_message")
+                self.assertEqual(result["tool_calls"][0]["arguments"], {"recipient_name": "Anna"})
+
     def test_normalizes_plain_conversation_without_tools(self):
         result = normalize_completion({
             "choices": [{"message": {"role": "assistant", "content": "Eiiii! Ciao 😄"}}],
