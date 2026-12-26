@@ -7,7 +7,8 @@ const ACTIVITY_LABELS = {
     list_reminders: "Sto consultando i promemoria…",
     open_chat: "Sto aprendo la chat…",
     prepare_message: "Sto preparando il messaggio…",
-    send_message: "Sto preparando l'invio del messaggio…",
+    send_message: "Sto inviando il messaggio…",
+    delete_last_message: "Sto controllando l'ultimo messaggio…",
     schedule_message: "Sto preparando il messaggio programmato…",
     set_bubble_color: "Sto modificando il colore delle bolle…",
     set_future_mode: "Sto aggiornando la modalità FUTURE…",
@@ -31,6 +32,7 @@ const ALLOWED_ACTIONS = new Set([
     "open_chat",
     "prepare_message",
     "send_message",
+    "delete_last_message",
     "set_nickname",
     "set_chat_wallpaper",
     "create_calendar_event",
@@ -281,8 +283,6 @@ export function createEnclaveAIRuntime({
                 const message = String(args.message || "").trim();
                 if (!groupName || !message || message.length > 4000) throw new Error("Indica il gruppo e un messaggio valido.");
                 if (typeof actions.sendGroupMessage !== "function") throw new Error("Invio ai gruppi non disponibile.");
-                const approved = await confirmImpl("Vuoi inviare questo messaggio al gruppo «" + groupName + "»?\n\n" + message);
-                if (!approved) return { ok: true, cancelled: true, message: "Invio al gruppo annullato. Non ho inviato nulla." };
                 onActivity({ type: "activity", id: action.name, label: "Sto inviando il messaggio al gruppo…", status: "running" });
                 const sent = await actions.sendGroupMessage({ groupName, message, idempotencyKey: globalThis.crypto?.randomUUID?.() });
                 if (!sent?.messageId) throw new Error("Non ho ricevuto conferma del salvataggio del messaggio nel gruppo.");
@@ -339,6 +339,20 @@ export function createEnclaveAIRuntime({
                 await actions.openChatByUid(contact.uid);
                 return { ok: true, message: "Ho aperto la chat con " + contact.name + "." };
             }
+            if (action.name === "delete_last_message") {
+                if (typeof actions.deleteLastPrivateMessage !== "function") throw new Error("Eliminazione messaggi non disponibile.");
+                const result = await actions.deleteLastPrivateMessage({ contactUid: contact.uid, contactName: contact.name });
+                if (result?.requiresConfirmation) {
+                    const preview = String(result.text || "").slice(0, 180);
+                    const approved = await confirmImpl("L’ultimo messaggio che hai inviato a " + contact.name + " risulta già letto. Vuoi eliminarlo comunque?\n\n" + (preview || "Messaggio senza testo"));
+                    if (!approved) return { ok: true, cancelled: true, message: "Va bene, ho lasciato il messaggio nella chat." };
+                    const deleted = await actions.deleteLastPrivateMessage({ contactUid: contact.uid, contactName: contact.name, expectedMessageId: result.messageId, allowRead: true });
+                    if (!deleted?.deleted) throw new Error(deleted?.message || "Non sono riuscito a eliminare il messaggio.");
+                    return { ok: true, message: "Ho eliminato il tuo ultimo messaggio dalla chat con " + contact.name + "." };
+                }
+                if (!result?.deleted) throw new Error(result?.message || "Non ho trovato un tuo ultimo messaggio da eliminare.");
+                return { ok: true, message: "Ho eliminato il tuo ultimo messaggio dalla chat con " + contact.name + "." };
+            }
             if (action.name === "schedule_message") {
                 const message = String(args.message || "").trim();
                 const sendAt = String(args.send_at || "").trim();
@@ -362,8 +376,6 @@ export function createEnclaveAIRuntime({
                 return { ok: true, message: "Ho preparato una bozza nella chat con " + contact.name + ". Non l'ho inviata." };
             }
             if (action.name === "send_message") {
-                const approved = await confirmImpl("Vuoi inviare questo messaggio a " + contact.name + "?\n\n" + message);
-                if (!approved) return { ok: true, cancelled: true, message: "Invio annullato. Non ho inviato il messaggio." };
                 onActivity({ type: "activity", id: action.name, label: "Sto inviando il messaggio…", status: "running" });
                 if (typeof actions.sendMessage !== "function") throw new Error("Invio messaggi non disponibile.");
                 const result = await actions.sendMessage(contact.uid, message, globalThis.crypto?.randomUUID?.());
