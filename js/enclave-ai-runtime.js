@@ -432,7 +432,7 @@ export function createEnclaveAIRuntime({
                 const parts = [];
                 if (succeeded.length) parts.push(succeeded.map(item => item.message).filter(Boolean).join(" "));
                 if (blocked.length) parts.push(blocked.map(item => item.message).filter(Boolean).join(" "));
-                if (needsClarification && !blocked.some(item => /[?？]\\s*$/.test(String(item.message || "")))) {
+                if (needsClarification && !blocked.some(item => /[?？]\s*$/.test(String(item.message || "")))) {
                     parts.push("Quale contatto intendevi?");
                 }
                 return parts.join("\n");
@@ -449,16 +449,8 @@ export function createEnclaveAIRuntime({
                     const allOutcomes = Array.from(outcomeHistory.values());
                     const succeeded = allOutcomes.filter(item => item.ok && !item.cancelled);
                     const blocked = allOutcomes.filter(item => !item.ok || item.cancelled);
-                    const parts = [];
-                    if (succeeded.length) {
-                        parts.push("Ho completato: " + succeeded.map(item => item.message).filter(Boolean).join(" "));
-                    }
-                    if (blocked.length) {
-                        parts.push("Non ho potuto completare: " + blocked.map(item => item.message).filter(Boolean).join(" "));
-                    }
-                    parts.push("Non sono riuscito a generare la risposta conclusiva del motore, ma gli esiti delle operazioni sopra sono verificati.");
                     return {
-                        answer: parts.join("\\n"),
+                        answer: verifiedOutcomeAnswer() || "Ho completato i passaggi verificabili.",
                         actionsExecuted,
                         researchPerformed,
                         status: needsClarification ? "clarification_required" : (blocked.length ? "partial" : "completed")
