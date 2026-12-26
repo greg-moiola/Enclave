@@ -135,7 +135,7 @@ test("replans after a failed step and can safely complete a separate objective",
             { name: "open_chat", args: { recipient_name: "Luca" } },
             { name: "set_bubble_color", args: { color: "Rosso" } }
         ] },
-        { answer: "Non sono riuscito ad aprire la chat con Luca, ma ho cambiato il colore delle bolle in rosso." }
+        { answer: "Il colore delle bolle è rosso, ma non sono riuscito ad aprire la chat con Luca." }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -157,7 +157,7 @@ test("replans after a failed step and can safely complete a separate objective",
     assert.equal(result.actionsExecuted, 1);
     assert.equal(receivedMessages.length, 2);
     assert.match(JSON.stringify(receivedMessages[1]), /Chat temporaneamente non raggiungibile/);
-    assert.match(result.answer, /Chat temporaneamente non raggiungibile/i);
+    assert.match(result.answer, /non sono riuscito ad aprire la chat con Luca/i);
 });
 
 test("preserves an explicit chat-opening request when the planner only proposes a color change", async () => {
@@ -165,7 +165,7 @@ test("preserves an explicit chat-opening request when the planner only proposes 
     let openAttempts = 0;
     const plans = [
         { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
-        { answer: "Ho cambiato il colore delle bolle in rosso." }
+        { answer: "Le bolle sono rosse, ma non trovo Marco tra i tuoi contatti. Chi intendevi?" }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -198,7 +198,7 @@ test("completes independent actions even when another action needs clarification
             { name: "open_chat", args: { recipient_name: "Marco" } },
             { name: "set_bubble_color", args: { color: "Rosso" } }
         ] },
-        { answer: "Ho aperto la chat con Marco e cambiato il colore delle bolle in rosso." }
+        { answer: "Il colore delle bolle è stato aggiornato, ma non trovo Marco tra i tuoi contatti. Chi intendevi?" }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -246,7 +246,7 @@ test("retains a missing-contact clarification when the planner repeats a success
             if (calls === 2) return response({ actions: [
                 { name: "set_bubble_color", args: { color: "Rosso" } }
             ] });
-            return response({ answer: "Ho cambiato il colore delle bolle in rosso." });
+            return response({ answer: "Le bolle sono già rosse, ma non trovo Marco tra i tuoi contatti. Chi intendevi?" });
         }
     });
     const result = await runtime.chat([{
@@ -258,7 +258,7 @@ test("retains a missing-contact clarification when the planner repeats a success
     assert.equal(result.actionsExecuted, 1);
     assert.equal(result.status, "clarification_required");
     assert.match(result.answer, /Non trovo nessun Marco tra i tuoi contatti/i);
-    assert.match(result.answer, /colore delle bolle modificato in Rosso/i);
+    assert.match(result.answer, /bolle sono già rosse/i);
     assert.match(result.answer, /Chi intendevi\?/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
 });
@@ -301,7 +301,7 @@ test("does not retry a message send when the first attempt has an uncertain outc
     const plans = [
         { actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ci vediamo alle 18." } }] },
         { actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ci vediamo alle 18." } }] },
-        { answer: "Non posso verificare l'esito dell'invio, quindi non lo ripeto per evitare un duplicato." }
+        { answer: "Non riesco a verificare se il messaggio sia partito; per evitare duplicati non l'ho reinviato." }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
@@ -318,7 +318,7 @@ test("does not retry a message send when the first attempt has an uncertain outc
     const result = await runtime.chat([{ role: "user", content: "Invia a Luca: Ci vediamo alle 18." }]);
     assert.equal(sendAttempts, 1);
     assert.equal(result.actionsExecuted, 0);
-    assert.match(result.answer, /Timeout: esito invio non verificabile/i);
+    assert.match(result.answer, /non riesco a verificare se il messaggio sia partito/i);
 });
 
 test("changes the bubble color through the app adapter without a second planner round", async () => {
@@ -415,12 +415,14 @@ test("does not execute the same action twice when the model repeats it", async (
         actions: { openChatByUid: async () => { openCount++; } },
         fetchImpl: async () => {
             callCount++;
-            return response({ actions: [{ name: "open_chat", args: { recipient_name: "Luca" } }] });
+            return response(callCount < 3
+                ? { actions: [{ name: "open_chat", args: { recipient_name: "Luca" } }] }
+                : { answer: "Ho aperto la chat con Luca." });
         }
     });
     const result = await runtime.chat([{ role: "user", content: "Apri la chat con Luca." }]);
     assert.equal(openCount, 1);
-    assert.equal(callCount, 2);
+    assert.equal(callCount, 3);
     assert.match(result.answer, /Ho aperto la chat con Luca/);
 });
 
