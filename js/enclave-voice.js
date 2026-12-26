@@ -8,7 +8,7 @@ import { auth } from "./firebase.js";
   window.__enclaveVoiceInitialized = true;
 
   const CONSENT_KEY = "enclaveVoiceConsent_v2";
-  const POSITION_KEY = "enclaveVoiceFloatPosition_v1";
+  const POSITION_KEY = "enclaveVoiceFloatPosition_v2";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
   let floatingButton, recognition = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
