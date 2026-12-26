@@ -199,27 +199,34 @@ import { auth } from "./firebase.js";
 
   function positionFloatAboveSettings() {
     if (!floatingButton || userMovedFloat) return;
-    const settings = document.getElementById("settingsButton");
-    const profileFooter = document.querySelector(".sidebar-profile");
     const size = floatingButton.offsetWidth || 52;
+    const isMobile = innerWidth <= 700;
+    if (isMobile) {
+      // Mobile: ancoraggio alla linea superiore del footer profilo,
+      // in basso a destra, senza seguire la posizione del pulsante Impostazioni.
+      const profileFooter = document.querySelector(".sidebar-profile");
+      const footerRect = profileFooter?.getBoundingClientRect();
+      if (footerRect?.height) {
+        const x = clamp(innerWidth - size - 14, 8, innerWidth - size - 8);
+        const y = clamp(footerRect.top - size - 7, 8, innerHeight - size - 8);
+        floatingButton.style.left = x + "px";
+        floatingButton.style.top = y + "px";
+        floatingButton.style.right = "auto";
+        floatingButton.style.bottom = "auto";
+        return;
+      }
+    }
+    const settings = document.getElementById("settingsButton");
     const rect = settings?.getBoundingClientRect();
-    const footerRect = profileFooter?.getBoundingClientRect();
     if (rect && rect.width && rect.height) {
       const x = clamp(rect.right - size, 8, innerWidth - size - 8);
-      const dividerTop = innerWidth <= 700 && footerRect?.height ? footerRect.top : rect.top - 10;
-      const y = clamp(dividerTop - size - 8, 8, innerHeight - size - 8);
+      const y = clamp(rect.top - size - 10, 8, innerHeight - size - 8);
       floatingButton.style.left = x + "px";
       floatingButton.style.top = y + "px";
       floatingButton.style.right = "auto";
       floatingButton.style.bottom = "auto";
-    } else {
-      floatingButton.style.left = "auto";
-      floatingButton.style.top = "auto";
-      floatingButton.style.right = "22px";
-      floatingButton.style.bottom = "88px";
     }
   }
-
   function syncModeVisibility() {
     if (!floatingButton) return;
     const future = document.documentElement.dataset.enclaveMode === "future" || document.body.classList.contains("enclave-future-mode");
