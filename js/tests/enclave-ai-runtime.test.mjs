@@ -119,19 +119,21 @@ test("asks for clarification instead of guessing between matching contacts", asy
     assert.match(result.answer, /più contatti/i);
 });
 
-test("requires explicit confirmation before sending a message", async () => {
+test("sends a private message directly without a confirmation prompt", async () => {
     let sent = false;
+    let confirmationCalls = 0;
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
         getIdToken: async () => "token",
         getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
-        actions: {},
-        confirmImpl: () => false,
+        actions: { sendMessage: async () => { sent = true; return { messageId: "m1" }; } },
+        confirmImpl: () => { confirmationCalls++; return false; },
         fetchImpl: async () => response({ actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ciao!" } }] })
     });
     const result = await runtime.chat([{ role: "user", content: "Invia a Luca: Ciao!" }]);
-    assert.equal(sent, false);
-    assert.match(result.answer, /Invio annullato/i);
+    assert.equal(sent, true);
+    assert.equal(confirmationCalls, 0);
+    assert.match(result.answer, /Messaggio inviato a Luca/i);
 });
 
 test("rejects malformed or unknown actions without dispatching them", async () => {
@@ -186,32 +188,20 @@ test("can enable Future Mode through a verified app action", async () => {
 });
 
 
-test("requires explicit confirmation before sending a group message", async () => {
-    let sent = false;
-    const runtime = createEnclaveAIRuntime({
-        workerUrl: "https://example.test",
-        getIdToken: async () => "token",
-        actions: { sendGroupMessage: async () => { sent = true; return { messageId: "m1" }; } },
-        confirmImpl: () => false,
-        fetchImpl: async () => response({ actions: [{ name: "send_group_message", args: { group_name: "Amici", message: "Ci vediamo!" } }] })
-    });
-    const result = await runtime.chat([{ role: "user", content: "Scrivi nel gruppo Amici: Ci vediamo!" }]);
-    assert.equal(sent, false);
-    assert.match(result.answer, /annullato/i);
-});
-
-test("sends a group message only after confirmation and verifies the returned message id", async () => {
+test("sends a group message directly without a confirmation prompt", async () => {
     let payload = null;
+    let confirmationCalls = 0;
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
         getIdToken: async () => "token",
         actions: { sendGroupMessage: async value => { payload = value; return { chatId: "g1", messageId: "m1" }; } },
-        confirmImpl: () => true,
+        confirmImpl: () => { confirmationCalls++; return false; },
         fetchImpl: async () => response({ actions: [{ name: "send_group_message", args: { group_name: "Amici", message: "Ci vediamo!" } }] })
     });
     const result = await runtime.chat([{ role: "user", content: "Invia nel gruppo Amici: Ci vediamo!" }]);
     assert.equal(payload.groupName, "Amici");
     assert.equal(payload.message, "Ci vediamo!");
+    assert.equal(confirmationCalls, 0);
     assert.match(result.answer, /Messaggio inviato al gruppo Amici/);
 });
 
@@ -229,6 +219,107 @@ test("requires explicit confirmation before creating a group", async () => {
     assert.match(result.answer, /annullata/i);
 });
 
+
+test("deletes an unread last private message without asking for confirmation", async () => {
+    let calls = 0;
+    let confirmations = 0;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { deleteLastPrivateMessage: async () => { calls++; return { deleted: true, messageId: "m1", wasRead: false }; } },
+        confirmImpl: () => { confirmations++; return false; },
+        fetchImpl: async () => response({ actions: [{ name: "delete_last_message", args: { recipient_name: "Luca" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Elimina il mio ultimo messaggio nella chat con Luca." }]);
+    assert.equal(calls, 1);
+    assert.equal(confirmations, 0);
+    assert.match(result.answer, /eliminato il tuo ultimo messaggio/i);
+});
+
+test("asks before deleting a message already read and deletes only after approval", async () => {
+    const calls = [];
+    let confirmations = 0;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { deleteLastPrivateMessage: async value => {
+            calls.push(value);
+            return calls.length === 1
+                ? { requiresConfirmation: true, messageId: "m1", text: "Ci vediamo domani" }
+                : { deleted: true, messageId: "m1", wasRead: true };
+        } },
+        confirmImpl: () => { confirmations++; return true; },
+        fetchImpl: async () => response({ actions: [{ name: "delete_last_message", args: { recipient_name: "Luca" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Elimina il mio ultimo messaggio nella chat con Luca." }]);
+    assert.equal(confirmations, 1);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].expectedMessageId, "m1");
+    assert.equal(calls[1].allowRead, true);
+    assert.match(result.answer, /eliminato il tuo ultimo messaggio/i);
+});
+
+test("does not delete a read message when the user declines", async () => {
+    let calls = 0;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { deleteLastPrivateMessage: async () => {
+            calls++;
+            return { requiresConfirmation: true, messageId: "m1", text: "Già letto" };
+        } },
+        confirmImpl: () => false,
+        fetchImpl: async () => response({ actions: [{ name: "delete_last_message", args: { recipient_name: "Luca" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Elimina il mio ultimo messaggio nella chat con Luca." }]);
+    assert.equal(calls, 1);
+    assert.match(result.answer, /lasciato il messaggio/i);
+});
+
+test("does not send when the recipient is unknown and asks for clarification", async () => {
+    let sent = false;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [] }),
+        actions: { sendMessage: async () => { sent = true; return { messageId: "m1" }; } },
+        fetchImpl: async () => response({ actions: [{ name: "send_message", args: { recipient_name: "Sconosciuto", message: "Ciao" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Invia a Sconosciuto: Ciao" }]);
+    assert.equal(sent, false);
+    assert.equal(result.status, "clarification_required");
+    assert.match(result.answer, /non trovo|non è presente|contatto/i);
+});
+
+test("does not schedule an invalid date and reports the error", async () => {
+    let scheduled = false;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { scheduleMessage: async () => { scheduled = true; return { id: "s1" }; } },
+        fetchImpl: async () => response({ actions: [{ name: "schedule_message", args: { recipient_name: "Luca", message: "Ciao", send_at: "non-è-una-data" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Programma un messaggio a Luca." }]);
+    assert.equal(scheduled, false);
+    assert.match(result.answer, /data|orario|futuro/i);
+});
+
+test("does not report a private send as successful when the app adapter fails", async () => {
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { sendMessage: async () => { throw new Error("Permesso Firestore negato."); } },
+        fetchImpl: async () => response({ actions: [{ name: "send_message", args: { recipient_name: "Luca", message: "Ciao" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Invia a Luca: Ciao" }]);
+    assert.equal(result.actionsExecuted, 0);
+    assert.match(result.answer, /Permesso Firestore negato/);
+});
 
 test("retrieves recent private chat messages only for the resolved contact", async () => {
     let requested = null;
