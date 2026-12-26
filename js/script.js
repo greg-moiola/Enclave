@@ -10465,7 +10465,9 @@ const ENCLAVE_AI_ACTIVITY_LABELS = {
     send_message: "Sto preparando l'invio del messaggio…", schedule_message: "Sto preparando il messaggio programmato…",
     set_bubble_color: "Sto modificando il colore delle bolle…", set_future_mode: "Sto aggiornando la modalità FUTURE…",
     set_nickname: "Sto aggiornando il nickname…", set_chat_wallpaper: "Sto aggiornando lo sfondo della chat…",
-    response: "Sto preparando la risposta…"
+    response: "Sto preparando la risposta…",
+    image_generation: "Sto creando la tua immagine…",
+    nexus_analysis: "NEXUS sta analizzando l'allegato…"
 };
 let enclaveAICurrentActivityItem = null;
 let enclaveAIPartialAnswerQueue = Promise.resolve();
@@ -11131,22 +11133,23 @@ async function sendEnclaveAIMessage(event) {
     const send = enclaveAIOverlay.querySelector("#enclaveAISend");
     send.disabled = true;
     const mode = commandName === "volti" ? "volti" : "analizza";
-    const likelyNeedsWeb = /\b(ultim[ei]|recent[ei]|attual[ei]|novit[aà]|notizi[ae]|aggiornament[oi]|prezz[oi]|meteo|risultat[oi]|classific[ae]|in corso|questa settimana|questo mese|nel 202[5-9]|nel 20[3-9]\d|cerca sul web|ricerca sul web)\b/i.test(text);
+    const likelyNeedsWeb = /\\b(ultim[ei]|recent[ei]|attual[ei]|novit[aà]|notizi[ae]|aggiornament[oi]|prezz[oi]|meteo|risultat[oi]|classific[ae]|in corso|questa settimana|questo mese|nel 202[5-9]|nel 20[3-9]\\d|cerca sul web|ricerca sul web)\\b/i.test(text);
+    const imageGenerationRequested = commandName === "immagine" || (!hasAttachment && isEnclaveAIImageGenerationRequest(text));
+    const initialActivityId = hasAttachment ? "nexus_analysis" : imageGenerationRequested ? "image_generation" : "reasoning";
     const typing = addEnclaveAIMessage("assistant", hasAttachment
         ? "NEXUS sta analizzando l'allegato…"
-        : (commandName === "immagine" || isEnclaveAIImageGenerationRequest(text)
-            ? "Preparo la generazione dell'immagine…"
+        : (imageGenerationRequested
+            ? "Sto creando la tua immagine…"
             : (likelyNeedsWeb ? "Sto cercando sul web…" : "Sto ragionando…")));
     typing.classList.add("is-typing");
     enclaveAICurrentActivityItem = typing;
     enclaveAIPartialAnswerQueue = Promise.resolve();
-    updateEnclaveAIActivity(typing, { id: "reasoning", status: "running" });
+    updateEnclaveAIActivity(typing, { id: initialActivityId, status: "running" });
     let userMessageAdded = false;
 
     try {
-        if (commandName === "immagine" || (!hasAttachment && isEnclaveAIImageGenerationRequest(text))) {
+        if (imageGenerationRequested) {
             const prompt = promptText || text;
-            setEnclaveAIBubbleText(typing.querySelector(".enclave-ai-bubble"), "assistant", "Sto creando la tua immagine…");
             const generatedImage = await requestEnclaveAIImageGeneration(await user.getIdToken(), prompt);
             enclaveAIHistory.push({ role: "user", content: prompt }, { role: "assistant", content: "Ho generato un'immagine in base alla richiesta." });
             enclaveAIHistory = enclaveAIHistory.slice(-12);
