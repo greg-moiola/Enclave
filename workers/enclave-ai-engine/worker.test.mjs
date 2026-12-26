@@ -223,7 +223,10 @@ test("web search is executed through Tavily basic and results are returned to th
                         assert.equal(forwarded.context.externalResearch, undefined);
                         return Response.json({
                             response: "",
-                            tool_calls: [{ name: "web_search", arguments: { query: "ultime notizie argomento" } }]
+                            tool_calls: [
+                                { name: "web_search", arguments: { query: "ultime notizie argomento" } },
+                                { name: "set_bubble_color", arguments: { color: "Rosso" } }
+                            ]
                         });
                     }
                     assert.equal(forwarded.context.externalResearch.status, "ok");
@@ -238,6 +241,8 @@ test("web search is executed through Tavily basic and results are returned to th
         assert.equal(response.status, 200);
         const payload = await response.json();
         assert.match(payload.answer, /Fonte di test/);
+        assert.equal(payload.actions[0].name, "set_bubble_color");
+        assert.deepEqual(payload.actions[0].args, { color: "Rosso" });
         assert.equal(agentCalls, 2);
         assert.ok(tavilyRequest);
         assert.equal(tavilyRequest.init.headers.Authorization, "Bearer test-secret");
