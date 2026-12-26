@@ -8,7 +8,7 @@ import { auth } from "./firebase.js";
   window.__enclaveVoiceInitialized = true;
 
   const CONSENT_KEY = "enclaveVoiceConsent_v2";
-  const POSITION_KEY = "enclaveVoiceFloatPosition_v2";
+  const POSITION_KEY = "enclaveVoiceFloatPosition_v3";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
@@ -112,13 +112,13 @@ import { auth } from "./firebase.js";
     const canvas = floatingButton?.querySelector("canvas");
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const count = 112, golden = Math.PI * (3 - Math.sqrt(5));
+    const count = 156, golden = Math.PI * (3 - Math.sqrt(5));
     launcherOrbParticles = Array.from({ length: count }, (_, i) => {
       const y = 1 - (i / (count - 1)) * 2;
       const radius = Math.sqrt(1 - y * y);
       const theta = golden * i;
       return { x: Math.cos(theta) * radius, y, z: Math.sin(theta) * radius,
-        size: .7 + Math.random() * .65, seed: Math.random() * Math.PI * 2 };
+        size: 1.0 + Math.random() * .75, seed: Math.random() * Math.PI * 2 };
     });
     const draw = now => {
       if (!floatingButton || !canvas.isConnected) { launcherOrbFrame = 0; return; }
@@ -128,7 +128,7 @@ import { auth } from "./firebase.js";
       }
       const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
       ctx.clearRect(0, 0, w, h);
-      const rot = now * .00024, radius = 30, pulse = 1 + .035 * Math.sin(now * .0011);
+      const rot = now * .00024, radius = 40, pulse = 1 + .035 * Math.sin(now * .0011);
       ctx.globalCompositeOperation = "lighter";
       for (const p of launcherOrbParticles) {
         const x = p.x * Math.cos(rot) - p.z * Math.sin(rot);
