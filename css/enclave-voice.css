@@ -2,7 +2,7 @@
 .enclave-voice-float[hidden], .enclave-voice-overlay[hidden], .enclave-voice-consent[hidden] { display:none !important; }
 .enclave-voice-float {
   position:fixed; z-index:10020; right:max(22px,env(safe-area-inset-right)); bottom:max(22px,env(safe-area-inset-bottom));
-  width:52px; height:52px; display:grid; place-items:center; padding:0;
+  width:60px; height:60px; display:grid; place-items:center; padding:0;
   border:1px solid rgba(126,220,255,.72); border-radius:50%;
   background:linear-gradient(145deg,#168fff 0%,#0863d7 55%,#063b9d 100%);
   box-shadow:0 0 22px rgba(0,132,255,.38),inset 0 1px 5px rgba(255,255,255,.28),0 3px 12px rgba(0,0,0,.28);
@@ -11,7 +11,7 @@
 }
 .enclave-voice-float:hover { transform:scale(1.055);filter:brightness(1.12);box-shadow:0 0 30px rgba(0,160,255,.48),inset 0 1px 7px rgba(255,255,255,.32); }
 .enclave-voice-float:active { cursor:grabbing; }
-.enclave-voice-float-orb {width:48px;height:48px;display:block;pointer-events:none}
+.enclave-voice-float-orb {width:58px;height:58px;display:block;pointer-events:none}
 @keyframes enclaveVoiceFloatOrbit {to{transform:rotate(360deg) translateX(2px) rotate(-360deg)}}
 .enclave-voice-overlay {
   position:fixed; inset:0; z-index:13000; display:grid; place-items:center;
@@ -66,13 +66,13 @@
 .enclave-voice-consent-actions button {min-height:42px;padding:0 16px;border-radius:999px;border:1px solid rgba(93,193,231,.24);background:rgba(42,105,143,.16);color:#dff8ff;font:500 12px Inter,"Segoe UI",sans-serif;cursor:pointer}
 .enclave-voice-consent-accept {background:linear-gradient(110deg,#087bb7,#07558d)!important;border-color:rgba(92,220,255,.55)!important;color:white!important}
 @media(max-width:700px) {
-  .enclave-voice-float {width:52px;height:52px}
+  .enclave-voice-float {width:60px;height:60px}
   .enclave-voice-overlay {padding:0;display:block;background:radial-gradient(ellipse at 50% 42%,rgba(0,105,174,.17),transparent 52%),#020812}
   .enclave-voice-panel {width:100%;height:100dvh;min-height:0;border:0;border-radius:0;padding:max(20px,env(safe-area-inset-top)) 22px max(18px,env(safe-area-inset-bottom));}
   .enclave-voice-orb-wrap {width:min(84vw,48vh);height:min(84vw,48vh)}
   .enclave-voice-header h2 {font-size:21px}
   .enclave-voice-mic {width:66px;height:66px}
-  .enclave-voice-float {width:54px;height:54px}
+  .enclave-voice-float {width:60px;height:60px}
 }
 @media(prefers-reduced-motion:reduce) {
   .enclave-voice-float,.enclave-voice-mic,.enclave-voice-mic-glyph,.enclave-voice-dots {transition:none!important;animation:none!important}
