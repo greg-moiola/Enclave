@@ -155,10 +155,10 @@ import { auth } from "./firebase.js";
         const py = cy + p.y * radius * pulse * depth;
         const r = p.size * (.72 + front * .42);
         ctx.globalAlpha = (.22 + front * .78);
-        const lift = .28 + front * .72;
-        ctx.fillStyle = `rgb(${Math.round(launcherAccent.r + (255 - launcherAccent.r) * (1 - lift) * .55)},${Math.round(launcherAccent.g + (255 - launcherAccent.g) * (1 - lift) * .55)},${Math.round(launcherAccent.b + (255 - launcherAccent.b) * (1 - lift) * .55)})`;
+        // Orb interna bianca: resta leggibile su qualsiasi colore del launcher.
+        ctx.fillStyle = "rgba(255,255,255," + (0.72 + front * 0.28) + ")";
         ctx.shadowBlur = 3 + front * 5;
-        ctx.shadowColor = `rgba(${launcherAccent.r},${launcherAccent.g},${launcherAccent.b},.95)`;
+        ctx.shadowColor = "rgba(255,255,255,.95)";
         ctx.beginPath();
         ctx.arc(px, py, r, 0, Math.PI * 2);
         ctx.fill();
