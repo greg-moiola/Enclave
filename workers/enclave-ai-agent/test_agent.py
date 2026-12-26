@@ -57,6 +57,12 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("timeZone", prompt)
         self.assertNotIn("private-uid", prompt)
 
+    def test_group_context_is_limited_to_public_group_names(self):
+        prompt = build_system_prompt({
+            "groups": ["Amici", "Famiglia"],
+        })
+        self.assertIn('"groups":["Amici","Famiglia"]', prompt)
+
     def test_external_research_context_is_sanitized_and_available_to_model(self):
         prompt = build_system_prompt({
             "externalResearch": {
