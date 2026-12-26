@@ -7115,3 +7115,55 @@ button > svg {
 @media (prefers-reduced-motion: reduce) {
   .enclave-ai-message.is-streaming .enclave-ai-bubble::after { animation: none; }
 }
+
+
+/* EnclaveAI: indicatori di attività integrati nella stessa bolla della risposta. */
+.enclave-ai-bubble .enclave-ai-answer { min-width: 0; }
+.enclave-ai-bubble .enclave-ai-activities {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid rgba(255,255,255,.075);
+}
+.enclave-ai-activity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--enclave-ai-accent-light, #8bd8e7);
+    font-size: 11px;
+    line-height: 1.4;
+    opacity: .92;
+}
+.enclave-ai-activity-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 13px;
+    width: 13px;
+    height: 13px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    font-size: 9px;
+    line-height: 1;
+}
+.enclave-ai-activity.is-running .enclave-ai-activity-mark,
+.enclave-ai-activity.is-queued .enclave-ai-activity-mark {
+    border-color: rgba(139,216,231,.55);
+    border-top-color: transparent;
+    animation: enclaveAIActivitySpin .8s linear infinite;
+}
+.enclave-ai-activity.is-queued { opacity: .58; }
+.enclave-ai-activity.is-completed { color: #8fd7b4; opacity: .8; }
+.enclave-ai-activity.is-completed .enclave-ai-activity-mark {
+    border-style: solid;
+    border-color: currentColor;
+}
+.enclave-ai-activity.is-failed { color: #f0a0a0; }
+.enclave-ai-activity.is-failed .enclave-ai-activity-mark { border-color: currentColor; }
+@keyframes enclaveAIActivitySpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .enclave-ai-activity.is-running .enclave-ai-activity-mark,
+    .enclave-ai-activity.is-queued .enclave-ai-activity-mark { animation: none; }
+}
