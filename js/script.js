@@ -9118,32 +9118,37 @@ async function deleteEnclaveAILastPrivateMessage({ contactUid, contactName, expe
         throw new Error("La conversazione richiesta non è una chat privata valida.");
     }
 
+    // Firestore client transactions support document reads, not query reads.
+    // Resolve the latest outgoing message first, then re-read that exact document transactionally.
     const ownMessagesQuery = query(
         collection(db, "chats", chatId, "messages"),
         where("senderId", "==", user.uid)
     );
+    const ownMessagesSnapshot = await getDocs(ownMessagesQuery);
+    const latestMessage = ownMessagesSnapshot.docs
+        .slice()
+        .sort((a, b) => (b.data().createdAt?.toMillis?.() || 0) - (a.data().createdAt?.toMillis?.() || 0))[0];
+    if (!latestMessage) throw new Error("Non hai ancora inviato messaggi in questa chat.");
+    if (expectedMessageId && latestMessage.id !== expectedMessageId) {
+        throw new Error("Il tuo ultimo messaggio è cambiato nel frattempo. Ricontrolla prima di eliminarlo.");
+    }
+
     let outcome = null;
     await runTransaction(db, async transaction => {
-        const ownMessagesSnapshot = await transaction.get(ownMessagesQuery);
-        const latestMessage = ownMessagesSnapshot.docs
-            .slice()
-            .sort((a, b) => (b.data().createdAt?.toMillis?.() || 0) - (a.data().createdAt?.toMillis?.() || 0))[0];
-        if (!latestMessage) throw new Error("Non hai ancora inviato messaggi in questa chat.");
-        if (expectedMessageId && latestMessage.id !== expectedMessageId) {
-            throw new Error("Il tuo ultimo messaggio è cambiato nel frattempo. Ricontrolla prima di eliminarlo.");
-        }
-        const data = latestMessage.data();
+        const currentMessage = await transaction.get(latestMessage.ref);
+        if (!currentMessage.exists()) throw new Error("Il messaggio non esiste più. Ricontrolla la chat.");
+        const data = currentMessage.data();
         if (data.senderId !== user.uid) throw new Error("Puoi eliminare soltanto un messaggio che hai inviato tu.");
         if (typeof data.text !== "string" || !data.text.trim()) {
             throw new Error("L’ultimo elemento inviato non è un messaggio testuale; non l’ho eliminato.");
         }
         const wasRead = Array.isArray(data.readBy) && data.readBy.includes(contactUid);
         if (wasRead && !allowRead) {
-            outcome = { requiresConfirmation: true, messageId: latestMessage.id, text: String(data.text || "") };
+            outcome = { requiresConfirmation: true, messageId: currentMessage.id, text: String(data.text || "") };
             return;
         }
         transaction.delete(latestMessage.ref);
-        outcome = { deleted: true, messageId: latestMessage.id, wasRead };
+        outcome = { deleted: true, messageId: currentMessage.id, wasRead };
     });
 
     if (!outcome?.deleted) return outcome || { deleted: false };
