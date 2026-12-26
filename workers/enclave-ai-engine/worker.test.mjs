@@ -137,6 +137,39 @@ test("authenticated greeting is returned as conversation with no action", async 
     }
 });
 
+test("chat streams reasoning and partial-answer activity events when requested", async () => {
+    const originalFetch = globalThis.fetch;
+    const { token, jwk } = await createSignedFirebaseToken();
+    globalThis.fetch = mockGoogleJwks(jwk);
+    try {
+        const request = await authenticatedRequest({
+            action: "chat",
+            messages: [{ role: "user", content: "Ciao" }]
+        }, token);
+        request.headers.set("Accept", "text/event-stream");
+        const response = await worker.fetch(request, {
+            AI: { run: async () => ({}) },
+            AGENT_ENGINE: {
+                fetch: async () => new Response(JSON.stringify({
+                    response: "Ciao! Come posso aiutarti?",
+                    tool_calls: []
+                }), { status: 200, headers: { "Content-Type": "application/json" } })
+            }
+        });
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get("Content-Type") || "", /text\\/event-stream/);
+        const events = (await response.text()).split("\\n\\n")
+            .filter(Boolean)
+            .map(block => JSON.parse(block.slice(6)));
+        assert.equal(events[0].type, "activity");
+        assert.equal(events[0].id, "reasoning");
+        assert.ok(events.some(event => event.type === "partial-answer" && event.text === "Ciao! Come posso aiutarti?"));
+        assert.ok(events.some(event => event.type === "final" && event.payload.answer === "Ciao! Come posso aiutarti?"));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
 test("web search is executed through Tavily basic and results are returned to the Python Agent", async () => {
     const originalFetch = globalThis.fetch;
     const { token, jwk } = await createSignedFirebaseToken();
