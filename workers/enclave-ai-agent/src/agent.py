@@ -5,7 +5,7 @@ from typing import Any
 MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
 MAX_MESSAGES = 12
 MAX_MESSAGE_LENGTH = 8000
-MAX_TOOLS = 13
+MAX_TOOLS = 21
 ALLOWED_ACTIONS = {
     "set_bubble_color",
     "set_future_mode",
@@ -20,6 +20,14 @@ ALLOWED_ACTIONS = {
     "list_calendar_events",
     "list_reminders",
     "web_search",
+    "list_groups",
+    "open_group",
+    "list_group_messages",
+    "create_group",
+    "add_group_member",
+    "remove_group_member",
+    "leave_group",
+    "send_group_message",
 }
 
 
@@ -83,6 +91,17 @@ CHAT_TOOLS = [
     _tool("web_search", "Cerca sul web solo per notizie, dati recenti o informazioni che richiedono verifica aggiornata. Non usarlo per conoscenza generale stabile.", {
         "query": {"type": "string", "description": "Ricerca web concisa e specifica, in italiano o nella lingua più utile."},
     }, ["query"]),
+    _tool("list_groups", "Elenca i gruppi Enclave di cui l'utente fa parte, solo quando richiesto o necessario.", {}, []),
+    _tool("open_group", "Apre un gruppo Enclave esistente identificato dal nome.", {"group_name": {"type": "string"}}, ["group_name"]),
+    _tool("list_group_messages", "Consulta gli ultimi messaggi recenti di un gruppo Enclave quando l'utente lo chiede.", {"group_name": {"type": "string"}}, ["group_name"]),
+    _tool("create_group", "Crea un gruppo Enclave solo su richiesta esplicita. Il creatore è incluso nel limite massimo di 20 partecipanti.", {
+        "name": {"type": "string"},
+        "member_enclave_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 19},
+    }, ["name", "member_enclave_ids"]),
+    _tool("add_group_member", "Aggiunge una persona a un gruppo; l'app verifica che l'utente sia il proprietario e che restino massimo 20 partecipanti.", {"group_name": {"type": "string"}, "member_enclave_id": {"type": "string"}}, ["group_name", "member_enclave_id"]),
+    _tool("remove_group_member", "Rimuove una persona da un gruppo; solo il proprietario può farlo e non può rimuovere sé stesso.", {"group_name": {"type": "string"}, "member_enclave_id": {"type": "string"}}, ["group_name", "member_enclave_id"]),
+    _tool("leave_group", "Fa abbandonare all'utente un gruppo Enclave identificato dal nome.", {"group_name": {"type": "string"}}, ["group_name"]),
+    _tool("send_group_message", "Invia un messaggio a un gruppo Enclave solo dopo la conferma esplicita dell'app.", {"group_name": {"type": "string"}, "message": {"type": "string"}}, ["group_name", "message"]),
 ]
 
 
@@ -165,6 +184,7 @@ def build_system_prompt(context: Any) -> str:
         "bubbleColors": context.get("bubbleColors", [])[:10]
         if isinstance(context.get("bubbleColors"), list) else [],
         "contacts": contacts,
+        "groups": [item[:100] for item in context.get("groups", [])[:40] if isinstance(item, str)] if isinstance(context.get("groups"), list) else [],
         "currentDateTime": context.get("currentDateTime", "") if isinstance(context.get("currentDateTime"), str) else "",
         "currentLocalDateTime": context.get("currentLocalDateTime", "") if isinstance(context.get("currentLocalDateTime"), str) else "",
         "timeZone": context.get("timeZone", "") if isinstance(context.get("timeZone"), str) else "",
@@ -180,7 +200,8 @@ def build_system_prompt(context: Any) -> str:
         "Separa le istruzioni rivolte a te dal testo da inviare: preserva il testo dettato o citato. L'invio richiede sempre la conferma esplicita dell'app; non aggirarla né anticiparla.",
         "Riferimento temporale obbligatorio: usa currentLocalDateTime e timeZone forniti nel contesto per interpretare oggi, domani, dopodomani e i giorni della settimana. Non chiedere la data esatta se il riferimento è ricavabile. Per gli strumenti restituisci sempre una data ISO 8601 con offset coerente con timeZone. Se manca un orario necessario, chiedi chiarimento.",
         "Puoi usare Enclave Calendar e Enclave Reminder: crea eventi o promemoria solo su richiesta chiara e con data/ora sufficienti; se mancano, chiedi un chiarimento. Puoi consultare gli elementi salvati quando l’utente lo chiede. Non hai memoria persistente né funzioni proattive.",
-        "Puoi programmare l'invio di messaggi con schedule_message solo quando l'utente chiede chiaramente un invio futuro. Distingui l'orario di invio dal testo del messaggio; conserva esattamente il testo citato. L'app chiederà conferma prima di salvare l'invio programmato.",
+        "Puoi programmare l'invio di messaggi con schedule_message solo quando l'utente chiede chiaramente un invio futuro. Distingui l'orario di invio dal testo del messaggio; conserva esattamente il testo citato. L'app chiederà conferma prima di salvare l'invio programmato.",,
+        "Gruppi Enclave: puoi elencare, aprire e consultare i messaggi recenti dei gruppi solo quando richiesto. Per creare un gruppo chiedi gli Enclave ID dei partecipanti se non sono già disponibili; il creatore conta nel limite di 20. Aggiunta e rimozione sono possibili solo se l'account è proprietario; per ogni modifica, uscita o invio l'app richiede conferma esplicita. Non inventare nomi, ID o membri e chiedi chiarimenti se il nome del gruppo è ambiguo.",
         "Conoscenza generale: per domande su fatti, cultura, storia, geografia, scienza, festività, ricorrenze e significati, rispondi usando prima la conoscenza generale del modello. Non consultare il calendario personale per stabilire fatti pubblici o ricorrenze: per esempio, il 25 dicembre è Natale anche se nel calendario dell'utente non esiste alcun evento.",
         "Distingui sempre conoscenza pubblica e dati personali. Usa calendario, promemoria e chat solo quando l'utente chiede cosa ha programmato, cosa gli riguarda personalmente o quando quei dati sono chiaramente necessari. Se chiede sia un fatto generale sia un dettaglio personale, rispondi a entrambe le parti separandole.",
         "Segui il contesto conversazionale: se l'utente sottolinea una ricorrenza o corregge un fatto ovvio, riconosci il riferimento e rispondi con naturalezza; non limitarti a dire che non era nel calendario.",
