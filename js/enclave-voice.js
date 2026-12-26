@@ -112,7 +112,7 @@ import { auth } from "./firebase.js";
     floatingButton.className = "enclave-voice-float";
     floatingButton.setAttribute("aria-label", "Apri EnclaveVoice");
     floatingButton.title = "EnclaveVoice";
-    floatingButton.innerHTML = '<span class="enclave-voice-float-orb" aria-hidden="true"><i></i><i></i><i></i><b></b></span>';
+    floatingButton.innerHTML = '<span class="enclave-voice-float-orb" aria-hidden="true"><i></i><i></i><i></i><b>EI</b></span>';
     document.body.appendChild(floatingButton);
     restoreFloatPosition();
     floatingButton.hidden = true;
@@ -200,11 +200,14 @@ import { auth } from "./firebase.js";
   function positionFloatAboveSettings() {
     if (!floatingButton || userMovedFloat) return;
     const settings = document.getElementById("settingsButton");
+    const profileFooter = document.querySelector(".sidebar-profile");
     const size = floatingButton.offsetWidth || 52;
     const rect = settings?.getBoundingClientRect();
+    const footerRect = profileFooter?.getBoundingClientRect();
     if (rect && rect.width && rect.height) {
       const x = clamp(rect.right - size, 8, innerWidth - size - 8);
-      const y = clamp(rect.top - size - 10, 8, innerHeight - size - 8);
+      const dividerTop = footerRect?.height ? footerRect.top : rect.top - 10;
+      const y = clamp(dividerTop - size - 8, 8, innerHeight - size - 8);
       floatingButton.style.left = x + "px";
       floatingButton.style.top = y + "px";
       floatingButton.style.right = "auto";
@@ -236,7 +239,7 @@ import { auth } from "./firebase.js";
     orbCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   function seedOrb() {
-    const count = 620, golden = Math.PI * (3 - Math.sqrt(5));
+    const count = 260, golden = Math.PI * (3 - Math.sqrt(5));
     particles = [];
     for (let i = 0; i < count; i++) {
       const y = 1 - (i / (count - 1)) * 2;
@@ -272,7 +275,7 @@ import { auth } from "./firebase.js";
       const alpha = (.24 + front * .7) * (.78 + .22 * Math.sin(now * .0015 + p.seed));
       orbCtx.globalAlpha = alpha;
       orbCtx.fillStyle = front > .55 ? "#65dfff" : "#168cff";
-      orbCtx.shadowBlur = 7 + front * 8;
+      orbCtx.shadowBlur = 3 + front * 3;
       orbCtx.shadowColor = "#159dff";
       orbCtx.beginPath();
       orbCtx.arc(p.x, p.y, p.size * (.65 + front * .45), 0, Math.PI * 2);
