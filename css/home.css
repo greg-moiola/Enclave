@@ -7148,13 +7148,16 @@ button > svg {
     font-size: 9px;
     line-height: 1;
 }
-.enclave-ai-activity.is-running .enclave-ai-activity-mark,
-.enclave-ai-activity.is-queued .enclave-ai-activity-mark {
+.enclave-ai-activity.is-running .enclave-ai-activity-mark {
     border-color: rgba(139,216,231,.55);
     border-top-color: transparent;
     animation: enclaveAIActivitySpin .8s linear infinite;
 }
-.enclave-ai-activity.is-queued { opacity: .58; }
+.enclave-ai-activity.is-queued { opacity: .62; }
+.enclave-ai-activity.is-queued .enclave-ai-activity-mark {
+    border-style: dashed;
+    opacity: .72;
+}
 .enclave-ai-activity.is-completed { color: #8fd7b4; opacity: .8; }
 .enclave-ai-activity.is-completed .enclave-ai-activity-mark {
     border-style: solid;
@@ -7164,6 +7167,5 @@ button > svg {
 .enclave-ai-activity.is-failed .enclave-ai-activity-mark { border-color: currentColor; }
 @keyframes enclaveAIActivitySpin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-    .enclave-ai-activity.is-running .enclave-ai-activity-mark,
-    .enclave-ai-activity.is-queued .enclave-ai-activity-mark { animation: none; }
+    .enclave-ai-activity.is-running .enclave-ai-activity-mark { animation: none; }
 }
