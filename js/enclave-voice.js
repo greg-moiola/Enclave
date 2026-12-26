@@ -108,10 +108,26 @@ import { auth } from "./firebase.js";
   // e resa leggera per il pulsante flottante.
   let launcherOrbFrame = 0;
   let launcherOrbParticles = [];
+  let launcherAccent = { r: 22, g: 143, b: 255 };
+  function refreshLauncherAccent() {
+    const value = getComputedStyle(document.documentElement).getPropertyValue("--enclave-ai-accent").trim();
+    const match = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!match) return;
+    let hex = match[1];
+    if (hex.length === 3) hex = hex.split("").map(char => char + char).join("");
+    launcherAccent = {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16)
+    };
+  }
   function initLauncherOrb() {
     const canvas = floatingButton?.querySelector("canvas");
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
+    refreshLauncherAccent();
+    const accentObserver = new MutationObserver(refreshLauncherAccent);
+    accentObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     const count = 156, golden = Math.PI * (3 - Math.sqrt(5));
     launcherOrbParticles = Array.from({ length: count }, (_, i) => {
       const y = 1 - (i / (count - 1)) * 2;
@@ -139,9 +155,10 @@ import { auth } from "./firebase.js";
         const py = cy + p.y * radius * pulse * depth;
         const r = p.size * (.72 + front * .42);
         ctx.globalAlpha = (.22 + front * .78);
-        ctx.fillStyle = `rgb(${Math.round(55 + 35 * front)},${Math.round(166 + 82 * front)},255)`;
+        const lift = .28 + front * .72;
+        ctx.fillStyle = `rgb(${Math.round(launcherAccent.r + (255 - launcherAccent.r) * (1 - lift) * .55)},${Math.round(launcherAccent.g + (255 - launcherAccent.g) * (1 - lift) * .55)},${Math.round(launcherAccent.b + (255 - launcherAccent.b) * (1 - lift) * .55)})`;
         ctx.shadowBlur = 3 + front * 5;
-        ctx.shadowColor = "rgba(28,164,255,.9)";
+        ctx.shadowColor = `rgba(${launcherAccent.r},${launcherAccent.g},${launcherAccent.b},.95)`;
         ctx.beginPath();
         ctx.arc(px, py, r, 0, Math.PI * 2);
         ctx.fill();
