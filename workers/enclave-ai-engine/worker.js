@@ -176,6 +176,10 @@ async function handleChat(body, env, origin, onActivity = () => {}) {
         if (ALLOWED_ACTIONS.has(name)) onActivity({ id: name, status: "queued" });
       }
       onActivity({ id: "web_search", status: "running" });
+      // If the first model pass already produced a useful answer alongside
+      // the search request, show it immediately while Tavily is still working.
+      const preliminaryAnswer = typeof result.response === "string" ? result.response.trim() : "";
+      if (preliminaryAnswer) onActivity({ type: "partial-answer", text: preliminaryAnswer });
       let searchArgs = searchCalls[0]?.arguments ?? searchCalls[0]?.function?.arguments ?? {};
       if (typeof searchArgs === "string") {
         try { searchArgs = JSON.parse(searchArgs); }
