@@ -294,6 +294,26 @@ test("does not send when the recipient is unknown and asks for clarification", a
     assert.match(result.answer, /non trovo|non è presente|contatto/i);
 });
 
+test("schedules an explicitly requested message without a confirmation prompt", async () => {
+    let saved = null;
+    let confirmations = 0;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "u1", name: "Luca", aliases: [] }] }),
+        actions: { scheduleMessage: async value => { saved = value; return { id: "s1" }; } },
+        confirmImpl: () => { confirmations++; return false; },
+        fetchImpl: async () => response({ actions: [{ name: "schedule_message", args: {
+            recipient_name: "Luca", message: "Ci vediamo domani", send_at: new Date(Date.now() + 3600000).toISOString()
+        } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Programma per Luca: Ci vediamo domani, tra un'ora." }]);
+    assert.equal(confirmations, 0);
+    assert.equal(saved.uid, "u1");
+    assert.equal(saved.message, "Ci vediamo domani");
+    assert.match(result.answer, /programmato/i);
+});
+
 test("does not schedule an invalid date and reports the error", async () => {
     let scheduled = false;
     const runtime = createEnclaveAIRuntime({
