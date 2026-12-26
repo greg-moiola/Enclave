@@ -130,6 +130,38 @@ test("completes independent actions even when another action needs clarification
     assert.match(result.answer, /rosso/i);
 });
 
+test("preserves verified partial action results if final reasoning request fails", async () => {
+    let color = "Blu";
+    let calls = 0;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [] }),
+        actions: {
+            setBubbleColor: async value => { color = value; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async () => {
+            calls++;
+            if (calls === 1) return response({ actions: [
+                { name: "open_chat", args: { recipient_name: "Marco" } },
+                { name: "set_bubble_color", args: { color: "Rosso" } }
+            ] });
+            throw new Error("HTTP 502: temporary conversational engine failure");
+        }
+    });
+    const result = await runtime.chat([{
+        role: "user",
+        content: "Apri la chat con Marco e cambia le bolle in rosse."
+    }]);
+    assert.equal(color, "Rosso");
+    assert.equal(result.actionsExecuted, 1);
+    assert.equal(result.status, "clarification_required");
+    assert.match(result.answer, /colore delle bolle modificato in Rosso/i);
+    assert.match(result.answer, /Non trovo un contatto chiamato Marco/i);
+    assert.match(result.answer, /risposta conclusiva/i);
+});
+
 test("does not retry a message send when the first attempt has an uncertain outcome", async () => {
     let sendAttempts = 0;
     const plans = [

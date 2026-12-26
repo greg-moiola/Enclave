@@ -413,7 +413,30 @@ export function createEnclaveAIRuntime({
             const maxPlanningRounds = 3;
 
             for (let round = 0; round < maxPlanningRounds; round++) {
-                const result = await request(messages);
+                let result;
+                try {
+                    result = await request(messages);
+                } catch (error) {
+                    // Once app actions have run, a failure in the follow-up reasoning
+                    // must not erase the verified outcomes or surface as a total failure.
+                    if (!actionsExecuted && !lastOutcomes.length) throw error;
+                    const succeeded = lastOutcomes.filter(item => item.ok && !item.cancelled);
+                    const blocked = lastOutcomes.filter(item => !item.ok || item.cancelled);
+                    const parts = [];
+                    if (succeeded.length) {
+                        parts.push("Ho completato: " + succeeded.map(item => item.message).filter(Boolean).join(" "));
+                    }
+                    if (blocked.length) {
+                        parts.push("Non ho potuto completare: " + blocked.map(item => item.message).filter(Boolean).join(" "));
+                    }
+                    parts.push("Non sono riuscito a generare la risposta conclusiva del motore, ma gli esiti delle operazioni sopra sono verificati.");
+                    return {
+                        answer: parts.join("\\n"),
+                        actionsExecuted,
+                        researchPerformed,
+                        status: needsClarification ? "clarification_required" : (blocked.length ? "partial" : "completed")
+                    };
+                }
                 onActivity({ type: "activity", id: "reasoning", status: "completed" });
                 researchPerformed = researchPerformed || result.researchPerformed === true;
                 const proposed = Array.isArray(result.actions) ? result.actions.slice(0, 4) : [];
