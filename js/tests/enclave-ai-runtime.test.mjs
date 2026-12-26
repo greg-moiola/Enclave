@@ -184,3 +184,47 @@ test("can enable Future Mode through a verified app action", async () => {
     assert.equal(result.actionsExecuted, 1);
     assert.match(result.answer, /attivato la modalità FUTURE/i);
 });
+
+
+test("requires explicit confirmation before sending a group message", async () => {
+    let sent = false;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        actions: { sendGroupMessage: async () => { sent = true; return { messageId: "m1" }; } },
+        confirmImpl: () => false,
+        fetchImpl: async () => response({ actions: [{ name: "send_group_message", args: { group_name: "Amici", message: "Ci vediamo!" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Scrivi nel gruppo Amici: Ci vediamo!" }]);
+    assert.equal(sent, false);
+    assert.match(result.answer, /annullato/i);
+});
+
+test("sends a group message only after confirmation and verifies the returned message id", async () => {
+    let payload = null;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        actions: { sendGroupMessage: async value => { payload = value; return { chatId: "g1", messageId: "m1" }; } },
+        confirmImpl: () => true,
+        fetchImpl: async () => response({ actions: [{ name: "send_group_message", args: { group_name: "Amici", message: "Ci vediamo!" } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Invia nel gruppo Amici: Ci vediamo!" }]);
+    assert.equal(payload.groupName, "Amici");
+    assert.equal(payload.message, "Ci vediamo!");
+    assert.match(result.answer, /Messaggio inviato al gruppo Amici/);
+});
+
+test("requires explicit confirmation before creating a group", async () => {
+    let created = false;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        actions: { createGroup: async () => { created = true; return { id: "g1", name: "Amici", participantCount: 3 }; } },
+        confirmImpl: () => false,
+        fetchImpl: async () => response({ actions: [{ name: "create_group", args: { name: "Amici", member_enclave_ids: ["AB-1234", "CD-5678"] } }] })
+    });
+    const result = await runtime.chat([{ role: "user", content: "Crea il gruppo Amici." }]);
+    assert.equal(created, false);
+    assert.match(result.answer, /annullata/i);
+});
