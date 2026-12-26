@@ -9134,6 +9134,9 @@ async function deleteEnclaveAILastPrivateMessage({ contactUid, contactName, expe
         }
         const data = latestMessage.data();
         if (data.senderId !== user.uid) throw new Error("Puoi eliminare soltanto un messaggio che hai inviato tu.");
+        if (typeof data.text !== "string" || !data.text.trim()) {
+            throw new Error("L’ultimo elemento inviato non è un messaggio testuale; non l’ho eliminato.");
+        }
         const wasRead = Array.isArray(data.readBy) && data.readBy.includes(contactUid);
         if (wasRead && !allowRead) {
             outcome = { requiresConfirmation: true, messageId: latestMessage.id, text: String(data.text || "") };
