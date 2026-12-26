@@ -96,10 +96,10 @@ export function createEnclaveAIRuntime({
             while (true) {
                 const { value, done } = await reader.read();
                 buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-                const blocks = buffer.split("\\n\\n");
+                const blocks = buffer.split("\n\n");
                 buffer = blocks.pop() || "";
                 for (const block of blocks) {
-                    const dataLine = block.split("\\n").find(line => line.startsWith("data: "));
+                    const dataLine = block.split("\n").find(line => line.startsWith("data: "));
                     if (!dataLine) continue;
                     let event;
                     try { event = JSON.parse(dataLine.slice(6)); } catch { continue; }
@@ -289,6 +289,7 @@ export function createEnclaveAIRuntime({
 
             for (let round = 0; round < 2; round++) {
                 const result = await request(messages);
+                onActivity({ type: "activity", id: "reasoning", status: "completed" });
                 researchPerformed = researchPerformed || result.researchPerformed === true;
                 const proposed = Array.isArray(result.actions) ? result.actions.slice(0, 4) : [];
                 for (const action of proposed) {
