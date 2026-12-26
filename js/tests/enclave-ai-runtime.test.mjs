@@ -228,3 +228,54 @@ test("requires explicit confirmation before creating a group", async () => {
     assert.equal(created, false);
     assert.match(result.answer, /annullata/i);
 });
+
+
+test("retrieves recent private chat messages only for the resolved contact", async () => {
+    let requested = null;
+    const queue = [
+        { actions: [{ name: "list_private_messages", args: { recipient_name: "Anna" } }] },
+        { answer: "Anna ti ha scritto che arriverà alle 18." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [{ uid: "anna-uid", name: "Anna", aliases: [] }] }),
+        actions: {
+            listPrivateMessages: async value => {
+                requested = value;
+                return [{ sender: "Anna", text: "Arrivo alle 18.", when: "26/12 10:00" }];
+            }
+        },
+        fetchImpl: async () => response(queue.shift())
+    });
+    const result = await runtime.chat([{ role: "user", content: "Cosa mi ha scritto Anna?" }]);
+    assert.deepEqual(requested, { contactUid: "anna-uid", contactName: "Anna" });
+    assert.match(result.answer, /Messaggi recenti nella chat con Anna/);
+    assert.match(result.answer, /Arrivo alle 18/);
+});
+
+test("returns group owner and member details through the group info adapter", async () => {
+    let requested = "";
+    const queue = [
+        { actions: [{ name: "get_group_info", args: { group_name: "Amici" } }] },
+        { answer: "Il gruppo Amici ha tre partecipanti." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        actions: {
+            getGroupInfo: async name => {
+                requested = name;
+                return { name: "Amici", participantCount: 2, members: [
+                    { name: "Greg", role: "Proprietario", enclaveId: "AA-1111" },
+                    { name: "Anna", role: "Partecipante", enclaveId: "BB-2222" }
+                ] };
+            }
+        },
+        fetchImpl: async () => response(queue.shift())
+    });
+    const result = await runtime.chat([{ role: "user", content: "Chi fa parte del gruppo Amici?" }]);
+    assert.equal(requested, "Amici");
+    assert.match(result.answer, /Greg \[Proprietario\]/);
+    assert.match(result.answer, /Anna/);
+});
