@@ -10512,13 +10512,13 @@ function updateEnclaveAIActivity(item, event) {
 }
 
 async function typeEnclaveAIAnswer(bubble, answer) {
-    const parts = String(answer || "").match(/\\s+|\\S+/g) || [];
+    const parts = String(answer || "").match(/\s+|\S+/g) || [];
     const { answer: answerTarget } = ensureEnclaveAIActivityLayout(bubble);
     answerTarget.textContent = "";
     let wordCount = 0;
     for (const part of parts) {
         answerTarget.appendChild(document.createTextNode(part));
-        if (/\\S/.test(part)) {
+        if (/\S/.test(part)) {
             wordCount++;
             await new Promise(resolve => setTimeout(resolve, 24));
         }
