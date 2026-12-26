@@ -343,7 +343,7 @@ export class SearchQuota {
     try { body = await request.json(); }
     catch { return new Response("Invalid JSON", { status: 400 }); }
     const month = typeof body?.month === "string" ? body.month : "";
-    if (!/^\\d{4}-\\d{2}$/.test(month) || month !== new Date().toISOString().slice(0, 7)) {
+    if (!/^\d{4}-\d{2}$/.test(month) || month !== new Date().toISOString().slice(0, 7)) {
       return new Response("Invalid month", { status: 400 });
     }
 
