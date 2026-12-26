@@ -198,7 +198,7 @@ test("completes independent actions even when another action needs clarification
             { name: "open_chat", args: { recipient_name: "Marco" } },
             { name: "set_bubble_color", args: { color: "Rosso" } }
         ] },
-        { answer: "Il colore delle bolle è stato aggiornato, ma non trovo Marco tra i tuoi contatti. Chi intendevi?" }
+        { answer: "Il colore delle bolle è stato aggiornato al rosso, ma non trovo Marco tra i tuoi contatti. Chi intendevi?" }
     ];
     const runtime = createEnclaveAIRuntime({
         workerUrl: "https://example.test",
