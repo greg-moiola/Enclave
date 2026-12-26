@@ -10495,9 +10495,12 @@ function addEnclaveAIMessage(role, text) {
     return item;
 }
 
-async function renderEnclaveAIResult(result) {
-    const item = addEnclaveAIMessage("assistant", "");
+async function renderEnclaveAIResult(result, existingItem = null) {
+    // Riutilizza la bolla di stato: la risposta prende il posto dell'indicatore,
+    // senza creare un secondo messaggio dell'assistente.
+    const item = existingItem || addEnclaveAIMessage("assistant", "");
     const bubble = item.querySelector(".enclave-ai-bubble");
+    item.classList.remove("is-typing");
     item.classList.add("is-streaming");
     await typeEnclaveAIAnswer(bubble, result.answer || "Non ho una risposta disponibile.");
     item.classList.remove("is-streaming");
@@ -11077,8 +11080,7 @@ async function sendEnclaveAIMessage(event) {
             typing.classList.remove("is-typing");
             await new Promise(resolve => setTimeout(resolve, 220));
         }
-        await renderEnclaveAIResult({ ...agentResult, answer });
-        typing.remove();
+        await renderEnclaveAIResult({ ...agentResult, answer }, typing);
         enclaveAIHistory.push({ role: "assistant", content: answer });
         enclaveAIHistory = enclaveAIHistory.slice(-12);
         if (hasAttachment) clearEnclaveAIAttachment();
