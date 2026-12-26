@@ -70,6 +70,32 @@ test("returns one concise clarification without listing unrelated contacts", asy
     assert.equal(result.status, "clarification_required");
 });
 
+test("uses EnclaveAI's natural final wording instead of runtime action phrases", async () => {
+    let color = "Blu";
+    const queue = [
+        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
+        { answer: "Le bolle sono già rosse! Però non trovo Anastasia tra i tuoi contatti. Intendevi qualcun'altra?" }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [] }),
+        actions: {
+            setBubbleColor: async value => { color = value; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async () => response(queue.shift())
+    });
+    const result = await runtime.chat([{
+        role: "user",
+        content: "Apri chat con Anastasia e poi cambia le bolle in rosse."
+    }]);
+    assert.equal(color, "Rosso");
+    assert.equal(result.answer, "Le bolle sono già rosse! Però non trovo Anastasia tra i tuoi contatti. Intendevi qualcun'altra?");
+    assert.equal(result.status, "clarification_required");
+    assert.doesNotMatch(result.answer, /Colore delle bolle modificato in/);
+});
+
 test("shows each completed action while the next planned action is still queued", async () => {
     const received = [];
     let color = "Blu";
