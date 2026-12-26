@@ -71,11 +71,11 @@ function extractExplicitOpenChatAction(messages) {
     const latestUser = [...messages].reverse().find(item => item?.role === "user" && typeof item.content === "string");
     if (!latestUser) return null;
     const source = latestUser.content.trim();
-    const match = /\\b(?:apri|aprimi|aprite|aprire)\\s+(?:la\\s+)?chat\\s+con\\s+(.+?)(?=\\s+(?:e|poi|ma|mentre|dopo|prima)\\b|[,.;!?]|$)/iu.exec(source);
+    const match = /\b(?:apri|aprimi|aprite|aprire)\s+(?:la\s+)?chat\s+con\s+(.+?)(?=\s+(?:e|poi|ma|mentre|dopo|prima)\b|[,.;!?]|$)/iu.exec(source);
     if (!match) return null;
     const prefix = source.slice(0, match.index);
-    if (/\\bnon\\s*$/iu.test(prefix)) return null;
-    const recipientName = match[1].trim().replace(/^(?:il|lo|la|l['’])\\s+/iu, "");
+    if (/\bnon\s*$/iu.test(prefix)) return null;
+    const recipientName = match[1].trim().replace(/^(?:il|lo|la|l['’])\s+/iu, "");
     return recipientName ? { name: "open_chat", args: { recipient_name: recipientName } } : null;
 }
 
