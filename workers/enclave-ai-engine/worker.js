@@ -123,7 +123,7 @@ async function verifyFirebaseUser(idToken) {
 }
 
 
-async function handleChat(body, env, origin) {
+async function handleChat(body, env, origin, onActivity = () => {}) {
   if (!env.AGENT_ENGINE || typeof env.AGENT_ENGINE.fetch !== "function") {
     return jsonResponse({ error: "Il motore conversazionale Python di EnclaveAI non è disponibile.", code: "AGENT_ENGINE_BINDING_MISSING" }, 503, origin);
   }
@@ -167,6 +167,7 @@ async function handleChat(body, env, origin) {
 
     const searchCalls = calls.filter(call => (call?.name || call?.function?.name) === "web_search");
     if (searchCalls.length) {
+      onActivity({ id: "web_search", status: "running" });
       if (calls.length !== 1 || searchCalls.length !== 1) {
         return jsonResponse({ error: "La ricerca web deve essere completata prima delle altre azioni." }, 502, origin);
       }
@@ -180,6 +181,7 @@ async function handleChat(body, env, origin) {
 
       researchPerformed = true;
       const research = await runTavilySearch(query, env);
+      onActivity({ id: "web_search", status: "completed" });
       const secondPass = await callAgent({ ...safeClientContext, externalResearch: research });
       if (!secondPass.response.ok) {
         return jsonResponse({
@@ -329,6 +331,37 @@ async function handleImageGeneration(body, env, origin) {
   }
 }
 
+
+function handleChatStream(body, env, origin) {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      const send = payload => controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\\n\\n"));
+      send({ type: "activity", id: "reasoning", status: "running" });
+      Promise.resolve(handleChat(body, env, origin, activity => send({ type: "activity", ...activity })))
+        .then(async response => {
+          const payload = await response.json().catch(() => ({ error: "Risposta EnclaveAI non valida." }));
+          send({ type: "activity", id: "reasoning", status: "completed" });
+          send({ type: "final", payload, httpStatus: response.status });
+          controller.close();
+        })
+        .catch(() => {
+          send({ type: "final", payload: { error: "EnclaveAI non è riuscito a completare la richiesta.", code: "ENCLAVE_AI_STREAM_FAILED" }, httpStatus: 502 });
+          controller.close();
+        });
+    }
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      ...corsHeaders(origin),
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store, no-transform",
+      "X-Accel-Buffering": "no"
+    }
+  });
+}
+
 export class SearchQuota {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -401,7 +434,10 @@ export default {
     let body;
     try { body = await request.json(); }
     catch { return jsonResponse({ error: "Corpo JSON non valido." }, 400, origin); }
-    if (body?.action === "chat") return handleChat(body, env, origin);
+    if (body?.action === "chat") {
+      const wantsStream = (request.headers.get("Accept") || "").includes("text/event-stream");
+      return wantsStream ? handleChatStream(body, env, origin) : handleChat(body, env, origin);
+    }
     if (body?.action === "generate-image") return handleImageGeneration(body, env, origin);
     return jsonResponse({ error: "Azione non supportata." }, 404, origin);
   }
