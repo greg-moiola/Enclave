@@ -162,6 +162,44 @@ test("completes independent actions even when another action needs clarification
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
 });
 
+test("retains a missing-contact clarification when the planner repeats a successful independent action", async () => {
+    let color = "Blu";
+    let colorChanges = 0;
+    let calls = 0;
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [] }),
+        actions: {
+            setBubbleColor: async value => { color = value; colorChanges++; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async () => {
+            calls++;
+            if (calls === 1) return response({ actions: [
+                { name: "open_chat", args: { recipient_name: "Marco" } },
+                { name: "set_bubble_color", args: { color: "Rosso" } }
+            ] });
+            if (calls === 2) return response({ actions: [
+                { name: "set_bubble_color", args: { color: "Rosso" } }
+            ] });
+            return response({ answer: "Ho cambiato il colore delle bolle in rosso." });
+        }
+    });
+    const result = await runtime.chat([{
+        role: "user",
+        content: "Apri la chat con Marco e cambia le bolle in rosse."
+    }]);
+    assert.equal(color, "Rosso");
+    assert.equal(colorChanges, 1);
+    assert.equal(result.actionsExecuted, 1);
+    assert.equal(result.status, "clarification_required");
+    assert.match(result.answer, /Non trovo questo contatto/i);
+    assert.match(result.answer, /colore delle bolle modificato in Rosso/i);
+    assert.match(result.answer, /Quale contatto intendevi/i);
+    assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
+});
+
 test("preserves verified partial action results if final reasoning request fails", async () => {
     let color = "Blu";
     let calls = 0;
