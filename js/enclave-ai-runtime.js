@@ -427,11 +427,14 @@ export function createEnclaveAIRuntime({
                 const context = await getContext();
                 lastOutcomes = [];
                 let failedAt = -1;
+                let reusedCachedAction = false;
+                let attemptedNewAction = false;
                 for (let index = 0; index < proposed.length; index++) {
                     const action = proposed[index];
                     const key = actionKey(action);
                     let outcome;
                     if (actionResults.has(key)) {
+                        reusedCachedAction = true;
                         outcome = actionResults.get(key);
                         onActivity({
                             type: "activity",
@@ -440,6 +443,7 @@ export function createEnclaveAIRuntime({
                             status: outcome.ok ? "completed" : "failed"
                         });
                     } else {
+                        attemptedNewAction = true;
                         outcome = await executeAction(action, context);
                         actionResults.set(key, outcome);
                         if (outcome.ok && !outcome.cancelled) actionsExecuted++;
@@ -456,6 +460,19 @@ export function createEnclaveAIRuntime({
                         failedAt = index;
                         break;
                     }
+                }
+
+                // If the planner only repeats already successful work, stop instead of
+                // spending another inference round or risking a duplicate side effect.
+                if (reusedCachedAction && !attemptedNewAction && lastOutcomes.every(item => item.ok)) {
+                    return {
+                        answer: typeof result.answer === "string" && result.answer.trim()
+                            ? result.answer.trim()
+                            : lastOutcomes.map(item => item.message).filter(Boolean).join("\n"),
+                        actionsExecuted,
+                        researchPerformed,
+                        status: "completed"
+                    };
                 }
 
                 if (failedAt >= 0) {
