@@ -11,7 +11,7 @@ import { auth } from "./firebase.js";
   const POSITION_KEY = "enclaveVoiceFloatPosition_v1";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
-  let floatingButton, recognition = null, recording = false, busy = false, speaking = false;
+  let floatingButton, recognition = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
   let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
   let currentState = "idle";
 
@@ -52,7 +52,7 @@ import { auth } from "./firebase.js";
         <main class="enclave-voice-main">
           <div class="enclave-voice-orb-wrap"><canvas class="enclave-voice-orb" aria-hidden="true"></canvas></div>
           <div class="enclave-voice-status" role="status" aria-live="polite">Pronto per parlare</div>
-          <p class="enclave-voice-transcript" aria-live="polite">Premi il microfono e parla con EnclaveAI.</p>
+          <p class="enclave-voice-transcript" aria-live="off" hidden></p>
         </main>
         <footer class="enclave-voice-footer">
           <button class="enclave-voice-mic" type="button" aria-label="Avvia ascolto">
@@ -112,6 +112,7 @@ import { auth } from "./firebase.js";
     floatingButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a8.8 8.8 0 1 0 8.8 8.8A8.8 8.8 0 0 0 12 3.2Z"/><path d="M12 7v10M8.5 9.5v5M15.5 9.5v5"/></svg>';
     document.body.appendChild(floatingButton);
     restoreFloatPosition();
+    floatingButton.hidden = true;
     floatingButton.addEventListener("pointerdown", beginDrag);
     floatingButton.addEventListener("pointermove", moveDrag);
     floatingButton.addEventListener("pointerup", endDrag);
@@ -126,13 +127,19 @@ import { auth } from "./firebase.js";
     });
     syncModeVisibility();
     new MutationObserver(syncModeVisibility).observe(document.documentElement, { attributes: true, attributeFilter: ["data-enclave-mode"] });
-    new MutationObserver(syncModeVisibility).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(syncModeVisibility).observe(document.body, { attributes: true, attributeFilter: ["class"], subtree: true, childList: true });
+    const startup = document.getElementById("startupScreen");
+    const home = document.getElementById("homeScreen");
+    if (startup) new MutationObserver(syncModeVisibility).observe(startup, { attributes: true, attributeFilter: ["class"] });
+    if (home) new MutationObserver(syncModeVisibility).observe(home, { attributes: true, attributeFilter: ["class"] });
+    window.addEventListener("resize", () => { if (!userMovedFloat) positionFloatAboveSettings(); });
   }
 
   function restoreFloatPosition() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(POSITION_KEY) || "null"); } catch (_) {}
     if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      userMovedFloat = true;
       floatingButton.style.left = clamp(saved.x, 8, innerWidth - 64) + "px";
       floatingButton.style.top = clamp(saved.y, 8, innerHeight - 64) + "px";
       floatingButton.style.right = "auto";
@@ -181,15 +188,40 @@ import { auth } from "./firebase.js";
       floatingButton.style.right = "auto";
       floatingButton.style.bottom = "auto";
       floatingButton.dataset.dragged = "true";
+      userMovedFloat = true;
       try { localStorage.setItem(POSITION_KEY, JSON.stringify({ x: snap.x, y: snap.y })); } catch (_) {}
     }
     drag = null;
   }
 
+  function positionFloatAboveSettings() {
+    if (!floatingButton || userMovedFloat) return;
+    const settings = document.getElementById("settingsButton");
+    const size = floatingButton.offsetWidth || 52;
+    const rect = settings?.getBoundingClientRect();
+    if (rect && rect.width && rect.height) {
+      const x = clamp(rect.right - size, 8, innerWidth - size - 8);
+      const y = clamp(rect.top - size - 10, 8, innerHeight - size - 8);
+      floatingButton.style.left = x + "px";
+      floatingButton.style.top = y + "px";
+      floatingButton.style.right = "auto";
+      floatingButton.style.bottom = "auto";
+    } else {
+      floatingButton.style.left = "auto";
+      floatingButton.style.top = "auto";
+      floatingButton.style.right = "22px";
+      floatingButton.style.bottom = "88px";
+    }
+  }
+
   function syncModeVisibility() {
     if (!floatingButton) return;
     const future = document.documentElement.dataset.enclaveMode === "future" || document.body.classList.contains("enclave-future-mode");
-    floatingButton.hidden = future;
+    const startup = document.getElementById("startupScreen");
+    const home = document.getElementById("homeScreen");
+    const appReady = (!startup || startup.classList.contains("hidden")) && home && !home.classList.contains("hidden");
+    floatingButton.hidden = Boolean(future || !appReady);
+    if (!floatingButton.hidden && !userMovedFloat) positionFloatAboveSettings();
   }
 
   function resizeOrb() {
@@ -346,7 +378,7 @@ import { auth } from "./firebase.js";
       if (!answer) throw new Error("EnclaveAI non ha restituito una risposta.");
       history.push({ role: "assistant", content: answer });
       history = history.slice(-12);
-      transcriptNode.textContent = answer;
+      transcriptNode.textContent = "";
       speak(answer, token);
     } catch (error) {
       if (token === session) setState("error", error?.message || "Non riesco a completare la richiesta.");
@@ -363,12 +395,22 @@ import { auth } from "./firebase.js";
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "it-IT";
+    const italianVoice = window.speechSynthesis.getVoices().find(voice => /^it(-|_)/i.test(voice.lang));
+    if (italianVoice) utterance.voice = italianVoice;
     utterance.rate = 1.02;
     utterance.pitch = 1;
     utterance.onstart = () => { if (token === session) { speaking = true; setState("speaking", "EnclaveAI sta parlando…"); } };
     utterance.onend = () => { if (token === session) { speaking = false; setState("idle", "Tocca il microfono per continuare"); } };
-    utterance.onerror = () => { if (token === session) { speaking = false; setState("idle", "Risposta pronta · puoi continuare"); } };
+    utterance.onerror = event => {
+      if (token === session) {
+        speaking = false;
+        console.warn("[EnclaveVoice] TTS error:", event.error);
+        setState("error", "Non riesco a riprodurre la voce. Controlla l'audio del browser.");
+      }
+    };
+    window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
+    window.speechSynthesis.resume();
   }
 
   function open(options = {}) {
@@ -409,7 +451,7 @@ import { auth } from "./firebase.js";
     }
   });
   window.addEventListener("resize", () => {
-    if (floatingButton && floatingButton.style.left) {
+    if (floatingButton && userMovedFloat && floatingButton.style.left) {
       const rect = floatingButton.getBoundingClientRect(), size = floatingButton.offsetWidth;
       floatingButton.style.left = clamp(rect.left, 8, innerWidth - size - 8) + "px";
       floatingButton.style.top = clamp(rect.top, 8, innerHeight - size - 8) + "px";
