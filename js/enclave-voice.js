@@ -1,0 +1,657 @@
+/* EnclaveVoice — conversazione vocale manuale sul runtime EnclaveAI condiviso. */
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
+import { auth } from "./firebase.js";
+
+(() => {
+  "use strict";
+  if (window.__enclaveVoiceInitialized) return;
+  window.__enclaveVoiceInitialized = true;
+
+  const CONSENT_KEY = "enclaveVoiceConsent_v2";
+  const POSITION_KEY = "enclaveVoiceFloatPosition_v3";
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
+  let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
+  let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
+  let currentState = "idle";
+
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const normalize = value => String(value || "").trim();
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function setState(state, message) {
+    currentState = state;
+    if (!overlay) return;
+    overlay.dataset.state = state;
+    statusNode.textContent = message;
+    micButton.classList.toggle("is-listening", state === "listening");
+    micButton.classList.toggle("is-thinking", state === "thinking");
+    micButton.classList.toggle("is-speaking", state === "speaking");
+    micButton.disabled = state === "thinking";
+    micButton.setAttribute("aria-label",
+      state === "listening" ? "Termina ascolto" :
+      state === "thinking" ? "EnclaveAI sta elaborando" :
+      state === "speaking" ? "EnclaveAI sta parlando" : "Avvia microfono");
+    statusNode.textContent = message || " ";
+    drawOrbState();
+  }
+
+  function createUI() {
+    if (overlay) return;
+    overlay = document.createElement("section");
+    overlay.id = "enclaveVoiceOverlay";
+    overlay.className = "enclave-voice-overlay";
+    overlay.hidden = true;
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "enclaveVoiceTitle");
+    overlay.innerHTML = `
+      <div class="enclave-voice-panel">
+        <header class="enclave-voice-header">
+          <div class="enclave-voice-brand"><span class="enclave-voice-eyebrow">PRIVATE · CONNECTED</span><h2 id="enclaveVoiceTitle">EnclaveVoice</h2></div>
+          <button class="enclave-voice-close" type="button" aria-label="Chiudi EnclaveVoice">×</button>
+        </header>
+        <main class="enclave-voice-main">
+          <div class="enclave-voice-orb-wrap"><canvas class="enclave-voice-orb" aria-hidden="true"></canvas></div>
+          <div class="enclave-voice-status" role="status" aria-live="polite">Pronto per parlare</div>
+          <p class="enclave-voice-transcript" aria-live="off" hidden></p>
+        </main>
+        <footer class="enclave-voice-footer">
+          <button class="enclave-voice-mic" type="button" aria-label="Avvia microfono">
+            <span class="enclave-voice-mic-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3M8.5 21.5h7"/></svg></span>
+            <span class="enclave-voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          </button>
+          <span class="enclave-voice-hint">Tocca per parlare</span>
+        </footer>
+      </div>
+      <div class="enclave-voice-consent" hidden>
+        <div class="enclave-voice-consent-card" role="alertdialog" aria-modal="true" aria-labelledby="enclaveVoiceConsentTitle">
+          <span class="enclave-voice-eyebrow">MICROFONO</span>
+          <h3 id="enclaveVoiceConsentTitle">Attiva EnclaveVoice</h3>
+          <p>EnclaveVoice usa il microfono e il riconoscimento vocale del browser quando premi il pulsante. Il browser potrebbe elaborare l'audio tramite i propri servizi. Il testo riconosciuto viene inviato a EnclaveAI; la risposta viene letta ad alta voce.</p>
+          <div class="enclave-voice-consent-actions">
+            <button class="enclave-voice-consent-cancel" type="button">Annulla</button>
+            <button class="enclave-voice-consent-accept" type="button">Continua</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    orbCanvas = overlay.querySelector(".enclave-voice-orb");
+    orbCtx = orbCanvas.getContext("2d", { alpha: true });
+    statusNode = overlay.querySelector(".enclave-voice-status");
+    transcriptNode = overlay.querySelector(".enclave-voice-transcript");
+    micButton = overlay.querySelector(".enclave-voice-mic");
+    consentLayer = overlay.querySelector(".enclave-voice-consent");
+
+    overlay.querySelector(".enclave-voice-close").addEventListener("click", close);
+    overlay.querySelector(".enclave-voice-consent-cancel").addEventListener("click", () => {
+      consentLayer.hidden = true;
+      setState("idle", " ");
+    });
+    overlay.querySelector(".enclave-voice-consent-accept").addEventListener("click", () => {
+      try { localStorage.setItem(CONSENT_KEY, "accepted"); } catch (_) {}
+      consentLayer.hidden = true;
+      startListening();
+    });
+    micButton.addEventListener("click", toggleListening);
+    overlay.addEventListener("click", event => { if (event.target === overlay) close(); });
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape" && overlay && !overlay.hidden) close();
+    });
+    resizeOrb();
+    seedOrb();
+    startOrbAnimation();
+    new ResizeObserver(resizeOrb).observe(overlay.querySelector(".enclave-voice-orb-wrap"));
+  }
+
+  // Mini Orb launcher: stessa sfera a particelle blu di FUTURE, ridotta
+  // e resa leggera per il pulsante flottante.
+  let launcherOrbFrame = 0;
+  let launcherOrbParticles = [];
+  let launcherAccent = { r: 22, g: 143, b: 255 };
+  function refreshLauncherAccent() {
+    const value = getComputedStyle(document.documentElement).getPropertyValue("--enclave-ai-accent").trim();
+    const match = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!match) return;
+    let hex = match[1];
+    if (hex.length === 3) hex = hex.split("").map(char => char + char).join("");
+    launcherAccent = {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16)
+    };
+  }
+  function initLauncherOrb() {
+    const canvas = floatingButton?.querySelector("canvas");
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    refreshLauncherAccent();
+    const accentObserver = new MutationObserver(refreshLauncherAccent);
+    accentObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+    const count = 156, golden = Math.PI * (3 - Math.sqrt(5));
+    launcherOrbParticles = Array.from({ length: count }, (_, i) => {
+      const y = 1 - (i / (count - 1)) * 2;
+      const radius = Math.sqrt(1 - y * y);
+      const theta = golden * i;
+      return { x: Math.cos(theta) * radius, y, z: Math.sin(theta) * radius,
+        size: 1.0 + Math.random() * .75, seed: Math.random() * Math.PI * 2 };
+    });
+    const draw = now => {
+      if (!floatingButton || !canvas.isConnected) { launcherOrbFrame = 0; return; }
+      if (floatingButton.hidden || document.hidden) {
+        launcherOrbFrame = requestAnimationFrame(draw);
+        return;
+      }
+      const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+      const rot = now * .00024, radius = 40, pulse = 1 + .035 * Math.sin(now * .0011);
+      ctx.globalCompositeOperation = "lighter";
+      for (const p of launcherOrbParticles) {
+        const x = p.x * Math.cos(rot) - p.z * Math.sin(rot);
+        const z = p.x * Math.sin(rot) + p.z * Math.cos(rot);
+        const depth = 1 / (1.8 - z * .52);
+        const front = (z + 1) / 2;
+        const px = cx + x * radius * pulse * depth;
+        const py = cy + p.y * radius * pulse * depth;
+        const r = p.size * (.72 + front * .42);
+        ctx.globalAlpha = (.22 + front * .78);
+        // Orb interna bianca: resta leggibile su qualsiasi colore del launcher.
+        ctx.fillStyle = "rgba(255,255,255," + (0.72 + front * 0.28) + ")";
+        ctx.shadowBlur = 3 + front * 5;
+        ctx.shadowColor = "rgba(255,255,255,.95)";
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+      launcherOrbFrame = requestAnimationFrame(draw);
+    };
+    if (!launcherOrbFrame) launcherOrbFrame = requestAnimationFrame(draw);
+  }
+
+  function createFloatingButton() {
+    if (floatingButton) return;
+    floatingButton = document.createElement("button");
+    floatingButton.type = "button";
+    floatingButton.id = "enclaveVoiceFloat";
+    floatingButton.className = "enclave-voice-float";
+    floatingButton.setAttribute("aria-label", "Apri EnclaveVoice");
+    floatingButton.title = "EnclaveVoice";
+    floatingButton.innerHTML = '<canvas class="enclave-voice-float-orb" width="96" height="96" aria-hidden="true"></canvas>';
+    document.body.appendChild(floatingButton);
+    initLauncherOrb();
+    restoreFloatPosition();
+    floatingButton.hidden = true;
+    floatingButton.addEventListener("pointerdown", beginDrag);
+    floatingButton.addEventListener("pointermove", moveDrag);
+    floatingButton.addEventListener("pointerup", endDrag);
+    floatingButton.addEventListener("pointercancel", endDrag);
+    floatingButton.addEventListener("click", event => {
+      if (floatingButton.dataset.dragged === "true") {
+        event.preventDefault();
+        floatingButton.dataset.dragged = "false";
+        return;
+      }
+      open();
+    });
+    syncModeVisibility();
+    new MutationObserver(syncModeVisibility).observe(document.documentElement, { attributes: true, attributeFilter: ["data-enclave-mode"] });
+    new MutationObserver(syncModeVisibility).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    const startup = document.getElementById("startupScreen");
+    const home = document.getElementById("homeScreen");
+    if (startup) new MutationObserver(syncModeVisibility).observe(startup, { attributes: true, attributeFilter: ["class"] });
+    if (home) new MutationObserver(syncModeVisibility).observe(home, { attributes: true, attributeFilter: ["class"] });
+    window.addEventListener("resize", () => { if (!userMovedFloat) positionFloatAboveSettings(); });
+  }
+
+  function restoreFloatPosition() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(POSITION_KEY) || "null"); } catch (_) {}
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      userMovedFloat = true;
+      floatingButton.style.left = clamp(saved.x, 8, innerWidth - 64) + "px";
+      floatingButton.style.top = clamp(saved.y, 8, innerHeight - 64) + "px";
+      floatingButton.style.right = "auto";
+      floatingButton.style.bottom = "auto";
+    }
+  }
+
+  function beginDrag(event) {
+    if (event.button !== undefined && event.button !== 0) return;
+    const rect = floatingButton.getBoundingClientRect();
+    floatingButton.dataset.dragged = "false";
+    drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, left: rect.left, top: rect.top, moved: false };
+    floatingButton.setPointerCapture?.(event.pointerId);
+  }
+  function moveDrag(event) {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX, dy = event.clientY - drag.startY;
+    if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
+    if (!drag.moved) return;
+    const size = floatingButton.offsetWidth;
+    const x = clamp(drag.left + dx, 8, innerWidth - size - 8);
+    const y = clamp(drag.top + dy, 8, innerHeight - size - 8);
+    floatingButton.style.left = x + "px";
+    floatingButton.style.top = y + "px";
+    floatingButton.style.right = "auto";
+    floatingButton.style.bottom = "auto";
+  }
+  function endDrag(event) {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const size = floatingButton.offsetWidth;
+    if (drag.moved) {
+      const rect = floatingButton.getBoundingClientRect();
+      const left = rect.left + rect.width / 2 < innerWidth / 2 ? 8 : innerWidth - size - 8;
+      const top = clamp(rect.top, 8, innerHeight - size - 8);
+      const right = clamp(rect.left, 8, innerWidth - size - 8);
+      const bottom = rect.top + rect.height / 2 < innerHeight / 2 ? 8 : innerHeight - size - 8;
+      const candidates = [
+        { edge: "left", distance: rect.left, x: 8, y: top },
+        { edge: "right", distance: innerWidth - rect.right, x: innerWidth - size - 8, y: top },
+        { edge: "top", distance: rect.top, x: right, y: 8 },
+        { edge: "bottom", distance: innerHeight - rect.bottom, x: right, y: innerHeight - size - 8 }
+      ].sort((a,b) => a.distance - b.distance);
+      const snap = candidates[0];
+      floatingButton.style.left = snap.x + "px";
+      floatingButton.style.top = snap.y + "px";
+      floatingButton.style.right = "auto";
+      floatingButton.style.bottom = "auto";
+      floatingButton.dataset.dragged = "true";
+      userMovedFloat = true;
+      try { localStorage.setItem(POSITION_KEY, JSON.stringify({ x: snap.x, y: snap.y })); } catch (_) {}
+    }
+    drag = null;
+  }
+
+  function positionFloatAboveSettings() {
+    if (!floatingButton || userMovedFloat) return;
+    const size = floatingButton.offsetWidth || 52;
+    const isMobile = innerWidth <= 700;
+    if (isMobile) {
+      // Mobile: ancoraggio alla linea superiore del footer profilo,
+      // in basso a destra, senza seguire la posizione del pulsante Impostazioni.
+      const profileFooter = document.querySelector(".sidebar-profile");
+      const footerRect = profileFooter?.getBoundingClientRect();
+      if (footerRect?.height) {
+        const x = clamp(innerWidth - size - 14, 8, innerWidth - size - 8);
+        const y = clamp(footerRect.top - size - 7, 8, innerHeight - size - 8);
+        floatingButton.style.left = x + "px";
+        floatingButton.style.top = y + "px";
+        floatingButton.style.right = "auto";
+        floatingButton.style.bottom = "auto";
+        return;
+      }
+    }
+    const settings = document.getElementById("settingsButton");
+    const rect = settings?.getBoundingClientRect();
+    if (rect && rect.width && rect.height) {
+      const x = clamp(rect.right - size, 8, innerWidth - size - 8);
+      const y = clamp(rect.top - size - 10, 8, innerHeight - size - 8);
+      floatingButton.style.left = x + "px";
+      floatingButton.style.top = y + "px";
+      floatingButton.style.right = "auto";
+      floatingButton.style.bottom = "auto";
+    }
+  }
+  function syncModeVisibility() {
+    if (!floatingButton) return;
+    const future = document.documentElement.dataset.enclaveMode === "future" || document.body.classList.contains("enclave-future-mode");
+    const startup = document.getElementById("startupScreen");
+    const home = document.getElementById("homeScreen");
+    const appReady = (!startup || startup.classList.contains("hidden")) && home && !home.classList.contains("hidden");
+    floatingButton.hidden = Boolean(future || !appReady);
+    if (!floatingButton.hidden && !userMovedFloat) positionFloatAboveSettings();
+  }
+
+  function resizeOrb() {
+    if (!orbCanvas || !orbCtx) return;
+    const rect = orbCanvas.getBoundingClientRect();
+    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    orbCanvas.width = Math.max(1, Math.round(rect.width * dpr));
+    orbCanvas.height = Math.max(1, Math.round(rect.height * dpr));
+    orbCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function seedOrb() {
+    const count = 260, golden = Math.PI * (3 - Math.sqrt(5));
+    particles = [];
+    for (let i = 0; i < count; i++) {
+      const y = 1 - (i / (count - 1)) * 2;
+      const radius = Math.sqrt(1 - y * y), theta = golden * i;
+      particles.push({
+        x: Math.cos(theta) * radius, y, z: Math.sin(theta) * radius,
+        size: .65 + Math.random() * 1.15, seed: Math.random() * Math.PI * 2
+      });
+    }
+  }
+  function drawOrbState() {
+    if (!orbCanvas) return;
+    orbCanvas.dataset.state = currentState;
+  }
+  function drawOrb(now) {
+    if (!orbCtx || !orbCanvas || overlay.hidden) { animationFrame = 0; return; }
+    const rect = orbCanvas.getBoundingClientRect(), w = rect.width, h = rect.height;
+    orbCtx.clearRect(0, 0, w, h);
+    const cx = w / 2, cy = h / 2, base = Math.min(w, h) * .34;
+    const speed = currentState === "listening" ? .00065 : currentState === "speaking" ? .00048 : .00022;
+    const rot = now * speed, pulse = currentState === "speaking" ? 1 + .10 * Math.sin(now * .006) : currentState === "listening" ? 1 + .07 * Math.sin(now * .004) : 1 + .025 * Math.sin(now * .001);
+    const projected = [];
+    for (const p of particles) {
+      const x = p.x * Math.cos(rot) - p.z * Math.sin(rot);
+      const z = p.x * Math.sin(rot) + p.z * Math.cos(rot);
+      const depth = 1 / (1.65 - z * .42);
+      projected.push({ x: cx + x * base * pulse * depth, y: cy + p.y * base * pulse * depth, z, size: p.size, seed: p.seed });
+    }
+    orbCtx.save();
+    orbCtx.globalCompositeOperation = "lighter";
+    for (const p of projected) {
+      const front = (p.z + 1) / 2;
+      const alpha = (.24 + front * .7) * (.78 + .22 * Math.sin(now * .0015 + p.seed));
+      orbCtx.globalAlpha = alpha;
+      orbCtx.fillStyle = front > .55 ? "#65dfff" : "#168cff";
+      orbCtx.shadowBlur = 3 + front * 3;
+      orbCtx.shadowColor = "#159dff";
+      orbCtx.beginPath();
+      orbCtx.arc(p.x, p.y, p.size * (.65 + front * .45), 0, Math.PI * 2);
+      orbCtx.fill();
+    }
+    orbCtx.restore();
+    animationFrame = reducedMotion ? 0 : requestAnimationFrame(drawOrb);
+  }
+  function startOrbAnimation() {
+    if (animationFrame) return;
+    drawOrb(performance.now());
+  }
+
+  function stopRecognition() {
+    const active = recognition;
+    recognition = null;
+    if (active) {
+      active.onresult = active.onerror = active.onend = null;
+      try { active.stop(); } catch (_) {}
+    }
+  }
+
+  function toggleListening() {
+    if (busy) return;
+    if (currentState === "speaking") {
+      window.speechSynthesis?.cancel();
+      speaking = false;
+      setState("idle", "Pronto per parlare");
+      return;
+    }
+    if (recording) {
+      if (recognition) {
+        setState("thinking", " ");
+        try { recognition.stop(); } catch (_) {}
+      } else if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        setState("thinking", " ");
+        try { mediaRecorder.stop(); } catch (_) {}
+      }
+      return;
+    }
+    let accepted = false;
+    try { accepted = localStorage.getItem(CONSENT_KEY) === "accepted"; } catch (_) {}
+    if (!accepted) { consentLayer.hidden = false; return; }
+    startListening();
+  }
+
+  async function startMediaRecorderListening() {
+    if (busy || recording) return;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setState("error", "Questo browser non permette la registrazione vocale. Verifica i permessi del microfono.");
+      return;
+    }
+    if (!window.EnclaveAIForVoice?.transcribe) {
+      setState("error", "Trascrizione mobile non disponibile in questa versione.");
+      return;
+    }
+    const token = ++session;
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      if (token !== session || overlay.hidden) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+        return;
+      }
+      const mimeCandidates = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
+      const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported?.(type)) || "";
+      mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType, audioBitsPerSecond: 32000 }) : new MediaRecorder(mediaStream);
+      mediaChunks = [];
+      recording = true;
+      speaking = false;
+      setState("listening", " ");
+      mediaRecorder.ondataavailable = event => {
+        if (event.data?.size) mediaChunks.push(event.data);
+      };
+      mediaRecorder.onerror = event => {
+        console.warn("[EnclaveVoice] MediaRecorder error:", event.error || event);
+        if (token === session) setState("error", "Errore durante la registrazione. Riprova.");
+      };
+      mediaRecorder.onstop = async () => {
+        const recorder = mediaRecorder;
+        mediaRecorder = null;
+        if (recordingTimer) clearTimeout(recordingTimer);
+        recordingTimer = null;
+        const chunks = mediaChunks;
+        mediaChunks = [];
+        const blob = new Blob(chunks, { type: recorder?.mimeType || mimeType || "audio/mp4" });
+        mediaStream?.getTracks().forEach(track => track.stop());
+        mediaStream = null;
+        recording = false;
+        if (token !== session || overlay.hidden) return;
+        if (blob.size < 256) {
+          setState("error", "Non ho ricevuto audio. Riprova.");
+          return;
+        }
+        try {
+          setState("thinking", " ");
+          const extension = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
+          const transcript = await window.EnclaveAIForVoice.transcribe(blob, "enclave-voice." + extension);
+          if (token !== session) return;
+          const command = normalize(transcript);
+          if (!command) throw new Error("Non ho riconosciuto parole nell'audio.");
+          await runCommand(command, token);
+        } catch (error) {
+          if (token === session) {
+            console.warn("[EnclaveVoice] mobile transcription:", error);
+            setState("error", error?.message || "Non sono riuscito a trascrivere l'audio.");
+          }
+        }
+      };
+      mediaRecorder.start(150);
+      // Limite di sicurezza: evita che il microfono resti aperto indefinitamente.
+      recordingTimer = setTimeout(() => {
+        if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+      }, 20000);
+    } catch (error) {
+      recording = false;
+      mediaStream?.getTracks().forEach(track => track.stop());
+      mediaStream = null;
+      console.warn("[EnclaveVoice] mobile microphone:", error);
+      const message = error?.name === "NotAllowedError"
+        ? "Permesso microfono negato. Abilitalo nelle impostazioni del browser."
+        : "Non riesco ad avviare il microfono su questo dispositivo.";
+      setState("error", message);
+    }
+  }
+
+  function startListening() {
+    if (busy) return;
+    if (!window.EnclaveAIForVoice?.isAuthenticated()) { setState("error", "Accedi a Enclave con un account verificato."); return; }
+    // Su dispositivi touch preferiamo la registrazione nativa: Web Speech può
+    // risultare assente o instabile su Safari/iOS anche quando espone il prefisso webkit.
+    if (!SpeechRecognition || window.matchMedia("(pointer: coarse)").matches) {
+      startMediaRecorderListening();
+      return;
+    }
+    if (!window.EnclaveAIForVoice?.isAuthenticated()) { setState("error", "Accedi a Enclave con un account verificato."); return; }
+    stopRecognition();
+    window.speechSynthesis?.cancel();
+    const token = ++session;
+    const instance = new SpeechRecognition();
+    recognition = instance;
+    instance.lang = "it-IT";
+    instance.continuous = false;
+    instance.interimResults = true;
+    instance.maxAlternatives = 1;
+    let finalText = "";
+    recording = true;
+    speaking = false;
+    setState("listening", " ");
+    transcriptNode.textContent = "Parla pure.";
+    instance.onresult = event => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const phrase = event.results[i][0]?.transcript || "";
+        if (event.results[i].isFinal) finalText += " " + phrase;
+        else interim += phrase;
+      }
+      const visible = (finalText + " " + interim).trim();
+      if (visible) transcriptNode.textContent = visible;
+    };
+    instance.onerror = event => {
+      if (token !== session) return;
+      recording = false;
+      const message = event.error === "not-allowed" || event.error === "service-not-allowed"
+        ? "Permesso microfono negato. Controlla le autorizzazioni del browser."
+        : event.error === "no-speech" ? "Non ho sentito nulla. Riprova."
+        : "Problema con il microfono: " + event.error;
+      setState("error", message);
+    };
+    instance.onend = () => {
+      if (token !== session) return;
+      if (recognition === instance) recognition = null;
+      recording = false;
+      const command = normalize(finalText);
+      if (command) runCommand(command, token);
+      else if (currentState !== "error") setState("idle", "Non ho ricevuto una richiesta. Riprova.");
+    };
+    try { instance.start(); }
+    catch (error) {
+      recording = false;
+      setState("error", "Non riesco ad avviare il microfono. Riprova.");
+      console.warn("[EnclaveVoice] microphone start:", error);
+    }
+  }
+
+  async function runCommand(command, token) {
+    if (token !== session || busy) return;
+    busy = true;
+    setState("thinking", " ");
+    try {
+      if (!window.EnclaveAIForVoice?.isAuthenticated()) throw new Error("La sessione Enclave non è attiva. Accedi di nuovo.");
+      history.push({ role: "user", content: command });
+      history = history.slice(-12);
+      const result = await window.EnclaveAIForVoice.chat(history);
+      if (token !== session) return;
+      const answer = String(result?.answer || "").trim();
+      if (!answer) throw new Error("EnclaveAI non ha restituito una risposta.");
+      history.push({ role: "assistant", content: answer });
+      history = history.slice(-12);
+      transcriptNode.textContent = "";
+      speak(answer, token);
+    } catch (error) {
+      if (token === session) setState("error", error?.message || "Non riesco a completare la richiesta.");
+    } finally {
+      busy = false;
+    }
+  }
+
+  function speak(text, token) {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      setState("error", "La sintesi vocale non è supportata da questo browser.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "it-IT";
+    const italianVoice = window.speechSynthesis.getVoices().find(voice => /^it(-|_)/i.test(voice.lang));
+    if (italianVoice) utterance.voice = italianVoice;
+    utterance.rate = 1.02;
+    utterance.pitch = 1;
+    utterance.onstart = () => { if (token === session) { speaking = true; setState("speaking", " "); } };
+    utterance.onend = () => { if (token === session) { speaking = false; setState("idle", " "); } };
+    utterance.onerror = event => {
+      if (token === session) {
+        speaking = false;
+        console.warn("[EnclaveVoice] TTS error:", event.error);
+        setState("error", "Non riesco a riprodurre la voce. Controlla l'audio del browser.");
+      }
+    };
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+    window.speechSynthesis.resume();
+  }
+
+  function open(options = {}) {
+    createUI();
+    createFloatingButton();
+    overlay.hidden = false;
+    setState("idle", "Pronto per parlare");
+    if (!window.EnclaveAIForVoice?.isAuthenticated()) {
+      setState("error", "Accedi a Enclave con un account verificato per usare EnclaveVoice.");
+      return;
+    }
+    if (options.autoStart) {
+      let accepted = false;
+      try { accepted = localStorage.getItem(CONSENT_KEY) === "accepted"; } catch (_) {}
+      if (accepted) startListening();
+      else consentLayer.hidden = false;
+    }
+    if (!animationFrame && !reducedMotion) startOrbAnimation();
+  }
+
+  function close() {
+    session++;
+    stopRecognition();
+    if (recordingTimer) clearTimeout(recordingTimer);
+    recordingTimer = null;
+    if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
+    mediaRecorder = null;
+    mediaStream?.getTracks().forEach(track => track.stop());
+    mediaStream = null;
+    mediaChunks = [];
+    recording = busy = speaking = false;
+    window.speechSynthesis?.cancel();
+    if (overlay) overlay.hidden = true;
+    if (animationFrame) { cancelAnimationFrame(animationFrame); animationFrame = 0; }
+    document.dispatchEvent(new CustomEvent("enclave:voice-closed"));
+  }
+
+  onAuthStateChanged(auth, user => {
+    if (!user && overlay && !overlay.hidden) {
+      session++;
+      stopRecognition();
+      window.speechSynthesis?.cancel();
+      recording = busy = speaking = false;
+      setState("error", "Sessione terminata. Accedi di nuovo.");
+    }
+  });
+  window.addEventListener("resize", () => {
+    if (floatingButton && userMovedFloat && floatingButton.style.left) {
+      const rect = floatingButton.getBoundingClientRect(), size = floatingButton.offsetWidth;
+      floatingButton.style.left = clamp(rect.left, 8, innerWidth - size - 8) + "px";
+      floatingButton.style.top = clamp(rect.top, 8, innerHeight - size - 8) + "px";
+    }
+    resizeOrb();
+  });
+  window.addEventListener("pagehide", () => {
+    session++;
+    stopRecognition();
+    if (recordingTimer) clearTimeout(recordingTimer);
+    recordingTimer = null;
+    if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
+    mediaRecorder = null;
+    mediaStream?.getTracks().forEach(track => track.stop());
+    mediaStream = null;
+    mediaChunks = [];
+    window.speechSynthesis?.cancel();
+  });
+
+  window.EnclaveVoice = Object.freeze({ open, close, isActive: () => recording || busy || speaking });
+  createFloatingButton();
+})();

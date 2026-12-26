@@ -15,6 +15,7 @@
     <button class="future-hub-branch" type="button" data-direction="left" data-target="chat">CHAT</button>
     <button class="future-hub-branch" type="button" data-direction="right" data-target="settings">IMPOSTAZIONI</button>
     <button class="future-hub-branch" type="button" data-direction="bottom" data-target="ai">ENCLAVEAI</button>
+    <button class="future-hub-branch" type="button" data-direction="voice" data-target="voice">ENCLAVEVOICE</button>
     <div class="future-hub-caption">ENCLAVE · FUTURE INTERFACE</div>`;
   document.body.appendChild(hub);
 
@@ -654,6 +655,14 @@
     }
     restoreSearch();
     hub.classList.remove("is-searching");
+    if (target === "voice") {
+      futureDestination = "voice";
+      hub.classList.remove("is-active");
+      hub.classList.add("is-routing");
+      startAnimation("routing");
+      window.setTimeout(() => window.EnclaveVoice?.open({ autoStart: true }), 180);
+      return;
+    }
     // Each destination exits the hub before opening its existing Enclave view.
     if (target === "settings") {
       futureDestination = "settings";
@@ -680,10 +689,29 @@
       }
     }, 180);
   }
+  // La sfera centrale è l'accesso vocale in FUTURE: un tap sul nucleo apre
+  // EnclaveVoice e avvia una singola acquisizione, senza wake word né ascolto continuo.
+  hub.addEventListener("click", event => {
+    if (event.target.closest(".future-hub-branch, .future-search-dock, button, input, textarea, select")) return;
+    const rect = hub.getBoundingClientRect();
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const radius = Math.min(rect.width, rect.height) * (rect.width < 700 ? .185 : .205);
+    if (dx * dx + dy * dy <= radius * radius * .72) routeAway("voice");
+  });
   hub.querySelectorAll(".future-hub-branch").forEach(button => {
     button.addEventListener("click", () => routeAway(button.dataset.target));
   });
-  returnButton.addEventListener("click", () => showHub(false));
+  returnButton.addEventListener("click", () => {
+    if (futureDestination === "voice") window.EnclaveVoice?.close();
+    else showHub(false);
+  });
+  document.addEventListener("enclave:voice-closed", () => {
+    if (futureDestination === "voice") {
+      futureDestination = null;
+      showHub(false);
+    }
+  });
   searchResults?.addEventListener("click", event => {
     const result = event.target.closest(".search-result, .user-result");
     if (!result || !hub.classList.contains("is-searching")) return;

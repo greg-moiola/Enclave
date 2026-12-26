@@ -1,0 +1,79 @@
+/* ENCLAVEVOICE — floating entry point + focused voice panel. */
+.enclave-voice-float[hidden], .enclave-voice-overlay[hidden], .enclave-voice-consent[hidden] { display:none !important; }
+.enclave-voice-float {
+  position:fixed; z-index:10020; right:max(22px,env(safe-area-inset-right)); bottom:max(22px,env(safe-area-inset-bottom));
+  width:60px; height:60px; display:grid; place-items:center; padding:0;
+  border:1px solid color-mix(in srgb,var(--enclave-ai-accent-light,#7edcff) 72%,white 28%); border-radius:50%;
+  background:linear-gradient(145deg,var(--enclave-ai-accent-light,#168fff) 0%,var(--enclave-ai-accent,#0863d7) 55%,var(--enclave-ai-accent-dark,#063b9d) 100%);
+  box-shadow:0 0 22px color-mix(in srgb,var(--enclave-ai-accent,#168fff) 42%,transparent),inset 0 1px 5px rgba(255,255,255,.28),0 3px 12px rgba(0,0,0,.28);
+  cursor:grab; touch-action:none; -webkit-tap-highlight-color:transparent;
+  transition:transform .22s ease,box-shadow .22s ease,filter .22s ease;
+}
+.enclave-voice-float:hover { transform:scale(1.055);filter:brightness(1.12);box-shadow:0 0 30px color-mix(in srgb,var(--enclave-ai-accent,#168fff) 52%,transparent),inset 0 1px 7px rgba(255,255,255,.32); }
+.enclave-voice-float:active { cursor:grabbing; }
+.enclave-voice-float-orb {width:58px;height:58px;display:block;pointer-events:none}
+@keyframes enclaveVoiceFloatOrbit {to{transform:rotate(360deg) translateX(2px) rotate(-360deg)}}
+.enclave-voice-overlay {
+  position:fixed; inset:0; z-index:13000; display:grid; place-items:center;
+  padding:22px; box-sizing:border-box; color:#eaf8ff;
+  background:radial-gradient(ellipse at 50% 43%,rgba(0,105,174,.16),transparent 48%),rgba(1,5,12,.94);
+  backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+}
+.enclave-voice-panel {
+  position:relative; width:min(660px,100%); height:min(760px,calc(100dvh - 44px));
+  min-height:510px; display:flex; flex-direction:column; box-sizing:border-box;
+  overflow:hidden; border:1px solid rgba(81,199,255,.18); border-radius:30px; padding:25px 28px 22px;
+  background:radial-gradient(ellipse at 50% 48%,rgba(0,84,153,.12),transparent 48%),linear-gradient(155deg,rgba(8,20,34,.99),rgba(2,8,17,.99));
+  box-shadow:0 28px 90px rgba(0,0,0,.55),inset 0 1px rgba(255,255,255,.045);
+}
+.enclave-voice-header {display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none}
+.enclave-voice-eyebrow {font:600 9px/1.4 Inter,"Segoe UI",sans-serif;letter-spacing:.28em;color:#69c9ed}
+.enclave-voice-header h2 {margin:7px 0 0;font:500 23px/1.15 Inter,"Segoe UI",sans-serif;letter-spacing:.025em;color:#eaf8ff}
+.enclave-voice-close {width:39px;height:39px;flex:none;border-radius:999px;border:1px solid rgba(119,204,238,.18);background:rgba(95,164,203,.07);color:#c9f1ff;font-size:25px;line-height:1;cursor:pointer}
+.enclave-voice-main {flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 0 0}
+.enclave-voice-orb-wrap {width:min(390px,72vw,48vh);height:min(390px,72vw,48vh);flex:none;display:grid;place-items:center;position:relative}
+.enclave-voice-orb {display:block;width:100%;height:100%;overflow:visible}
+.enclave-voice-orb[data-state="listening"] {filter:drop-shadow(0 0 13px rgba(33,190,255,.34))}
+.enclave-voice-orb[data-state="thinking"] {filter:drop-shadow(0 0 18px rgba(65,126,255,.48))}
+.enclave-voice-orb[data-state="speaking"] {filter:drop-shadow(0 0 22px rgba(41,194,255,.55))}
+.enclave-voice-status {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.enclave-voice-overlay[data-state="error"] .enclave-voice-status {position:static;width:auto;height:auto;margin:8px 0 0;overflow:visible;clip:auto;white-space:normal;color:#ffb7b7;font:500 13px/1.45 Inter,"Segoe UI",sans-serif;text-align:center;max-width:440px}
+.enclave-voice-transcript {width:min(460px,100%);max-height:88px;overflow:auto;margin:10px 0 0;color:rgba(201,226,240,.62);font:13px/1.55 Inter,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+.enclave-voice-footer {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:13px 0 3px;flex:none}
+.enclave-voice-mic {width:62px;height:62px;display:grid;place-items:center;position:relative;overflow:hidden;border:1px solid rgba(91,214,255,.48);border-radius:50%;background:linear-gradient(145deg,#087eb8,#073d70);color:#effcff;box-shadow:0 0 25px rgba(0,157,255,.24),inset 0 1px rgba(255,255,255,.18);cursor:pointer;transition:transform .24s ease,box-shadow .24s ease,background .24s ease}
+.enclave-voice-mic:hover {transform:translateY(-2px);box-shadow:0 0 32px rgba(0,174,255,.34),inset 0 1px rgba(255,255,255,.2)}
+.enclave-voice-mic-glyph {display:grid;place-items:center;transition:opacity .3s ease,transform .42s cubic-bezier(.2,.8,.2,1)}
+.enclave-voice-mic-glyph svg {width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.enclave-voice-dots {position:absolute;display:flex;align-items:center;gap:5px;opacity:0;transform:scale(.45);transition:opacity .32s ease,transform .42s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.enclave-voice-dots i {width:6px;height:6px;border-radius:50%;background:#eafaff;animation:enclaveVoiceDot 1s ease-in-out infinite}
+.enclave-voice-dots i:nth-child(2) {animation-delay:.14s}
+.enclave-voice-dots i:nth-child(3) {animation-delay:.28s}
+.enclave-voice-mic.is-listening {background:linear-gradient(145deg,#0b9ab2,#075078);box-shadow:0 0 30px rgba(39,225,255,.4)}
+.enclave-voice-mic.is-listening .enclave-voice-mic-glyph {animation:enclaveVoiceMicBounce .72s ease-in-out infinite}
+.enclave-voice-mic.is-thinking .enclave-voice-mic-glyph {opacity:0;transform:scale(.35) rotate(-35deg)}
+.enclave-voice-mic.is-thinking .enclave-voice-dots {opacity:1;transform:scale(1)}
+.enclave-voice-mic.is-speaking .enclave-voice-mic-glyph {animation:enclaveVoiceMicPulse 1.1s ease-in-out infinite}
+.enclave-voice-mic.is-speaking {box-shadow:0 0 28px rgba(39,194,255,.36)}
+@keyframes enclaveVoiceMicBounce {0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-5px) rotate(-7deg)}70%{transform:translateY(1px) rotate(5deg)}}
+@keyframes enclaveVoiceMicPulse {0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+@keyframes enclaveVoiceDot {0%,80%,100%{transform:translateY(0);opacity:.45}40%{transform:translateY(-5px);opacity:1}}
+.enclave-voice-hint {display:none}
+.enclave-voice-consent {position:absolute;inset:0;z-index:3;display:grid;place-items:center;padding:20px;background:rgba(0,3,9,.78);backdrop-filter:blur(12px)}
+.enclave-voice-consent-card {width:min(470px,100%);box-sizing:border-box;padding:26px;border-radius:22px;border:1px solid rgba(90,199,244,.28);background:#0b1928;box-shadow:0 25px 80px #0009}
+.enclave-voice-consent-card h3 {margin:10px 0 14px;font:500 21px/1.25 Inter,"Segoe UI",sans-serif;color:#eaf8ff}
+.enclave-voice-consent-card p {color:#b8cfdf;font:13px/1.65 Inter,"Segoe UI",sans-serif}
+.enclave-voice-consent-actions {display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:22px}
+.enclave-voice-consent-actions button {min-height:42px;padding:0 16px;border-radius:999px;border:1px solid rgba(93,193,231,.24);background:rgba(42,105,143,.16);color:#dff8ff;font:500 12px Inter,"Segoe UI",sans-serif;cursor:pointer}
+.enclave-voice-consent-accept {background:linear-gradient(110deg,#087bb7,#07558d)!important;border-color:rgba(92,220,255,.55)!important;color:white!important}
+@media(max-width:700px) {
+  .enclave-voice-float {width:60px;height:60px}
+  .enclave-voice-overlay {padding:0;display:block;background:radial-gradient(ellipse at 50% 42%,rgba(0,105,174,.17),transparent 52%),#020812}
+  .enclave-voice-panel {width:100%;height:100dvh;min-height:0;border:0;border-radius:0;padding:max(20px,env(safe-area-inset-top)) 22px max(18px,env(safe-area-inset-bottom));}
+  .enclave-voice-orb-wrap {width:min(84vw,48vh);height:min(84vw,48vh)}
+  .enclave-voice-header h2 {font-size:21px}
+  .enclave-voice-mic {width:66px;height:66px}
+  .enclave-voice-float {width:60px;height:60px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .enclave-voice-float,.enclave-voice-mic,.enclave-voice-mic-glyph,.enclave-voice-dots {transition:none!important;animation:none!important}
+}

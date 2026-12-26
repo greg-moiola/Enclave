@@ -21,6 +21,7 @@ on:
       - "js/enclave-ai-runtime.js"
       - "js/script.js"
       - "js/tests/enclave-ai-runtime.test.mjs"
+      - "js/enclave-voice.js"
       - "workers/enclave-ai-engine/worker.js"
       - "workers/enclave-ai-engine/worker.test.mjs"
 
@@ -55,3 +56,4 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('workers/enclave-ai-engine/wrangler.jsonc', 'utf8'))"
           node --input-type=module --check < js/legal-consent.js
           node --input-type=module --check < js/future-mode.js
+          node --input-type=module --check < js/enclave-voice.js
