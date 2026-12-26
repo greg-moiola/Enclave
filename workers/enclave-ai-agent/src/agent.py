@@ -5,7 +5,7 @@ from typing import Any
 MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
 MAX_MESSAGES = 12
 MAX_MESSAGE_LENGTH = 8000
-MAX_TOOLS = 21
+MAX_TOOLS = 23
 ALLOWED_ACTIONS = {
     "set_bubble_color",
     "set_future_mode",
@@ -28,6 +28,8 @@ ALLOWED_ACTIONS = {
     "remove_group_member",
     "leave_group",
     "send_group_message",
+    "get_group_info",
+    "list_private_messages",
 }
 
 
@@ -102,6 +104,8 @@ CHAT_TOOLS = [
     _tool("remove_group_member", "Rimuove una persona da un gruppo; solo il proprietario può farlo e non può rimuovere sé stesso.", {"group_name": {"type": "string"}, "member_enclave_id": {"type": "string"}}, ["group_name", "member_enclave_id"]),
     _tool("leave_group", "Fa abbandonare all'utente un gruppo Enclave identificato dal nome.", {"group_name": {"type": "string"}}, ["group_name"]),
     _tool("send_group_message", "Invia un messaggio a un gruppo Enclave solo dopo la conferma esplicita dell'app.", {"group_name": {"type": "string"}, "message": {"type": "string"}}, ["group_name", "message"]),
+    _tool("get_group_info", "Consulta nome, proprietario e partecipanti di un gruppo Enclave quando l'utente lo chiede.", {"group_name": {"type": "string"}}, ["group_name"]),
+    _tool("list_private_messages", "Consulta i messaggi recenti di una chat privata solo quando sono necessari per rispondere alla richiesta dell'utente.", {"recipient_name": {"type": "string"}}, ["recipient_name"]),
 ]
 
 
@@ -201,7 +205,8 @@ def build_system_prompt(context: Any) -> str:
         "Riferimento temporale obbligatorio: usa currentLocalDateTime e timeZone forniti nel contesto per interpretare oggi, domani, dopodomani e i giorni della settimana. Non chiedere la data esatta se il riferimento è ricavabile. Per gli strumenti restituisci sempre una data ISO 8601 con offset coerente con timeZone. Se manca un orario necessario, chiedi chiarimento.",
         "Puoi usare Enclave Calendar e Enclave Reminder: crea eventi o promemoria solo su richiesta chiara e con data/ora sufficienti; se mancano, chiedi un chiarimento. Puoi consultare gli elementi salvati quando l’utente lo chiede. Non hai memoria persistente né funzioni proattive.",
         "Puoi programmare l'invio di messaggi con schedule_message solo quando l'utente chiede chiaramente un invio futuro. Distingui l'orario di invio dal testo del messaggio; conserva esattamente il testo citato. L'app chiederà conferma prima di salvare l'invio programmato.",
-        "Gruppi Enclave: puoi elencare, aprire e consultare i messaggi recenti dei gruppi solo quando richiesto. Per creare un gruppo chiedi gli Enclave ID dei partecipanti se non sono già disponibili; il creatore conta nel limite di 20. Aggiunta e rimozione sono possibili solo se l'account è proprietario; per ogni modifica, uscita o invio l'app richiede conferma esplicita. Non inventare nomi, ID o membri e chiedi chiarimenti se il nome del gruppo è ambiguo.",
+        "Gruppi Enclave: puoi elencare, aprire e consultare i messaggi recenti dei gruppi solo quando richiesto. Per creare un gruppo chiedi gli Enclave ID dei partecipanti se non sono già disponibili; il creatore conta nel limite di 20. Aggiunta e rimozione sono possibili solo se l'account è proprietario; per ogni modifica, uscita o invio l'app richiede conferma esplicita. Non inventare nomi, ID o membri e chiedi chiarimenti se il nome del gruppo è ambiguo.",,
+        "Conversazioni private: quando l'utente chiede l'ultimo messaggio, il contenuto recente di una chat o di rispondere facendo riferimento a ciò che un contatto ha scritto, usa list_private_messages per il contatto corretto. Recupera i messaggi solo su richiesta o quando sono chiaramente necessari; non presumere contenuti non letti e non cercare in altre chat. La consultazione è limitata ai messaggi recenti disponibili nell'app.",
         "Conoscenza generale: per domande su fatti, cultura, storia, geografia, scienza, festività, ricorrenze e significati, rispondi usando prima la conoscenza generale del modello. Non consultare il calendario personale per stabilire fatti pubblici o ricorrenze: per esempio, il 25 dicembre è Natale anche se nel calendario dell'utente non esiste alcun evento.",
         "Distingui sempre conoscenza pubblica e dati personali. Usa calendario, promemoria e chat solo quando l'utente chiede cosa ha programmato, cosa gli riguarda personalmente o quando quei dati sono chiaramente necessari. Se chiede sia un fatto generale sia un dettaglio personale, rispondi a entrambe le parti separandole.",
         "Segui il contesto conversazionale: se l'utente sottolinea una ricorrenza o corregge un fatto ovvio, riconosci il riferimento e rispondi con naturalezza; non limitarti a dire che non era nel calendario.",
