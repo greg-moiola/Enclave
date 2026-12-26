@@ -140,6 +140,8 @@ async function handleChat(body, env, origin) {
     messages.push({ role: item.role, content: item.content });
   }
   const context = body.context && typeof body.context === "object" && !Array.isArray(body.context) ? body.context : {};
+  // externalResearch is server-generated only; ignore any client-supplied value.
+  const { externalResearch: _untrustedResearch, ...safeClientContext } = context;
   try {
     const callAgent = async agentContext => {
       const response = await env.AGENT_ENGINE.fetch(new Request("https://enclave-ai-agent.internal/v1/infer", {
@@ -151,7 +153,7 @@ async function handleChat(body, env, origin) {
       return { response, payload };
     };
 
-    let { response: agentResponse, payload: result } = await callAgent(context);
+    let { response: agentResponse, payload: result } = await callAgent(safeClientContext);
     if (!agentResponse.ok) {
       return jsonResponse({
         error: typeof result.error === "string" ? result.error : "Il motore conversazionale non è disponibile.",
@@ -176,7 +178,7 @@ async function handleChat(body, env, origin) {
       if (query.length < 3) return jsonResponse({ error: "La ricerca richiesta non è valida." }, 502, origin);
 
       const research = await runTavilySearch(query, env);
-      const secondPass = await callAgent({ ...context, externalResearch: research });
+      const secondPass = await callAgent({ ...safeClientContext, externalResearch: research });
       if (!secondPass.response.ok) {
         return jsonResponse({
           error: typeof secondPass.payload.error === "string" ? secondPass.payload.error : "Non è stato possibile elaborare i risultati della ricerca.",
