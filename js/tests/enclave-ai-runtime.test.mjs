@@ -72,7 +72,6 @@ test("replans after a failed step and can safely complete a separate objective",
             { name: "open_chat", args: { recipient_name: "Luca" } },
             { name: "set_bubble_color", args: { color: "Rosso" } }
         ] },
-        { actions: [{ name: "set_bubble_color", args: { color: "Rosso" } }] },
         { answer: "Non sono riuscito ad aprire la chat con Luca, ma ho cambiato il colore delle bolle in rosso." }
     ];
     const runtime = createEnclaveAIRuntime({
@@ -93,9 +92,42 @@ test("replans after a failed step and can safely complete a separate objective",
     assert.equal(opened, 1);
     assert.equal(color, "Rosso");
     assert.equal(result.actionsExecuted, 1);
-    assert.equal(receivedMessages.length, 3);
+    assert.equal(receivedMessages.length, 2);
     assert.match(JSON.stringify(receivedMessages[1]), /Chat temporaneamente non raggiungibile/);
     assert.match(result.answer, /non sono riuscito ad aprire/i);
+});
+
+test("completes independent actions even when another action needs clarification", async () => {
+    let color = "Blu";
+    let openAttempts = 0;
+    const plans = [
+        { actions: [
+            { name: "open_chat", args: { recipient_name: "Marco" } },
+            { name: "set_bubble_color", args: { color: "Rosso" } }
+        ] },
+        { answer: "Non trovo Marco tra i tuoi contatti, quindi non ho aperto la chat. Ho comunque cambiato il colore delle bolle in rosso." }
+    ];
+    const runtime = createEnclaveAIRuntime({
+        workerUrl: "https://example.test",
+        getIdToken: async () => "token",
+        getContext: async () => ({ contacts: [] }),
+        actions: {
+            openChatByUid: async () => { openAttempts++; },
+            setBubbleColor: async value => { color = value; return value; },
+            getBubbleColorName: () => color
+        },
+        fetchImpl: async () => response(plans.shift())
+    });
+    const result = await runtime.chat([{
+        role: "user",
+        content: "Apri la chat con Marco e cambia le bolle in rosse."
+    }]);
+    assert.equal(openAttempts, 0);
+    assert.equal(color, "Rosso");
+    assert.equal(result.actionsExecuted, 1);
+    assert.equal(result.status, "clarification_required");
+    assert.match(result.answer, /Marco/i);
+    assert.match(result.answer, /rosso/i);
 });
 
 test("does not retry a message send when the first attempt has an uncertain outcome", async () => {

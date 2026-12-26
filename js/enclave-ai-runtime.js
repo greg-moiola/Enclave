@@ -211,7 +211,10 @@ export function createEnclaveAIRuntime({
             if (action.name === "list_private_messages") {
                 const recipientName = String(args.recipient_name || "").trim();
                 const resolved = resolveContact(recipientName, Array.isArray(context.contacts) ? context.contacts : []);
-                if (!resolved.contact) return { ok: false, clarification: true, message: resolved.error };
+                if (!resolved.contact) {
+                    activityStatus = "failed";
+                    return { ok: false, clarification: true, message: resolved.error };
+                }
                 if (typeof actions.listPrivateMessages !== "function") throw new Error("Consultazione chat private non disponibile.");
                 const items = await actions.listPrivateMessages({
                     contactUid: resolved.contact.uid,
@@ -331,7 +334,10 @@ export function createEnclaveAIRuntime({
 
             const recipientName = String(args.recipient_name || "").trim();
             const resolved = resolveContact(recipientName, Array.isArray(context.contacts) ? context.contacts : []);
-            if (!resolved.contact) return { ok: false, clarification: true, message: resolved.error };
+            if (!resolved.contact) {
+                activityStatus = "failed";
+                return { ok: false, clarification: true, message: resolved.error };
+            }
             const contact = resolved.contact;
 
             if (action.name === "open_chat") {
@@ -402,6 +408,7 @@ export function createEnclaveAIRuntime({
             let actionsExecuted = 0;
             let researchPerformed = false;
             let lastOutcomes = [];
+            let needsClarification = false;
             const actionResults = new Map();
             const maxPlanningRounds = 3;
 
@@ -420,13 +427,13 @@ export function createEnclaveAIRuntime({
                             : lastOutcomes.map(item => item.message).filter(Boolean).join("\n"),
                         actionsExecuted,
                         researchPerformed,
-                        status: "completed"
+                        status: needsClarification ? "clarification_required" : "completed"
                     };
                 }
 
                 const context = await getContext();
                 lastOutcomes = [];
-                let failedAt = -1;
+                let hasUnresolvedOutcome = false;
                 let reusedCachedAction = false;
                 let attemptedNewAction = false;
                 for (let index = 0; index < proposed.length; index++) {
@@ -450,16 +457,9 @@ export function createEnclaveAIRuntime({
                     }
                     lastOutcomes.push(outcome);
                     if (outcome.message) onActivity({ type: "partial-outcome", text: outcome.message });
-                    if (outcome.clarification) {
-                        return { answer: outcome.message, actionsExecuted, status: "clarification_required" };
-                    }
-                    if (outcome.cancelled) {
-                        return { answer: outcome.message, actionsExecuted, status: "completed" };
-                    }
-                    if (!outcome.ok) {
-                        failedAt = index;
-                        break;
-                    }
+                    if (outcome.clarification) needsClarification = true;
+                    if (outcome.cancelled) continue;
+                    if (!outcome.ok) hasUnresolvedOutcome = true;
                 }
 
                 // If the planner only repeats already successful work, stop instead of
@@ -475,22 +475,8 @@ export function createEnclaveAIRuntime({
                     };
                 }
 
-                if (failedAt >= 0) {
-                    const skippedActions = proposed.slice(failedAt + 1);
-                    for (const skipped of skippedActions) {
-                        const message = "Non eseguita perché un passaggio precedente non è riuscito.";
-                        lastOutcomes.push({ ok: false, skipped: true, name: skipped.name, message });
-                        onActivity({
-                            type: "activity",
-                            id: skipped.name,
-                            label: "Non eseguita: passaggio precedente non riuscito.",
-                            status: "failed"
-                        });
-                    }
-                }
-
-                const recoveryGuidance = failedAt >= 0
-                    ? "Una o più operazioni sono fallite. Fermati e rivaluta l'obiettivo: puoi proporre soltanto un'alternativa supportata e sicura oppure spiegare il blocco e chiedere un chiarimento. Non ripetere le azioni già completate; non ripetere la stessa azione fallita. Se l'esito di un invio o di una scrittura è incerto, non tentare un nuovo invio: comunica che non puoi verificarne l'esito. Le azioni successive saltate non sono state eseguite."
+                const recoveryGuidance = hasUnresolvedOutcome
+                    ? "Una o più operazioni non sono riuscite o richiedono chiarimento. Non considerare fallita l'intera richiesta: completa e conserva gli esiti di tutte le altre operazioni indipendenti già proposte. Non interrompere automaticamente le operazioni successive solo perché una precedente è fallita. Evita soltanto un'azione che dipende direttamente da un prerequisito non riuscito (per esempio inviare un messaggio a un gruppo che non è stato creato). Non ripetere azioni già completate o la stessa azione fallita. Se l'esito di un invio o di una scrittura è incerto, non ritentare: comunica che non puoi verificarne l'esito. Nella risposta finale distingui i successi dai blocchi e chiedi un chiarimento mirato soltanto per questi ultimi."
                     : "Le operazioni indicate sono state completate. Formula una risposta finale veritiera e naturale senza ripeterle.";
                 messages = [
                     ...messages,
@@ -506,7 +492,7 @@ export function createEnclaveAIRuntime({
                     "Ho completato i passaggi disponibili, ma non ho ricevuto una risposta finale.",
                 actionsExecuted,
                 researchPerformed,
-                status: "completed"
+                status: needsClarification ? "clarification_required" : "completed"
             };
         }
     });

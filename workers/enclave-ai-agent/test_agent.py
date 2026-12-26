@@ -27,7 +27,8 @@ class AgentEngineTests(unittest.TestCase):
     def test_agent_replans_safely_after_action_failure(self):
         prompt = build_system_prompt({})
         self.assertIn("Gestione imprevisti e ripianificazione", prompt)
-        self.assertIn("interrompi i passaggi successivi", prompt)
+        self.assertIn("completa tutte le operazioni indipendenti", prompt)
+        self.assertIn("Non interrompere automaticamente", prompt)
         self.assertIn("Non ripetere azioni già completate", prompt)
         self.assertIn("esito incerto", prompt)
         self.assertIn("Non dichiarare mai riuscita un’operazione", prompt)
