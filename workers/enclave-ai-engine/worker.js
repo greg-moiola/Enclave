@@ -238,6 +238,7 @@ async function handleChat(body, env, origin, onActivity = () => {}) {
     if (!answer && !actions.length) {
       return jsonResponse({ error: "Il motore conversazionale non ha restituito una risposta valida." }, 502, origin);
     }
+    if (answer) onActivity({ type: "partial-answer", text: answer });
     return jsonResponse({ success: true, answer, actions, researchPerformed }, 200, origin);
   } catch (error) {
     console.error("EnclaveAI request failed", {
