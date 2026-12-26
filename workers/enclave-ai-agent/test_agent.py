@@ -24,6 +24,19 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("sistemami un po' le chat", prompt)
         self.assertIn("fai una sola domanda semplice", prompt)
 
+    def test_general_knowledge_is_not_confused_with_personal_calendar(self):
+        prompt = build_system_prompt({})
+        self.assertIn("usa prima la conoscenza generale del modello", prompt)
+        self.assertIn("il 25 dicembre è Natale", prompt)
+        self.assertIn("Non consultare il calendario personale", prompt)
+        self.assertIn("Distingui sempre conoscenza pubblica e dati personali", prompt)
+        self.assertIn("rispondi a entrambe le parti", prompt)
+
+    def test_model_must_not_fake_external_research(self):
+        prompt = build_system_prompt({})
+        self.assertIn("Non fingere di aver effettuato ricerche esterne", prompt)
+        self.assertIn("non puoi verificare", prompt)
+
     def test_context_is_preserved_and_sanitized(self):
         prompt = build_system_prompt({
             "currentBubbleColor": "Blu",
