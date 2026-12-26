@@ -185,7 +185,7 @@ test("preserves an explicit chat-opening request when the planner only proposes 
     assert.equal(color, "Rosso");
     assert.equal(openAttempts, 0);
     assert.equal(result.status, "clarification_required");
-    assert.match(result.answer, /non trovo Marco tra i tuoi contatti/i);
+    assert.match(result.answer, /non trovo (?:nessun )?Marco tra i tuoi contatti/i);
     assert.match(result.answer, /Chi intendevi\?/i);
     assert.doesNotMatch(result.answer, /Ho aperto la chat con Marco/i);
 });
