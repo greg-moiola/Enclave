@@ -9118,17 +9118,17 @@ async function deleteEnclaveAILastPrivateMessage({ contactUid, contactName, expe
         throw new Error("La conversazione richiesta non è una chat privata valida.");
     }
 
-    const latestOwnMessageQuery = query(
+    const ownMessagesQuery = query(
         collection(db, "chats", chatId, "messages"),
-        where("senderId", "==", user.uid),
-        orderBy("createdAt", "desc"),
-        limit(1)
+        where("senderId", "==", user.uid)
     );
     let outcome = null;
     await runTransaction(db, async transaction => {
-        const latestSnapshot = await transaction.get(latestOwnMessageQuery);
-        if (latestSnapshot.empty) throw new Error("Non hai ancora inviato messaggi in questa chat.");
-        const latestMessage = latestSnapshot.docs[0];
+        const ownMessagesSnapshot = await transaction.get(ownMessagesQuery);
+        const latestMessage = ownMessagesSnapshot.docs
+            .slice()
+            .sort((a, b) => (b.data().createdAt?.toMillis?.() || 0) - (a.data().createdAt?.toMillis?.() || 0))[0];
+        if (!latestMessage) throw new Error("Non hai ancora inviato messaggi in questa chat.");
         if (expectedMessageId && latestMessage.id !== expectedMessageId) {
             throw new Error("Il tuo ultimo messaggio è cambiato nel frattempo. Ricontrolla prima di eliminarlo.");
         }
