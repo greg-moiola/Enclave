@@ -11174,6 +11174,11 @@ async function sendEnclaveAIMessage(event) {
             if (report && typing.isConnected) enclaveAIOverlay.querySelector("#enclaveAIMessages").insertBefore(report, typing);
             setEnclaveAINexusStage(activity, "ANALISI COMPLETATA", "NEXUS ha completato l'analisi.", 100);
             activity.classList.add("is-complete");
+            updateEnclaveAIActivity(typing, {
+                id: "nexus_analysis",
+                label: "NEXUS ha completato l'analisi.",
+                status: "completed"
+            });
         }
 
         let requestText = promptText || (hasAttachment ? "Analizza l'allegato selezionato." : "");
