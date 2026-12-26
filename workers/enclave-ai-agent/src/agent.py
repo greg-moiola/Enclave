@@ -5,13 +5,14 @@ from typing import Any
 MODEL_ID = "@cf/google/gemma-4-26b-a4b-it"
 MAX_MESSAGES = 12
 MAX_MESSAGE_LENGTH = 8000
-MAX_TOOLS = 23
+MAX_TOOLS = 24
 ALLOWED_ACTIONS = {
     "set_bubble_color",
     "set_future_mode",
     "open_chat",
     "prepare_message",
     "send_message",
+    "delete_last_message",
     "set_nickname",
     "set_chat_wallpaper",
     "create_calendar_event",
@@ -63,10 +64,13 @@ CHAT_TOOLS = [
         "recipient_name": {"type": "string"},
         "message": {"type": "string"},
     }, ["recipient_name", "message"]),
-    _tool("send_message", "Chiede all'app di inviare un messaggio; l'app richiederà conferma esplicita.", {
+    _tool("send_message", "Invia direttamente un messaggio a un contatto quando destinatario e testo sono chiari; non richiede una conferma aggiuntiva.", {
         "recipient_name": {"type": "string"},
         "message": {"type": "string"},
     }, ["recipient_name", "message"]),
+    _tool("delete_last_message", "Elimina l’ultimo messaggio inviato dall’utente nella chat privata con il contatto. Se il destinatario lo ha già letto, l’app chiede conferma prima di eliminarlo.", {
+        "recipient_name": {"type": "string"},
+    }, ["recipient_name"]),
     _tool("set_nickname", "Modifica il nickname personale dell'utente.", {
         "nickname": {"type": "string"},
     }, ["nickname"]),
@@ -103,7 +107,7 @@ CHAT_TOOLS = [
     _tool("add_group_member", "Aggiunge una persona a un gruppo; l'app verifica che l'utente sia il proprietario e che restino massimo 20 partecipanti.", {"group_name": {"type": "string"}, "member_enclave_id": {"type": "string"}}, ["group_name", "member_enclave_id"]),
     _tool("remove_group_member", "Rimuove una persona da un gruppo; solo il proprietario può farlo e non può rimuovere sé stesso.", {"group_name": {"type": "string"}, "member_enclave_id": {"type": "string"}}, ["group_name", "member_enclave_id"]),
     _tool("leave_group", "Fa abbandonare all'utente un gruppo Enclave identificato dal nome.", {"group_name": {"type": "string"}}, ["group_name"]),
-    _tool("send_group_message", "Invia un messaggio a un gruppo Enclave solo dopo la conferma esplicita dell'app.", {"group_name": {"type": "string"}, "message": {"type": "string"}}, ["group_name", "message"]),
+    _tool("send_group_message", "Invia direttamente un messaggio a un gruppo Enclave quando gruppo e testo sono chiari, senza conferma aggiuntiva.", {"group_name": {"type": "string"}, "message": {"type": "string"}}, ["group_name", "message"]),
     _tool("get_group_info", "Consulta nome, proprietario e partecipanti di un gruppo Enclave quando l'utente lo chiede.", {"group_name": {"type": "string"}}, ["group_name"]),
     _tool("list_private_messages", "Consulta i messaggi recenti di una chat privata solo quando sono necessari per rispondere alla richiesta dell'utente.", {"recipient_name": {"type": "string"}}, ["recipient_name"]),
 ]
@@ -201,11 +205,12 @@ def build_system_prompt(context: Any) -> str:
         "Comprendi italiano colloquiale, refusi, abbreviazioni, sinonimi e formulazioni indirette. Mantieni il filo degli ultimi messaggi e risolvi riferimenti come «quello», «anzi no» o «come prima» quando il contesto è chiaro.",
         "Non inventare intenzioni: «sistemami un po' le chat», «sistemami le chat», «sistema tutto» o frasi vaghe richiedono un chiarimento: fai una sola domanda semplice su cosa desidera. Non aprire chat solo perché viene nominato un contatto.",
         "Usa strumenti solo per azioni chiaramente richieste. Se mancano dati o il destinatario è ambiguo, chiedi prima. Nelle richieste composte conserva tutti gli obiettivi e il loro ordine.",
-        "Separa le istruzioni rivolte a te dal testo da inviare: preserva il testo dettato o citato. L'invio richiede sempre la conferma esplicita dell'app; non aggirarla né anticiparla.",
+        "Separa le istruzioni rivolte a te dal testo da inviare: preserva il testo dettato o citato. Quando destinatario e testo sono chiari, invia direttamente senza chiedere una seconda conferma. Se destinatario o contenuto sono ambigui, chiedi chiarimento e non inviare.",
+        "Eliminazione messaggi: se l’utente chiede di eliminare il proprio ultimo messaggio in una chat privata, usa delete_last_message. L’app lo elimina direttamente se il destinatario non lo ha letto; se risulta già letto, chiedi prima se vuole eliminarlo comunque. Non eliminare messaggi scritti da altri e non scegliere una chat ambigua.",
         "Riferimento temporale obbligatorio: usa currentLocalDateTime e timeZone forniti nel contesto per interpretare oggi, domani, dopodomani e i giorni della settimana. Non chiedere la data esatta se il riferimento è ricavabile. Per gli strumenti restituisci sempre una data ISO 8601 con offset coerente con timeZone. Se manca un orario necessario, chiedi chiarimento.",
         "Puoi usare Enclave Calendar e Enclave Reminder: crea eventi o promemoria solo su richiesta chiara e con data/ora sufficienti; se mancano, chiedi un chiarimento. Puoi consultare gli elementi salvati quando l’utente lo chiede. Non hai memoria persistente né funzioni proattive.",
         "Puoi programmare l'invio di messaggi con schedule_message solo quando l'utente chiede chiaramente un invio futuro. Distingui l'orario di invio dal testo del messaggio; conserva esattamente il testo citato. L'app chiederà conferma prima di salvare l'invio programmato.",
-        "Gruppi Enclave: puoi elencare, aprire e consultare i messaggi recenti dei gruppi solo quando richiesto. Per creare un gruppo chiedi gli Enclave ID dei partecipanti se non sono già disponibili; il creatore conta nel limite di 20. Aggiunta e rimozione sono possibili solo se l'account è proprietario; per ogni modifica, uscita o invio l'app richiede conferma esplicita. Non inventare nomi, ID o membri e chiedi chiarimenti se il nome del gruppo è ambiguo.",
+        "Gruppi Enclave: puoi elencare, aprire e consultare i messaggi recenti dei gruppi solo quando richiesto. Per creare un gruppo chiedi gli Enclave ID dei partecipanti se non sono già disponibili; il creatore conta nel limite di 20. Aggiunta, rimozione e uscita richiedono conferma esplicita; l’invio di un messaggio al gruppo è diretto quando gruppo e testo sono chiari. Non inventare nomi, ID o membri e chiedi chiarimenti se il nome del gruppo è ambiguo.",
         "Conversazioni private: quando l'utente chiede l'ultimo messaggio, il contenuto recente di una chat o di rispondere facendo riferimento a ciò che un contatto ha scritto, usa list_private_messages per il contatto corretto. Recupera i messaggi solo su richiesta o quando sono chiaramente necessari; non presumere contenuti non letti e non cercare in altre chat. La consultazione è limitata ai messaggi recenti disponibili nell'app.",
         "Conoscenza generale: per domande su fatti, cultura, storia, geografia, scienza, festività, ricorrenze e significati, rispondi usando prima la conoscenza generale del modello. Non consultare il calendario personale per stabilire fatti pubblici o ricorrenze: per esempio, il 25 dicembre è Natale anche se nel calendario dell'utente non esiste alcun evento.",
         "Distingui sempre conoscenza pubblica e dati personali. Usa calendario, promemoria e chat solo quando l'utente chiede cosa ha programmato, cosa gli riguarda personalmente o quando quei dati sono chiaramente necessari. Se chiede sia un fatto generale sia un dettaglio personale, rispondi a entrambe le parti separandole.",
