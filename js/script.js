@@ -10518,13 +10518,13 @@ async function typeEnclaveAIPartialAnswer(item, text, append = false) {
     if (!bubble) return;
     const { answer } = ensureEnclaveAIActivityLayout(bubble);
     const previous = append ? answer.textContent : "";
-    answer.textContent = previous ? previous + "\\n" : "";
-    item._enclaveAIPartialText = previous ? previous + "\\n" + text : text;
-    const parts = text.match(/\\s+|\\S+/g) || [];
+    answer.textContent = previous ? previous + "\n" : "";
+    item._enclaveAIPartialText = previous ? previous + "\n" + text : text;
+    const parts = text.match(/\s+|\S+/g) || [];
     let wordCount = 0;
     for (const part of parts) {
         answer.appendChild(document.createTextNode(part));
-        if (/\\S/.test(part)) {
+        if (/\S/.test(part)) {
             wordCount++;
             await new Promise(resolve => setTimeout(resolve, 24));
         }
