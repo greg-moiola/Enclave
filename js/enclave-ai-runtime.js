@@ -96,10 +96,10 @@ export function createEnclaveAIRuntime({
             while (true) {
                 const { value, done } = await reader.read();
                 buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-                const blocks = buffer.split("\n\n");
+                const blocks = buffer.split(/\r?\n\r?\n/);
                 buffer = blocks.pop() || "";
                 for (const block of blocks) {
-                    const dataLine = block.split("\n").find(line => line.startsWith("data: "));
+                    const dataLine = block.split(/\r?\n/).find(line => line.startsWith("data: "));
                     if (!dataLine) continue;
                     let event;
                     try { event = JSON.parse(dataLine.slice(6)); } catch { continue; }
