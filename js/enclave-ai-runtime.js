@@ -411,6 +411,15 @@ export function createEnclaveAIRuntime({
             let needsClarification = false;
             const actionResults = new Map();
             const maxPlanningRounds = 3;
+            const verifiedOutcomeAnswer = () => {
+                const succeeded = lastOutcomes.filter(item => item.ok && !item.cancelled);
+                const blocked = lastOutcomes.filter(item => !item.ok || item.cancelled);
+                const parts = [];
+                if (succeeded.length) parts.push(succeeded.map(item => item.message).filter(Boolean).join(" "));
+                if (blocked.length) parts.push(blocked.map(item => item.message).filter(Boolean).join(" "));
+                if (needsClarification) parts.push("Quale contatto intendevi?");
+                return parts.join("\n");
+            };
 
             for (let round = 0; round < maxPlanningRounds; round++) {
                 let result;
@@ -445,9 +454,8 @@ export function createEnclaveAIRuntime({
                 }
                 if (!proposed.length) {
                     return {
-                        answer: typeof result.answer === "string" && result.answer.trim()
-                            ? result.answer.trim()
-                            : lastOutcomes.map(item => item.message).filter(Boolean).join("\n"),
+                        answer: lastOutcomes.length ? verifiedOutcomeAnswer() :
+                            (typeof result.answer === "string" ? result.answer.trim() : ""),
                         actionsExecuted,
                         researchPerformed,
                         status: needsClarification ? "clarification_required" : "completed"
@@ -489,9 +497,7 @@ export function createEnclaveAIRuntime({
                 // spending another inference round or risking a duplicate side effect.
                 if (reusedCachedAction && !attemptedNewAction && lastOutcomes.every(item => item.ok)) {
                     return {
-                        answer: typeof result.answer === "string" && result.answer.trim()
-                            ? result.answer.trim()
-                            : lastOutcomes.map(item => item.message).filter(Boolean).join("\n"),
+                        answer: verifiedOutcomeAnswer(),
                         actionsExecuted,
                         researchPerformed,
                         status: "completed"
