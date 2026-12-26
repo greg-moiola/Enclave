@@ -37,6 +37,13 @@ class AgentEngineTests(unittest.TestCase):
         self.assertIn("Non fingere di aver effettuato ricerche esterne", prompt)
         self.assertIn("non puoi verificare", prompt)
 
+    def test_conversational_tone_is_warm_but_not_forced(self):
+        prompt = build_system_prompt({})
+        self.assertIn("Calore conversazionale", prompt)
+        self.assertIn("non esagerare con punti esclamativi o emoji", prompt)
+        self.assertIn("Non simulare sentimenti", prompt)
+        self.assertIn("Evita risposte fredde, burocratiche o da manuale", prompt)
+
     def test_context_is_preserved_and_sanitized(self):
         prompt = build_system_prompt({
             "currentBubbleColor": "Blu",
