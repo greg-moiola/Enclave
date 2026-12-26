@@ -26,6 +26,7 @@ import {
     serverTimestamp,
     arrayUnion,
     arrayRemove,
+    runTransaction,
     orderBy,
     limit
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
@@ -9104,6 +9105,52 @@ async function verifyPrivateMessageByUid(contactUid, expectedText, dispatchResul
     return { verified: true, reference: "firestore:chats/" + chatId + "/messages/" + messageId };
 }
 
+async function deleteEnclaveAILastPrivateMessage({ contactUid, contactName, expectedMessageId = null, allowRead = false }) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    if (!contactUid || contactUid === user.uid) throw new Error("Contatto non valido.");
+    const chatId = createChatId(user.uid, contactUid);
+    const chatSnapshot = await getDoc(doc(db, "chats", chatId));
+    if (!chatSnapshot.exists()) throw new Error("Non esiste una chat privata con " + contactName + ".");
+    const chatData = chatSnapshot.data();
+    if (chatData.type === "group" || !Array.isArray(chatData.participants) ||
+        !chatData.participants.includes(user.uid) || !chatData.participants.includes(contactUid)) {
+        throw new Error("La conversazione richiesta non è una chat privata valida.");
+    }
+
+    const latestOwnMessageQuery = query(
+        collection(db, "chats", chatId, "messages"),
+        where("senderId", "==", user.uid),
+        orderBy("createdAt", "desc"),
+        limit(1)
+    );
+    let outcome = null;
+    await runTransaction(db, async transaction => {
+        const latestSnapshot = await transaction.get(latestOwnMessageQuery);
+        if (latestSnapshot.empty) throw new Error("Non hai ancora inviato messaggi in questa chat.");
+        const latestMessage = latestSnapshot.docs[0];
+        if (expectedMessageId && latestMessage.id !== expectedMessageId) {
+            throw new Error("Il tuo ultimo messaggio è cambiato nel frattempo. Ricontrolla prima di eliminarlo.");
+        }
+        const data = latestMessage.data();
+        if (data.senderId !== user.uid) throw new Error("Puoi eliminare soltanto un messaggio che hai inviato tu.");
+        const wasRead = Array.isArray(data.readBy) && data.readBy.includes(contactUid);
+        if (wasRead && !allowRead) {
+            outcome = { requiresConfirmation: true, messageId: latestMessage.id, text: String(data.text || "") };
+            return;
+        }
+        transaction.delete(latestMessage.ref);
+        outcome = { deleted: true, messageId: latestMessage.id, wasRead };
+    });
+
+    if (!outcome?.deleted) return outcome || { deleted: false };
+    await updateChatLastMessage(chatId);
+    const deletedSnapshot = await getDoc(doc(db, "chats", chatId, "messages", outcome.messageId));
+    if (deletedSnapshot.exists()) throw new Error("L'eliminazione non è stata verificata.");
+    void loadConversations();
+    return outcome;
+}
+
 // Colori delle bolle: stessa tavolozza e stesso salvataggio delle Impostazioni.
 async function setBubbleColorByName(themeName) {
     const user = auth.currentUser;
@@ -11309,6 +11356,7 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
             return { uid, prepared: true };
         },
         sendMessage: (uid, message, idempotencyKey) => sendPrivateMessageByUid(uid, message, idempotencyKey),
+        deleteLastPrivateMessage: deleteEnclaveAILastPrivateMessage,
         setFutureMode: enabled => window.EnclaveFutureMode?.setEnabled(enabled),
         createCalendarEvent: createEnclaveCalendarEvent,
         listCalendarEvents: listEnclaveCalendarEvents,
