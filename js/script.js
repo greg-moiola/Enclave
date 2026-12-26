@@ -10459,10 +10459,10 @@ function renderEnclaveAIText(text) {
 
 const ENCLAVE_AI_ACTIVITY_LABELS = {
     reasoning: "Sto ragionando…", web_search: "Sto cercando sul web…",
-    create_calendar_event: "Sto salvando l'evento…", list_calendar_events: "Sto consultando il calendario…",
-    schedule_reminder: "Sto salvando il promemoria…", list_reminders: "Sto consultando i promemoria…",
+    create_calendar_event: "Sto preparando l'evento…", list_calendar_events: "Sto consultando il calendario…",
+    schedule_reminder: "Sto preparando il promemoria…", list_reminders: "Sto consultando i promemoria…",
     open_chat: "Sto aprendo la chat…", prepare_message: "Sto preparando il messaggio…",
-    send_message: "Sto inviando il messaggio…", schedule_message: "Sto programmando il messaggio…",
+    send_message: "Sto preparando l'invio del messaggio…", schedule_message: "Sto preparando il messaggio programmato…",
     set_bubble_color: "Sto modificando il colore delle bolle…", set_future_mode: "Sto aggiornando la modalità FUTURE…",
     set_nickname: "Sto aggiornando il nickname…", set_chat_wallpaper: "Sto aggiornando lo sfondo della chat…",
     response: "Sto preparando la risposta…"
@@ -10490,8 +10490,9 @@ function updateEnclaveAIActivity(item, event) {
     const { activities } = ensureEnclaveAIActivityLayout(bubble);
     if (!item._enclaveAIActivities) item._enclaveAIActivities = new Map();
     const status = ["queued", "running", "completed", "failed"].includes(event.status) ? event.status : "running";
+    const baseLabel = event.label || ENCLAVE_AI_ACTIVITY_LABELS[event.id] || "Sto elaborando…";
     item._enclaveAIActivities.set(event.id, {
-        label: event.label || ENCLAVE_AI_ACTIVITY_LABELS[event.id] || "Sto elaborando…",
+        label: status === "queued" ? "In attesa · " + baseLabel : baseLabel,
         status
     });
     activities.replaceChildren();
