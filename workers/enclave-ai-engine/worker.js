@@ -336,7 +336,7 @@ function handleChatStream(body, env, origin) {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     start(controller) {
-      const send = payload => controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\\n\\n"));
+      const send = payload => controller.enqueue(encoder.encode("data: " + JSON.stringify(payload) + "\n\n"));
       send({ type: "activity", id: "reasoning", status: "running" });
       Promise.resolve(handleChat(body, env, origin, activity => send({ type: "activity", ...activity })))
         .then(async response => {
