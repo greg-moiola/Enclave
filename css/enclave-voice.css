@@ -77,3 +77,6 @@
 @media(prefers-reduced-motion:reduce) {
   .enclave-voice-float,.enclave-voice-mic,.enclave-voice-mic-glyph,.enclave-voice-dots {transition:none!important;animation:none!important}
 }
+
+
+html[data-enclave-mode="future"] .enclave-voice-float { border-color:rgba(63,202,255,.52);box-shadow:0 0 24px rgba(0,149,255,.28),inset 0 0 14px rgba(0,130,220,.16); }
