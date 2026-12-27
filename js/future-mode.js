@@ -19,15 +19,10 @@
     <div class="future-hub-caption">ENCLAVE · FUTURE INTERFACE</div>`;
   document.body.appendChild(hub);
 
-  const returnButton = document.createElement("button");
-  returnButton.id = "futureReturnButton";
-  returnButton.className = "profile-settings-button future-settings-button";
-  returnButton.type = "button";
-  returnButton.setAttribute("aria-label", "Apri impostazioni");
-  returnButton.title = "Impostazioni";
-  returnButton.innerHTML = "<svg class=\"enclave-icon\" viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15 21 16.2l-1.4 2.4-1.8-.7a8 8 0 0 1-1.7 1L15.8 21h-2.8l-.3-2.1a8 8 0 0 1-1.7-1l-1.8.7-1.4-2.4L9.4 15a7 7 0 0 1 0-2L7.8 11.8l1.4-2.4 1.8.7a8 8 0 0 1 1.7-1L13 7h2.8l.3 2.1a8 8 0 0 1 1.7 1l1.8-.7 1.4 2.4L19.4 13a7 7 0 0 1 0 2Z\"/></svg>";
-  const profileFooterForSettings = document.querySelector(".sidebar-profile");
-  (profileFooterForSettings || document.body).appendChild(returnButton);
+  // Reuse the exact native settings control. FUTURE changes only its visual theme.
+  const returnButton = document.getElementById("settingsButton");
+  if (!returnButton) return;
+  returnButton.classList.add("future-settings-button");
 
   const canvas = hub.querySelector("canvas");
   const ctx = canvas.getContext("2d", { alpha: true });
@@ -344,41 +339,30 @@
       if (x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight) samples.push({ x, y, color, size });
     };
 
-    // Sample the real settings surfaces and glyphs; no generic particle cloud
-    // is substituted during the handoff.
-    for (const {el, r} of surfaces) {
-      const style = getComputedStyle(el);
-      const bg = style.backgroundColor;
-      const fg = style.color || "#dff7ff";
-      const opaque = bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)";
-      const step = Math.max(4, Math.min(8, Math.round(Math.sqrt((r.width*r.height)/1800))));
-      for (let y = r.top + 1; y < r.bottom; y += step) {
-        for (let x = r.left + 1; x < r.right; x += step) {
-          const edge = x-r.left < step || r.right-x < step || y-r.top < step || r.bottom-y < step;
-          if (opaque ? Math.random() < .42 : edge && Math.random() < .18) {
-            addSample(x, y, opaque ? bg : fg, rand(1.1, 2.3));
+    // Uniformly sample the complete settings panel on a regular grid.
+    // elementFromPoint preserves the real surface/text colors while the grid
+    // prevents random gaps and dense clusters during the dissolve.
+    const panelRect = panel.getBoundingClientRect();
+    const targetCount = particleCount();
+    const gridStep = Math.max(4, Math.sqrt((panelRect.width * panelRect.height) / targetCount));
+    for (let y = panelRect.top + gridStep / 2; y < panelRect.bottom; y += gridStep) {
+      for (let x = panelRect.left + gridStep / 2; x < panelRect.right; x += gridStep) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !panel.contains(hit)) continue;
+        let node = hit;
+        let color = "#dff7ff";
+        while (node && panel.contains(node)) {
+          const style = getComputedStyle(node);
+          const bg = style.backgroundColor;
+          if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") {
+            color = bg;
+            break;
           }
+          if (node === hit && style.color) color = style.color;
+          if (node === panel) break;
+          node = node.parentElement;
         }
-      }
-    }
-
-    // Text is sampled per glyph rectangle, so the letters themselves dissolve.
-    const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
-    let textNode;
-    while ((textNode = walker.nextNode())) {
-      if (!textNode.nodeValue.trim()) continue;
-      const range = document.createRange();
-      const parent = textNode.parentElement;
-      const color = parent ? getComputedStyle(parent).color : "#dff7ff";
-      for (let i = 0; i < textNode.nodeValue.length; i++) {
-        range.setStart(textNode, i);
-        range.setEnd(textNode, i + 1);
-        const r = range.getBoundingClientRect();
-        if (!r.width || !r.height) continue;
-        const n = Math.max(1, Math.ceil((r.width*r.height)/5));
-        for (let k = 0; k < n; k++) {
-          addSample(r.left + Math.random()*r.width, r.top + Math.random()*r.height, color, rand(.8, 1.65));
-        }
+        addSample(x, y, color, rand(2.0, 2.8));
       }
     }
 
@@ -446,7 +430,7 @@
         x: Math.cos(theta) * ring * spread,
         y: y * spread,
         z: Math.sin(theta) * ring * spread,
-        size: Math.max(.8, Math.min(1.9, sample.size * .78)),
+        size: Math.max(1.45, Math.min(2.8, sample.size * 1.05)),
         seed: rand(0, Math.PI * 2),
         drift: rand(.3, 1.25),
         alpha: rand(.48, 1),
@@ -682,9 +666,6 @@
   });
   hub.querySelectorAll(".future-hub-branch").forEach(button => {
     button.addEventListener("click", () => routeAway(button.dataset.target));
-  });
-  returnButton.addEventListener("click", () => {
-    document.getElementById("settingsButton")?.click();
   });
   document.addEventListener("enclave:voice-closed", () => {
     futureDestination = null;
