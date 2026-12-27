@@ -386,7 +386,7 @@
 
     // Use the exact same count for the dissolve and the final orb. We sample
     // down once, before the animation, and never replace particles mid-flight.
-    const targetCount = particleCount();
+
     if (samples.length > targetCount) {
       for (let i = samples.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
