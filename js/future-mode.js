@@ -22,9 +22,9 @@
   const returnButton = document.createElement("button");
   returnButton.id = "futureReturnButton";
   returnButton.type = "button";
-  returnButton.setAttribute("aria-label", "Torna alla navigazione FUTURE");
-  returnButton.title = "Navigazione FUTURE";
-  returnButton.textContent = "✧";
+  returnButton.setAttribute("aria-label", "Apri impostazioni");
+  returnButton.title = "Impostazioni";
+  returnButton.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15 21 16.2l-1.4 2.4-1.8-.7a8 8 0 0 1-1.7 1L15.8 21h-2.8l-.3-2.1a8 8 0 0 1-1.7-1l-1.8.7-1.4-2.4L9.4 15a7 7 0 0 1 0-2Z"/></svg>';
   document.body.appendChild(returnButton);
 
   const canvas = hub.querySelector("canvas");
@@ -469,15 +469,11 @@
         ...sample,
         sphere,
         sourceRgb: colorRgb(sample.color),
-        targetRgb: [
-          Math.round(55 + 35 * ((targetZ + 1) / 2)),
-          Math.round(166 + 82 * ((targetZ + 1) / 2)),
-          255
-        ],
+        targetRgb: [57, 217, 245],
         mx: cx + Math.cos(angle) * outward,
         my: cy + Math.sin(angle) * outward,
-        tx: cx + targetX * breathe * depth,
-        ty: cy + targetY * breathe * depth,
+        tx: sample.x,
+        ty: sample.y,
         delay: Math.random() * .22,
         phase: Math.random() * Math.PI * 2
       };
@@ -548,34 +544,17 @@
       paint.globalCompositeOperation = "source-over";
       paint.shadowBlur = 0;
 
-      // Fade the hub in behind the dissolving field, but do not draw a second orb.
-      if (!hubActivated && t >= (duration - 720) / duration) {
-        hubActivated = true;
-        hub.classList.add("is-active");
-      }
-
       if (t < 1) {
         requestAnimationFrame(render);
       } else {
-        // Hand the very same particle objects to the live canvas. No reseeding,
-        // second sphere, or end-of-animation replacement is performed.
-        particles = dots.map(dot => dot.sphere);
-        active = true;
-        phase = "running";
-        phaseStarted = now;
-        lastFrame = 0;
-        hub.classList.add("is-active");
-        hub.classList.remove("is-opening", "is-shutting-down", "is-routing");
-
-        if (raf) cancelAnimationFrame(raf);
-        raf = 0;
-        draw(now);
-
+        window.EnclaveFutureMode?.applyVisual(true);
         layer.remove();
-        overlay.classList.add("hidden");
         panel.classList.remove("future-settings-disintegrating");
         overlay.dataset.futureDissolving = "false";
         settingsDissolveActive = false;
+        overlay.classList.remove("hidden");
+        hub.classList.remove("is-active", "is-opening", "is-shutting-down", "is-routing");
+        returnButton.classList.add("is-visible");
       }
     }
 
@@ -703,14 +682,10 @@
     button.addEventListener("click", () => routeAway(button.dataset.target));
   });
   returnButton.addEventListener("click", () => {
-    if (futureDestination === "voice") window.EnclaveVoice?.close();
-    else showHub(false);
+    document.getElementById("settingsButton")?.click();
   });
   document.addEventListener("enclave:voice-closed", () => {
-    if (futureDestination === "voice") {
-      futureDestination = null;
-      showHub(false);
-    }
+    futureDestination = null;
   });
   searchResults?.addEventListener("click", event => {
     const result = event.target.closest(".search-result, .user-result");
@@ -744,9 +719,19 @@
   aiObserver.observe(document.body, { childList: true, subtree: true });
 
   document.addEventListener("enclave:future-mode-change", event => {
-    if (event.detail?.enabled) showHub(true);
-    else {
+    if (event.detail?.transitionSettings) {
+      if (!dissolveSettingsScreen()) {
+        window.EnclaveFutureMode?.applyVisual(true);
+        returnButton.classList.add("is-visible");
+      }
+      return;
+    }
+    if (event.detail?.enabled) {
+      hub.classList.remove("is-active", "is-opening", "is-routing", "is-shutting-down");
+      returnButton.classList.add("is-visible");
+    } else {
       futureDestination = null;
+      returnButton.classList.remove("is-visible");
       shutdown();
     }
   });
@@ -787,7 +772,7 @@
     if (localStorage.getItem("enclaveFutureMode") !== "true") return;
     futureDestination = null;
     window.setTimeout(() => {
-      if (settings.classList.contains("hidden") && !(nicknameEditor && !nicknameEditor.classList.contains("hidden"))) showHub(false);
+      if (settings.classList.contains("hidden") && !(nicknameEditor && !nicknameEditor.classList.contains("hidden"))) returnButton.classList.add("is-visible");
     }, 80);
   });
   settingsCloseObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
@@ -798,7 +783,7 @@
       if (hub.classList.contains("is-active")) shutdown();
       returnButton.classList.remove("is-visible");
     } else if (homeWasHidden && localStorage.getItem("enclaveFutureMode") === "true") {
-      showHub();
+      returnButton.classList.add("is-visible");
     }
     homeWasHidden = isHidden;
   });
@@ -815,5 +800,5 @@
   window.addEventListener("resize", () => { if (hub.classList.contains("is-active")) resize(); }, {passive:true});
   window.addEventListener("orientationchange", () => { if (hub.classList.contains("is-active")) resize(); }, {passive:true});
 
-  if (localStorage.getItem("enclaveFutureMode") === "true" && !home.classList.contains("hidden")) showHub(false);
+  if (localStorage.getItem("enclaveFutureMode") === "true" && !home.classList.contains("hidden")) returnButton.classList.add("is-visible");
 })();
