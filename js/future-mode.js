@@ -82,7 +82,7 @@
         x: Math.cos(theta)*radius*spread,
         y: y*spread,
         z: Math.sin(theta)*radius*spread,
-        size: rand(.8,1.9),
+        size: rand(.58,1.35),
         seed: rand(0,Math.PI*2),
         // Each particle begins at its own point in a 3D cloud, not on a flat ring.
         startX: rand(-2.05,2.05),
@@ -319,6 +319,11 @@
     
     hub.classList.add("is-opening");
 
+    const themeWash = document.createElement("div");
+    themeWash.className = "future-theme-wash";
+    themeWash.dataset.target = targetEnabled ? "future" : "classic";
+    document.body.appendChild(themeWash);
+
     const layer = document.createElement("canvas");
     layer.className = "future-dissolve-canvas";
     layer.setAttribute("aria-hidden", "true");
@@ -362,7 +367,7 @@
           if (node === panel) break;
           node = node.parentElement;
         }
-        addSample(x, y, color, rand(2.0, 2.8));
+        addSample(x, y, color, rand(.85, 1.45));
       }
     }
 
@@ -401,7 +406,7 @@
           ...source,
           x: source.x + rand(-2.2, 2.2),
           y: source.y + rand(-2.2, 2.2),
-          size: rand(.8, 1.65)
+          size: rand(.55, 1.05)
         });
       }
     }
@@ -430,7 +435,7 @@
         x: Math.cos(theta) * ring * spread,
         y: y * spread,
         z: Math.sin(theta) * ring * spread,
-        size: Math.max(1.45, Math.min(2.8, sample.size * 1.05)),
+        size: Math.max(.72, Math.min(1.55, sample.size * .92)),
         seed: rand(0, Math.PI * 2),
         drift: rand(.3, 1.25),
         alpha: rand(.48, 1),
@@ -478,13 +483,17 @@
     const orbSet = orbSprites();
     for (const rgb of palette) for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level);
 
-    // Start the theme fade while the particles are moving, not after they finish.
-    window.EnclaveFutureMode?.applyVisual(targetEnabled);
+    // The theme changes underneath a fading target-colored wash, while the
+    // particles remain above it. This prevents the background from switching
+    // before the particle transition is visibly underway.
+    let themeWashStarted = false;
+    let themeApplied = false;
     panel.classList.add("future-settings-disintegrating");
   
     function render(now) {
       if (localStorage.getItem("enclaveFutureMode") !== String(targetEnabled) || home.classList.contains("hidden")) {
         layer.remove();
+        themeWash.remove();
         overlay.dataset.futureDissolving = "false";
         panel.classList.remove("future-settings-disintegrating");
         settingsDissolveActive = false;
@@ -493,6 +502,15 @@
       }
 
       const t = Math.min(1, (now - startAt) / duration);
+      if (!themeWashStarted) {
+        themeWashStarted = true;
+        requestAnimationFrame(() => themeWash.classList.add("is-visible"));
+      }
+      if (!themeApplied && now - startAt >= 640) {
+        themeApplied = true;
+        window.EnclaveFutureMode?.applyVisual(targetEnabled);
+        themeWash.classList.remove("is-visible");
+      }
       paint.clearRect(0, 0, innerWidth, innerHeight);
 
       paint.globalCompositeOperation = "lighter";
@@ -535,7 +553,8 @@
       if (t < 1) {
         requestAnimationFrame(render);
       } else {
-        window.EnclaveFutureMode?.applyVisual(targetEnabled);
+        if (!themeApplied) window.EnclaveFutureMode?.applyVisual(targetEnabled);
+        themeWash.remove();
         layer.remove();
         panel.classList.remove("future-settings-disintegrating");
         overlay.dataset.futureDissolving = "false";
