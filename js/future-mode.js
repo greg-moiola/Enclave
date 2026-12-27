@@ -478,6 +478,8 @@
     const orbSet = orbSprites();
     for (const rgb of palette) for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level);
 
+    // Start the theme fade while the particles are moving, not after they finish.
+    window.EnclaveFutureMode?.applyVisual(targetEnabled);
     panel.classList.add("future-settings-disintegrating");
   
     function render(now) {
