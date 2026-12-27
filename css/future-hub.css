@@ -153,7 +153,7 @@
 #futureHub.is-routing .future-hub-branch,
 #futureHub.is-shutting-down .future-hub-caption,
 #futureHub.is-routing .future-hub-caption { opacity: 0; transition-delay: 0s; }
-#futureReturnButton {
+#settingsButton {
   position: fixed;
   z-index: 9988;
   right: max(18px,env(safe-area-inset-right));
@@ -171,8 +171,8 @@
   visibility: hidden;
   transition: opacity .25s ease, transform .25s ease;
 }
-#futureReturnButton.is-visible { opacity: 1; visibility: visible; }
-#futureReturnButton:active { transform: scale(.94); }
+#settingsButton.is-visible { opacity: 1; visibility: visible; }
+#settingsButton:active { transform: scale(.94); }
 @keyframes future-nebula {
   from { transform: scale(.94) rotate(-4deg); opacity: .65; }
   to { transform: scale(1.08) rotate(4deg); opacity: 1; }
@@ -201,7 +201,7 @@
 /* EnclaveAI is deliberately available only while FUTURE is enabled. */
 html:not([data-enclave-mode="future"]) .enclave-ai-menu-option { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  #futureHub, #futureHub *, #futureReturnButton { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  #futureHub, #futureHub *, #settingsButton { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
 /* Search is a dedicated FUTURE branch: only the native search controls sit above the orb. */
@@ -324,23 +324,23 @@ html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-icon 
 
 
 /* In FUTURE il controllo flottante apre direttamente le impostazioni. */
-html[data-enclave-mode="future"] #futureReturnButton.is-visible {
+html[data-enclave-mode="future"] #settingsButton.is-visible {
   display: grid;
   place-items: center;
   border-radius: 50%;
   font-size: 0;
 }
-html[data-enclave-mode="future"] #futureReturnButton svg { width:20px;height:20px;display:block; }
-html[data-enclave-mode="future"] #futureReturnButton {
+html[data-enclave-mode="future"] #settingsButton svg { width:20px;height:20px;display:block; }
+html[data-enclave-mode="future"] #settingsButton {
   border-color:rgba(63,202,255,.42);background:rgba(2,12,24,.88);color:#9ceeff;
   box-shadow:0 0 22px rgba(0,149,255,.2),inset 0 0 14px rgba(0,130,220,.12);
 }
-html[data-enclave-mode="future"] #settingsButton { display:none !important; }
+
 html[data-enclave-mode="future"] .enclave-voice-float { display:grid !important;visibility:visible !important;opacity:1 !important; }
 
 
 /* Il comando FUTURE occupa lo stesso slot del pulsante Impostazioni normale. */
-html[data-enclave-mode="future"] #futureReturnButton {
+html[data-enclave-mode="future"] #settingsButton {
   position: relative;
   right: auto;
   bottom: auto;
@@ -358,6 +358,34 @@ html[data-enclave-mode="future"] #futureReturnButton {
   visibility: hidden;
   transition: background .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease,opacity .2s ease;
 }
-html[data-enclave-mode="future"] #futureReturnButton.is-visible { opacity:1;visibility:visible; }
-html[data-enclave-mode="future"] #futureReturnButton:hover { border-color:rgba(95,222,255,.72);background:rgba(8,38,61,.96); }
-html[data-enclave-mode="future"] #futureReturnButton:active { transform:scale(.96); }
+html[data-enclave-mode="future"] #settingsButton.is-visible { opacity:1;visibility:visible; }
+html[data-enclave-mode="future"] #settingsButton:hover { border-color:rgba(95,222,255,.72);background:rgba(8,38,61,.96); }
+html[data-enclave-mode="future"] #settingsButton:active { transform:scale(.96); }
+
+
+/* FUTURE: il vero pulsante Impostazioni resta sempre disponibile nello slot originale. */
+html[data-enclave-mode="future"] .sidebar-profile #settingsButton,
+html[data-enclave-mode="future"] #settingsButton.future-settings-button {
+  display: grid !important;
+  place-items: center !important;
+  position: relative !important;
+  inset: auto !important;
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  flex: 0 0 38px !important;
+  margin-left: auto !important;
+  padding: 0 !important;
+  border: 1px solid rgba(95, 155, 190, .30) !important;
+  border-radius: 10px !important;
+  background: linear-gradient(145deg, #17212d, #0d151f) !important;
+  color: #d7e5ef !important;
+  box-shadow: 0 4px 14px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.045) !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+  z-index: 20 !important;
+}
+html[data-enclave-mode="future"] #settingsButton svg { display:block !important; width:20px !important; height:20px !important; }
+html[data-enclave-mode="future"] #settingsButton:hover { background:#202d3b !important; border-color:rgba(120,190,225,.55) !important; }
+html[data-enclave-mode="future"] #settingsButton:active { transform:scale(.96) !important; }
