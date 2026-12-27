@@ -373,6 +373,7 @@
 
     if (!samples.length) {
       layer.remove();
+      themeWash.remove();
       overlay.dataset.futureDissolving = "false";
       settingsDissolveActive = false;
       hub.classList.remove("is-opening");
