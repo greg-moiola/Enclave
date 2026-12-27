@@ -492,8 +492,7 @@
     for (const rgb of palette) for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level);
 
     panel.classList.add("future-settings-disintegrating");
-    let hubActivated = false;
-
+  
     function render(now) {
       if (localStorage.getItem("enclaveFutureMode") !== "true" || home.classList.contains("hidden")) {
         layer.remove();
@@ -703,7 +702,9 @@
   // Escape / native close gestures return directly to the orb when search is empty.
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && hub.classList.contains("is-searching")) {
-      event.preventDefault(); showHub();
+      event.preventDefault();
+      hub.classList.remove("is-searching");
+      restoreSearch();
     }
   });
 
@@ -711,9 +712,9 @@
   // returns to FUTURE, never to the classic conversation list.
   const aiObserver = new MutationObserver(() => {
     const ai = document.getElementById("enclaveAIOverlay");
-    if (futureDestination === "ai" && !ai && !hub.classList.contains("is-active") && !home.classList.contains("hidden")) {
+    if (futureDestination === "ai" && !ai && !home.classList.contains("hidden")) {
       futureDestination = null;
-      showHub();
+      if (localStorage.getItem("enclaveFutureMode") === "true") returnButton.classList.add("is-visible");
     }
   });
   aiObserver.observe(document.body, { childList: true, subtree: true });
