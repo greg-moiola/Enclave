@@ -183,6 +183,7 @@ import { auth } from "./firebase.js";
     initLauncherOrb();
     userMovedFloat = false;
     try { localStorage.removeItem("enclaveVoiceFloatPosition_v3"); } catch (_) {}
+    restoreFloatPosition();
     floatingButton.hidden = true;
     floatingButton.addEventListener("pointerdown", beginDrag);
     floatingButton.addEventListener("pointermove", moveDrag);
