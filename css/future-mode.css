@@ -1708,3 +1708,63 @@ body.enclave-future-mode [id*="calendar" i] button,
 body.enclave-future-mode [id*="reminder" i] button {
   color:#e5f1fa !important;
 }
+
+
+/* Calendar / Reminder feature pages live inside the settings panel. */
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-hero,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-list,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-create-form,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-detail,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-hero,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-list,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-item,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-create-form,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-field {
+  color:#e7f2fb !important;
+  background:linear-gradient(155deg,#142131,#0b1520) !important;
+  border-color:rgba(105,183,226,.2) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item {
+  border:1px solid rgba(105,183,226,.2) !important;
+  border-radius:14px !important;
+  box-shadow:0 8px 24px rgba(0,0,0,.24) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-title,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-title,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-title,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-meta,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-description,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-description,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-status,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-empty {
+  color:#dcecf8 !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field input,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field textarea,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field select {
+  color:#f0f7fc !important;
+  background:#0b1520 !important;
+  border:1px solid rgba(105,183,226,.25) !important;
+  color-scheme:dark;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field input::placeholder,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field textarea::placeholder {
+  color:#8299ac !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-back,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-add,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-refresh,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-create-cancel,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-action {
+  color:#e5f1fa !important;
+  background:linear-gradient(145deg,#1b2b3b,#101c29) !important;
+  border:1px solid rgba(105,183,226,.25) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-create-submit {
+  color:#f4fbff !important;
+  background:linear-gradient(145deg,#17618a,#123d5b) !important;
+  border:1px solid rgba(88,190,218,.35) !important;
+}
