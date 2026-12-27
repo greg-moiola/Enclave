@@ -1606,3 +1606,105 @@ body.enclave-future-mode #activeChat .voice-call-button.hidden {
 
 /* Mantiene la resa delle icone SVG anche in modalità FUTURE. */
 .enclave-icon{display:inline-block;flex:0 0 auto;vertical-align:middle}
+
+
+/* FUTURE visual refinements — smoother theme handoff. */
+html[data-enclave-mode="future"] body,
+body.enclave-future-mode,
+html[data-enclave-mode="future"] .enclave-app,
+html[data-enclave-mode="future"] .chat-sidebar,
+html[data-enclave-mode="future"] .chat-area,
+html[data-enclave-mode="future"] .chat-header,
+html[data-enclave-mode="future"] .chat-input-area,
+html[data-enclave-mode="future"] .sidebar-profile,
+html[data-enclave-mode="future"] .conversation-section,
+html[data-enclave-mode="future"] .conversation-list {
+  transition: background-color .85s cubic-bezier(.22,.7,.25,1),
+              background .85s cubic-bezier(.22,.7,.25,1),
+              color .65s ease,
+              border-color .85s ease,
+              box-shadow .85s ease !important;
+}
+
+/* EnclaveVoice launcher uses a neutral dark shell in FUTURE, independent of bubble color. */
+html[data-enclave-mode="future"] .enclave-voice-float,
+body.enclave-future-mode .enclave-voice-float {
+  background: linear-gradient(145deg, #1a2633, #0b121b) !important;
+  border: 1px solid rgba(132, 171, 198, .34) !important;
+  color: #dceaf4 !important;
+  box-shadow: 0 7px 24px rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.06) !important;
+}
+
+/* Allegati: icone centrate nel proprio spazio e non più bianco pieno. */
+html[data-enclave-mode="future"] .message-attach-option,
+body.enclave-future-mode .message-attach-option {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:flex-start !important;
+  gap:12px !important;
+  text-align:left !important;
+  color:#dceaf5 !important;
+}
+html[data-enclave-mode="future"] .message-attach-option-icon,
+body.enclave-future-mode .message-attach-option-icon {
+  display:inline-flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  width:26px !important;
+  min-width:26px !important;
+  height:26px !important;
+  color:#8edcf4 !important;
+}
+html[data-enclave-mode="future"] .message-attach-option-icon svg,
+body.enclave-future-mode .message-attach-option-icon svg {
+  display:block !important;
+  width:19px !important;
+  height:19px !important;
+  stroke:currentColor !important;
+  fill:none !important;
+}
+
+/* Pulsanti di ritorno nelle sottosezioni delle Impostazioni. */
+html[data-enclave-mode="future"] #enclaveSettingsOverlay button[class*="back" i],
+html[data-enclave-mode="future"] #enclaveSettingsOverlay button[data-settings-back],
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-subpage button:first-child,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-toolbar button {
+  color:#dcecf8 !important;
+  background:linear-gradient(145deg, #1a2a3a, #101c29) !important;
+  border:1px solid rgba(105,183,226,.22) !important;
+  box-shadow:inset 0 1px rgba(255,255,255,.035) !important;
+}
+
+/* Calendar e Reminder: pannelli e superfici interne scure, testo chiaro. */
+html[data-enclave-mode="future"] [id*="calendar" i],
+html[data-enclave-mode="future"] [id*="reminder" i],
+html[data-enclave-mode="future"] [class*="calendar-panel" i],
+html[data-enclave-mode="future"] [class*="reminder-panel" i],
+html[data-enclave-mode="future"] [class*="calendar-modal" i],
+html[data-enclave-mode="future"] [class*="reminder-modal" i],
+body.enclave-future-mode [id*="calendar" i],
+body.enclave-future-mode [id*="reminder" i],
+body.enclave-future-mode [class*="calendar-panel" i],
+body.enclave-future-mode [class*="reminder-panel" i],
+body.enclave-future-mode [class*="calendar-modal" i],
+body.enclave-future-mode [class*="reminder-modal" i] {
+  color:#e7f2fb !important;
+}
+html[data-enclave-mode="future"] [class*="calendar-panel" i],
+html[data-enclave-mode="future"] [class*="reminder-panel" i],
+html[data-enclave-mode="future"] [class*="calendar-modal" i],
+html[data-enclave-mode="future"] [class*="reminder-modal" i],
+body.enclave-future-mode [class*="calendar-panel" i],
+body.enclave-future-mode [class*="reminder-panel" i],
+body.enclave-future-mode [class*="calendar-modal" i],
+body.enclave-future-mode [class*="reminder-modal" i] {
+  background:linear-gradient(155deg,#142131,#0a121d) !important;
+  border-color:rgba(105,183,226,.2) !important;
+  box-shadow:0 18px 50px rgba(0,0,0,.4) !important;
+}
+html[data-enclave-mode="future"] [id*="calendar" i] button,
+html[data-enclave-mode="future"] [id*="reminder" i] button,
+body.enclave-future-mode [id*="calendar" i] button,
+body.enclave-future-mode [id*="reminder" i] button {
+  color:#e5f1fa !important;
+}
