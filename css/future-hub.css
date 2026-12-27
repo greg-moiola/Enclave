@@ -389,3 +389,27 @@ html[data-enclave-mode="future"] #settingsButton.future-settings-button {
 html[data-enclave-mode="future"] #settingsButton svg { display:block !important; width:20px !important; height:20px !important; }
 html[data-enclave-mode="future"] #settingsButton:hover { background:#202d3b !important; border-color:rgba(120,190,225,.55) !important; }
 html[data-enclave-mode="future"] #settingsButton:active { transform:scale(.96) !important; }
+
+
+/* FUTURE controls keep the cyan-blue interface accent, not neutral grey. */
+html[data-enclave-mode="future"] #settingsButton:hover,
+html[data-enclave-mode="future"] #settingsButton.future-settings-button:hover {
+  background: linear-gradient(145deg, #205d76, #12354d) !important;
+  border-color: rgba(110, 231, 250, .72) !important;
+  color: #c6f8ff !important;
+}
+.future-theme-wash {
+  position: fixed;
+  inset: 0;
+  z-index: 12040;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .62s cubic-bezier(.22,.7,.25,1);
+  background:
+    radial-gradient(ellipse at 78% 0%, rgba(21,105,145,.15), transparent 38%),
+    linear-gradient(145deg, #080f19, #060c14);
+}
+.future-theme-wash[data-target="classic"] {
+  background: linear-gradient(145deg, #f7f8fa, #edf0f3);
+}
+.future-theme-wash.is-visible { opacity: 1; }
