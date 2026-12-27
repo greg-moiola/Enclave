@@ -24,7 +24,7 @@
   returnButton.type = "button";
   returnButton.setAttribute("aria-label", "Apri impostazioni");
   returnButton.title = "Impostazioni";
-  returnButton.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15 21 16.2l-1.4 2.4-1.8-.7a8 8 0 0 1-1.7 1L15.8 21h-2.8l-.3-2.1a8 8 0 0 1-1.7-1l-1.8.7-1.4-2.4L9.4 15a7 7 0 0 1 0-2Z"/></svg>';
+  returnButton.innerHTML = "<svg class=\"enclave-icon\" viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15 21 16.2l-1.4 2.4-1.8-.7a8 8 0 0 1-1.7 1L15.8 21h-2.8l-.3-2.1a8 8 0 0 1-1.7-1l-1.8.7-1.4-2.4L9.4 15a7 7 0 0 1 0-2L7.8 11.8l1.4-2.4 1.8.7a8 8 0 0 1 1.7-1L13 7h2.8l.3 2.1a8 8 0 0 1 1.7 1l1.8-.7 1.4 2.4L19.4 13a7 7 0 0 1 0 2Z\"/></svg>";
   document.body.appendChild(returnButton);
 
   const canvas = hub.querySelector("canvas");
@@ -308,7 +308,7 @@
     if (!raf) raf = requestAnimationFrame(draw);
   }
 
-  function dissolveSettingsScreen() {
+  function dissolveSettingsScreen(targetEnabled = true) {
     const overlay = document.getElementById("enclaveSettingsOverlay");
     const panel = overlay?.querySelector(".enclave-settings-panel");
     if (!overlay || overlay.classList.contains("hidden") || !panel || settingsDissolveActive) return false;
@@ -420,7 +420,7 @@
       }
     }
 
-    const duration = 2250;
+    const duration = 2850;
     const startAt = performance.now();
     const endAt = startAt + duration;
     const cx = width / 2, cy = height / 2;
@@ -469,7 +469,7 @@
       return {
         ...sample,
         sphere,
-        sourceRgb: colorRgb(sample.color),
+        sourceRgb: [38, 145, 255],
         targetRgb: [57, 217, 245],
         mx: cx + Math.cos(angle) * outward,
         my: cy + Math.sin(angle) * outward,
@@ -495,7 +495,7 @@
     panel.classList.add("future-settings-disintegrating");
   
     function render(now) {
-      if (localStorage.getItem("enclaveFutureMode") !== "true" || home.classList.contains("hidden")) {
+      if (localStorage.getItem("enclaveFutureMode") !== String(targetEnabled) || home.classList.contains("hidden")) {
         layer.remove();
         overlay.dataset.futureDissolving = "false";
         panel.classList.remove("future-settings-disintegrating");
@@ -547,7 +547,7 @@
       if (t < 1) {
         requestAnimationFrame(render);
       } else {
-        window.EnclaveFutureMode?.applyVisual(true);
+        window.EnclaveFutureMode?.applyVisual(targetEnabled);
         layer.remove();
         panel.classList.remove("future-settings-disintegrating");
         overlay.dataset.futureDissolving = "false";
@@ -722,9 +722,9 @@
 
   document.addEventListener("enclave:future-mode-change", event => {
     if (event.detail?.transitionSettings) {
-      if (!dissolveSettingsScreen()) {
-        window.EnclaveFutureMode?.applyVisual(true);
-        returnButton.classList.add("is-visible");
+      if (!dissolveSettingsScreen(Boolean(event.detail.enabled))) {
+        window.EnclaveFutureMode?.applyVisual(Boolean(event.detail.enabled));
+        returnButton.classList.toggle("is-visible", Boolean(event.detail.enabled));
       }
       return;
     }
