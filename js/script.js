@@ -285,9 +285,9 @@ function setEnclaveFutureMode(enabled) {
     });
     const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
     const settingsOpen = settingsOverlay && !settingsOverlay.classList.contains("hidden");
-    if (nextEnabled && settingsOpen) {
+    if (settingsOpen) {
         document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
-            detail: { enabled: true, transitionSettings: true }
+            detail: { enabled: nextEnabled, transitionSettings: true }
         }));
         return true;
     }
