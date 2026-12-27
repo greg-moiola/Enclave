@@ -8,7 +8,7 @@ import { auth } from "./firebase.js";
   window.__enclaveVoiceInitialized = true;
 
   const CONSENT_KEY = "enclaveVoiceConsent_v2";
-  const POSITION_KEY = "enclaveVoiceFloatPosition_v3";
+  const POSITION_KEY = "enclaveVoiceFloatPosition_v4";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
@@ -181,7 +181,8 @@ import { auth } from "./firebase.js";
     floatingButton.innerHTML = '<canvas class="enclave-voice-float-orb" width="96" height="96" aria-hidden="true"></canvas>';
     document.body.appendChild(floatingButton);
     initLauncherOrb();
-    restoreFloatPosition();
+    userMovedFloat = false;
+    try { localStorage.removeItem("enclaveVoiceFloatPosition_v3"); } catch (_) {}
     floatingButton.hidden = true;
     floatingButton.addEventListener("pointerdown", beginDrag);
     floatingButton.addEventListener("pointermove", moveDrag);
@@ -202,7 +203,11 @@ import { auth } from "./firebase.js";
     const home = document.getElementById("homeScreen");
     if (startup) new MutationObserver(syncModeVisibility).observe(startup, { attributes: true, attributeFilter: ["class"] });
     if (home) new MutationObserver(syncModeVisibility).observe(home, { attributes: true, attributeFilter: ["class"] });
-    window.addEventListener("resize", () => { if (!userMovedFloat) positionFloatAboveSettings(); });
+    window.addEventListener("resize", () => { if (!userMovedFloat) requestAnimationFrame(positionFloatAboveSettings); });
+    const profileFooter = document.querySelector(".sidebar-profile");
+    if (profileFooter) new ResizeObserver(() => {
+      if (!userMovedFloat && !floatingButton.hidden) positionFloatAboveSettings();
+    }).observe(profileFooter);
   }
 
   function restoreFloatPosition() {
@@ -267,41 +272,28 @@ import { auth } from "./firebase.js";
   function positionFloatAboveSettings() {
     if (!floatingButton || userMovedFloat) return;
     const size = floatingButton.offsetWidth || 52;
-    const isMobile = innerWidth <= 700;
-    if (isMobile) {
-      // Mobile: ancoraggio alla linea superiore del footer profilo,
-      // in basso a destra, senza seguire la posizione del pulsante Impostazioni.
-      const profileFooter = document.querySelector(".sidebar-profile");
-      const footerRect = profileFooter?.getBoundingClientRect();
-      if (footerRect?.height) {
-        const x = clamp(innerWidth - size - 14, 8, innerWidth - size - 8);
-        const y = clamp(footerRect.top - size - 7, 8, innerHeight - size - 8);
-        floatingButton.style.left = x + "px";
-        floatingButton.style.top = y + "px";
-        floatingButton.style.right = "auto";
-        floatingButton.style.bottom = "auto";
-        return;
-      }
-    }
-    const settings = document.getElementById("settingsButton");
-    const rect = settings?.getBoundingClientRect();
-    if (rect && rect.width && rect.height) {
-      const x = clamp(rect.right - size, 8, innerWidth - size - 8);
-      const y = clamp(rect.top - size - 10, 8, innerHeight - size - 8);
-      floatingButton.style.left = x + "px";
-      floatingButton.style.top = y + "px";
-      floatingButton.style.right = "auto";
-      floatingButton.style.bottom = "auto";
-    }
+    const profileFooter = document.querySelector(".sidebar-profile");
+    const footerRect = profileFooter?.getBoundingClientRect();
+    if (!footerRect || footerRect.height < 1) return false;
+    const sidebarRect = profileFooter.closest(".chat-sidebar")?.getBoundingClientRect();
+    const rightEdge = sidebarRect?.width ? sidebarRect.right : innerWidth;
+    const x = clamp(rightEdge - size - 14, 8, innerWidth - size - 8);
+    const y = clamp(footerRect.top - size - 8, 8, innerHeight - size - 8);
+    floatingButton.style.left = x + "px";
+    floatingButton.style.top = y + "px";
+    floatingButton.style.right = "auto";
+    floatingButton.style.bottom = "auto";
+    return true;
   }
   function syncModeVisibility() {
     if (!floatingButton) return;
-    const future = document.documentElement.dataset.enclaveMode === "future" || document.body.classList.contains("enclave-future-mode");
     const startup = document.getElementById("startupScreen");
     const home = document.getElementById("homeScreen");
     const appReady = (!startup || startup.classList.contains("hidden")) && home && !home.classList.contains("hidden");
-    floatingButton.hidden = Boolean(future || !appReady);
-    if (!floatingButton.hidden && !userMovedFloat) positionFloatAboveSettings();
+    floatingButton.hidden = !appReady;
+    if (!floatingButton.hidden && !userMovedFloat && !positionFloatAboveSettings()) {
+      requestAnimationFrame(() => positionFloatAboveSettings());
+    }
   }
 
   function resizeOrb() {
