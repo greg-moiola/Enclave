@@ -315,9 +315,10 @@
     overlay.dataset.futureDissolving = "true";
     settingsDissolveActive = true;
 
-    // Prepare the destination canvas before sampling. The same particle objects
-    // created below will be adopted by the live orb at the end of this animation.
-    resize();
+    // Il pannello viene ricostruito direttamente sul viewport: non serve
+    // inizializzare o generare la vecchia sfera centrale.
+    width = Math.max(1, window.innerWidth);
+    height = Math.max(1, window.innerHeight);
     
     hub.classList.add("is-opening");
 
