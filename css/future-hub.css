@@ -153,7 +153,7 @@
 #futureHub.is-routing .future-hub-branch,
 #futureHub.is-shutting-down .future-hub-caption,
 #futureHub.is-routing .future-hub-caption { opacity: 0; transition-delay: 0s; }
-#settingsButton {
+html[data-enclave-mode="future"] #settingsButton {
   position: fixed;
   z-index: 9988;
   right: max(18px,env(safe-area-inset-right));
@@ -171,8 +171,8 @@
   visibility: hidden;
   transition: opacity .25s ease, transform .25s ease;
 }
-#settingsButton.is-visible { opacity: 1; visibility: visible; }
-#settingsButton:active { transform: scale(.94); }
+html[data-enclave-mode="future"] #settingsButton.is-visible { opacity: 1; visibility: visible; }
+html[data-enclave-mode="future"] #settingsButton:active { transform: scale(.94); }
 @keyframes future-nebula {
   from { transform: scale(.94) rotate(-4deg); opacity: .65; }
   to { transform: scale(1.08) rotate(4deg); opacity: 1; }
