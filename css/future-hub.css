@@ -321,3 +321,13 @@ html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-icon 
     transform: translate(calc(-50% + var(--branch-x)), calc(-50% + var(--branch-y))) scale(.965);
   }
 }
+
+
+/* In FUTURE il controllo flottante apre direttamente le impostazioni. */
+html[data-enclave-mode="future"] #futureReturnButton.is-visible {
+  display: grid;
+  place-items: center;
+}
+html[data-enclave-mode="future"] #settingsButton {
+  display: none !important;
+}
