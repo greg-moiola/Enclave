@@ -510,6 +510,7 @@
       if (!themeApplied && now - startAt >= 640) {
         themeApplied = true;
         window.EnclaveFutureMode?.applyVisual(targetEnabled);
+        themeWash.classList.add("is-releasing");
         themeWash.classList.remove("is-visible");
       }
       paint.clearRect(0, 0, innerWidth, innerHeight);
