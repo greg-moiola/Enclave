@@ -327,7 +327,13 @@ html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-icon 
 html[data-enclave-mode="future"] #futureReturnButton.is-visible {
   display: grid;
   place-items: center;
+  border-radius: 50%;
+  font-size: 0;
 }
-html[data-enclave-mode="future"] #settingsButton {
-  display: none !important;
+html[data-enclave-mode="future"] #futureReturnButton svg { width:20px;height:20px;display:block; }
+html[data-enclave-mode="future"] #futureReturnButton {
+  border-color:rgba(63,202,255,.42);background:rgba(2,12,24,.88);color:#9ceeff;
+  box-shadow:0 0 22px rgba(0,149,255,.2),inset 0 0 14px rgba(0,130,220,.12);
 }
+html[data-enclave-mode="future"] #settingsButton { display:none !important; }
+html[data-enclave-mode="future"] .enclave-voice-float { display:grid !important;visibility:visible !important;opacity:1 !important; }
