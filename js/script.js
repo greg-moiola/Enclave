@@ -267,18 +267,31 @@ const enclaveAIQuickButton =
     document.getElementById("enclaveAIQuickButton");
 
 
-// API condivisa per attivare o disattivare la modalità FUTURE.
-function setEnclaveFutureMode(enabled) {
+// API condivisa per attivare o disattivare lo stile FUTURE.
+function applyEnclaveFutureVisual(enabled) {
     const nextEnabled = Boolean(enabled);
-    localStorage.setItem("enclaveFutureMode", String(nextEnabled));
     document.body.classList.toggle("enclave-future-mode", nextEnabled);
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) themeColorMeta.setAttribute("content", nextEnabled ? "#07111d" : "#f2f2f2");
+    document.documentElement.dataset.enclaveMode = nextEnabled ? "future" : "classic";
+}
+
+function setEnclaveFutureMode(enabled) {
+    const nextEnabled = Boolean(enabled);
+    localStorage.setItem("enclaveFutureMode", String(nextEnabled));
     document.querySelectorAll(".future-mode-switch").forEach(switchElement => {
         switchElement.setAttribute("aria-checked", String(nextEnabled));
         switchElement.classList.toggle("is-on", nextEnabled);
     });
-    document.documentElement.dataset.enclaveMode = nextEnabled ? "future" : "classic";
+    const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
+    const settingsOpen = settingsOverlay && !settingsOverlay.classList.contains("hidden");
+    if (nextEnabled && settingsOpen) {
+        document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
+            detail: { enabled: true, transitionSettings: true }
+        }));
+        return true;
+    }
+    applyEnclaveFutureVisual(nextEnabled);
     document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
         detail: { enabled: nextEnabled }
     }));
@@ -287,6 +300,7 @@ function setEnclaveFutureMode(enabled) {
 
 window.EnclaveFutureMode = Object.freeze({
     setEnabled: setEnclaveFutureMode,
+    applyVisual: applyEnclaveFutureVisual,
     exit: () => setEnclaveFutureMode(false)
 });
 
