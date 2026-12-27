@@ -413,3 +413,5 @@ html[data-enclave-mode="future"] #settingsButton.future-settings-button:hover {
   background: linear-gradient(145deg, #f7f8fa, #edf0f3);
 }
 .future-theme-wash.is-visible { opacity: 1; }
+
+.future-theme-wash.is-releasing { transition-duration: .9s; }
