@@ -55,6 +55,7 @@ import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js";
 
 
 console.log("Enclave avviato correttamente.");
+window.__enclaveHomeReady = false;
 
 function enclaveIconSvg(name) {
  const paths={
@@ -829,6 +830,7 @@ function hideStartupScreen() {
 
 function showRegister() {
 
+    window.__enclaveHomeReady = false;
     hideStartupScreen();
     registerScreen.classList.remove("hidden");
 
@@ -841,6 +843,7 @@ function showRegister() {
 
 function showLogin() {
 
+    window.__enclaveHomeReady = false;
     hideStartupScreen();
     registerScreen.classList.add("hidden");
 
@@ -859,6 +862,7 @@ function showHome() {
     loginScreen.classList.add("hidden");
 
     homeScreen.classList.remove("hidden");
+    window.__enclaveHomeReady = true;
 
 }
 
