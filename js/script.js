@@ -10812,6 +10812,7 @@ function closeEnclaveAI() {
 
     enclaveAIOverlay.classList.remove("is-open");
     document.body.classList.remove("enclave-ai-active");
+    enclaveAIConversationId = null;
     enclaveAIHistory = [];
 
     setTimeout(() => {
