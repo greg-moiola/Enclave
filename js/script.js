@@ -1590,8 +1590,8 @@ function createEnclaveSettingsPanel() {
         return button;
     };
     featureGrid.append(
-        createFeatureShortcut("▦", "Enclave Calendar", "Consulta gli eventi salvati nel tuo calendario", "calendar"),
-        createFeatureShortcut("◷", "Enclave Reminder", "Visualizza e gestisci tutti i tuoi promemoria", "reminders")
+        createFeatureShortcut(enclaveIconSvg("calendar"), "Enclave Calendar", "Consulta gli eventi salvati nel tuo calendario", "calendar"),
+        createFeatureShortcut(enclaveIconSvg("bell"), "Enclave Reminder", "Visualizza e gestisci tutti i tuoi promemoria", "reminders")
     );
     extraFunctionsSection.append(featureGrid, featureDetail);
     normalSection.append(nicknameButton, themeButton, wallpaperButton, extraFunctionsButton, extraFunctionsSection);
@@ -1622,7 +1622,7 @@ function createEnclaveSettingsPanel() {
         const heroIcon = document.createElement("div");
         heroIcon.className = "settings-feature-hero-icon";
         heroIcon.setAttribute("aria-hidden", "true");
-        heroIcon.textContent = type === "calendar" ? "▦" : "◷";
+        heroIcon.innerHTML = type === "calendar" ? enclaveIconSvg("calendar") : enclaveIconSvg("bell");
         const heroCopy = document.createElement("div");
         heroCopy.className = "settings-feature-hero-copy";
         const heading = document.createElement("h3");
@@ -2950,12 +2950,11 @@ document
 
             if (result.success) {
 
-                showHome();
-
                 await loadUserProfile(
                     result.user
                 );
 
+                showHome();
                 loadConversations();
                 listenForIncomingVoiceCalls();
 
