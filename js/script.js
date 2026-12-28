@@ -2728,6 +2728,13 @@ document.addEventListener("click", event => {
         const overlay = createEnclaveSettingsPanel();
         overlay.classList.remove("hidden");
 
+        // Ogni nuova apertura parte sempre dalla schermata principale,
+        // anche se le impostazioni erano state chiuse da una sottopagina.
+        overlay.dataset.settingsPage = "home";
+        overlay.querySelector(".settings-subpage")?.classList.add("hidden");
+        const settingsHome = overlay.querySelector(".settings-home-view");
+        if (settingsHome) settingsHome.hidden = false;
+
         const themeSection = overlay.querySelector(".settings-theme-section");
         const themeButton = overlay.querySelector("[data-theme-option]");
         const chevron = overlay.querySelector(".settings-theme-chevron");
