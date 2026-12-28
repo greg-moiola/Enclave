@@ -151,11 +151,13 @@
 
   // Sprite di transizione: colore sorgente della UI → colore dell'orb (livello 0..levels-1).
   const MIX_LEVELS = [0, .22, .44, .66, .84];
-  function mixSprite(rgb, level) {
-    const key = `${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])}|${level}`;
+  function mixSprite(rgb, level, targetEnabled = true) {
+    const key = `${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])}|${level}|${targetEnabled ? "future" : "classic"}`;
     let sprite = mixSpriteCache.get(key);
     if (!sprite) {
-      const m = MIX_LEVELS[level], orbCore = [72, 207, 255], orbHalo = [41, 175, 255];
+      const m = MIX_LEVELS[level];
+      const orbCore = targetEnabled ? [72, 207, 255] : [0, 132, 215];
+      const orbHalo = targetEnabled ? [41, 175, 255] : [0, 105, 195];
       sprite = buildSprite(
         [0,1,2].map(i => rgb[i] + (orbCore[i] - rgb[i]) * m),
         [0,1,2].map(i => rgb[i] + (orbHalo[i] - rgb[i]) * m),
@@ -475,7 +477,7 @@
         ...sample,
         sphere,
         sourceRgb: [38, 145, 255],
-        targetRgb: [57, 217, 245],
+        targetRgb: targetEnabled ? [57, 217, 245] : [0, 132, 215],
         mx: cx + Math.cos(angle) * outward,
         my: cy + Math.sin(angle) * outward,
         tx: sample.x,
@@ -492,10 +494,21 @@
       const key = dot.sourceRgb.map(c => Math.round(c / 32)).join(",");
       if (!paletteIndex.has(key)) { paletteIndex.set(key, palette.length); palette.push(dot.sourceRgb); }
       dot.paletteIdx = paletteIndex.get(key);
-      dot.frontIdx = Math.min(FRONT_STEPS - 1, Math.max(0, Math.round(((dot.targetRgb[0] - 55) / 35) * FRONT_STEPS - .5)));
+      dot.frontIdx = Math.min(FRONT_STEPS - 1, Math.max(0, Math.floor(((dot.sphere.z + 1) / 2) * FRONT_STEPS)));
     }
-    const orbSet = orbSprites();
-    for (const rgb of palette) for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level);
+    const orbSet = targetEnabled
+      ? orbSprites()
+      : Array.from({ length: FRONT_STEPS }, (_, i) => {
+          const f = (i + .5) / FRONT_STEPS;
+          return buildSprite(
+            [0 + 18 * f, 104 + 45 * f, 190 + 50 * f],
+            [0 + 10 * f, 82 + 40 * f, 170 + 65 * f],
+            f
+          );
+        });
+    for (const rgb of palette) {
+      for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level, targetEnabled);
+    }
 
     // The theme changes underneath a fading target-colored wash, while the
     // particles remain above it. This prevents the background from switching
@@ -547,7 +560,7 @@
         const size = p.sphere.size * (.72 + .28 * local);
         const front = (p.frontIdx + .5) / FRONT_STEPS;
         const sourceAlpha = .96 * (.78 + .22 * Math.sin(now * .008 + p.phase));
-        const targetAlpha = (.22 + front * .78) * p.sphere.alpha * orbDim(front * 2 - 1)
+        const targetAlpha = (targetEnabled ? (.22 + front * .78) : (.68 + front * .32)) * p.sphere.alpha * orbDim(front * 2 - 1)
           * (.82 + .18 * Math.sin(now * .0017 + x * .014 + y * .011));
         const particleAlpha = sourceAlpha + (targetAlpha - sourceAlpha) * colorMix;
 
@@ -555,7 +568,7 @@
         // sfera viva, così la consegna al canvas dell'hub non cambia aspetto.
         const sprite = colorMix >= .9
           ? orbSet[p.frontIdx]
-          : mixSprite(p.sourceRgb, Math.min(MIX_LEVELS.length - 1, ((colorMix / .9) * MIX_LEVELS.length) | 0));
+          : mixSprite(p.sourceRgb, Math.min(MIX_LEVELS.length - 1, ((colorMix / .9) * MIX_LEVELS.length) | 0), targetEnabled);
         const half = SPRITE_HALF * (size / SPRITE_REF);
         paint.globalAlpha = particleAlpha > 1 ? 1 : (particleAlpha < 0 ? 0 : particleAlpha);
         paint.drawImage(sprite, x - half, y - half, half * 2, half * 2);
