@@ -7169,3 +7169,147 @@ button > svg {
 @media (prefers-reduced-motion: reduce) {
     .enclave-ai-activity.is-running .enclave-ai-activity-mark { animation: none; }
 }
+
+
+/* EnclaveAI — cronologia conversazioni */
+.enclave-ai-panel {
+    position: relative;
+}
+
+.enclave-ai-history-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 19px !important;
+}
+
+.enclave-ai-history-sidebar {
+    position: absolute;
+    z-index: 8;
+    top: 88px;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    width: 280px;
+    max-width: 82%;
+    padding: 18px 12px;
+    border-right: 1px solid rgba(255,255,255,.09);
+    background:
+        radial-gradient(ellipse at 10% 0%, rgba(var(--enclave-ai-accent-rgb,128,89,201),.12), transparent 58%),
+        linear-gradient(160deg, #111a26, #080d15 78%);
+    box-shadow: 18px 0 42px rgba(0,0,0,.24);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(-102%);
+    transition: transform .24s ease, opacity .2s ease, visibility .2s ease;
+}
+
+.enclave-ai-panel.has-history-open .enclave-ai-history-sidebar {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateX(0);
+}
+
+.enclave-ai-history-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 4px 13px;
+    color: #8e9bab;
+    font-size: 10px;
+    font-weight: 750;
+    letter-spacing: .14em;
+}
+
+.enclave-ai-history-heading button {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    border: 1px solid rgba(var(--enclave-ai-accent-rgb,128,89,201),.28);
+    border-radius: 10px;
+    background: rgba(var(--enclave-ai-accent-rgb,128,89,201),.12);
+    color: #eaf6ff;
+    font-size: 21px;
+    cursor: pointer;
+}
+
+.enclave-ai-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.enclave-ai-history-item {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    min-height: 54px;
+    padding: 10px 11px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    background: transparent;
+    color: #e9f0f7;
+    text-align: left;
+    cursor: pointer;
+}
+
+.enclave-ai-history-item:hover,
+.enclave-ai-history-item.is-active {
+    border-color: rgba(var(--enclave-ai-accent-rgb,128,89,201),.22);
+    background: rgba(var(--enclave-ai-accent-rgb,128,89,201),.12);
+}
+
+.enclave-ai-history-item-title {
+    overflow: hidden;
+    color: #eaf1f8;
+    font-size: 12px;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.enclave-ai-history-item-preview {
+    overflow: hidden;
+    color: #8493a3;
+    font-size: 10px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.enclave-ai-history-empty {
+    padding: 13px 9px;
+    color: #8593a2;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.enclave-ai-history-empty.is-error {
+    color: #e6a3a3;
+}
+
+@media (min-width: 601px) {
+    .enclave-ai-panel.has-history-open .enclave-ai-content {
+        padding-left: 300px;
+    }
+    .enclave-ai-panel.has-history-open .enclave-ai-composer {
+        width: calc(100% - 280px);
+        margin-left: 280px;
+    }
+}
+
+@media (max-width: 600px) {
+    .enclave-ai-history-sidebar {
+        top: 78px;
+        width: min(320px, 86%);
+        max-width: 86%;
+    }
+}
