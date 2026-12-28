@@ -22,8 +22,8 @@ import { auth } from "./firebase.js";
     if (diagnosticEntries.length > 70) diagnosticEntries.shift();
     console.info("[EnclaveVoice][DIAGNOSTIC]", event, details);
     if (diagnosticOutput) diagnosticOutput.textContent = diagnosticEntries
-      .map(item => item.time + "  " + item.event + "\\n" + JSON.stringify(item.details))
-      .join("\\n\\n");
+      .map(item => item.time + "  " + item.event + "\n" + JSON.stringify(item.details))
+      .join("\n\n");
   }
   window.__EnclaveVoiceDebugLog = debugLog;
 
