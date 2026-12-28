@@ -55,6 +55,7 @@ import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js";
 
 
 console.log("Enclave avviato correttamente.");
+window.__enclaveHomeReady = false;
 
 function enclaveIconSvg(name) {
  const paths={
@@ -267,18 +268,31 @@ const enclaveAIQuickButton =
     document.getElementById("enclaveAIQuickButton");
 
 
-// API condivisa per attivare o disattivare la modalità FUTURE.
-function setEnclaveFutureMode(enabled) {
+// API condivisa per attivare o disattivare lo stile FUTURE.
+function applyEnclaveFutureVisual(enabled) {
     const nextEnabled = Boolean(enabled);
-    localStorage.setItem("enclaveFutureMode", String(nextEnabled));
     document.body.classList.toggle("enclave-future-mode", nextEnabled);
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) themeColorMeta.setAttribute("content", nextEnabled ? "#07111d" : "#f2f2f2");
+    document.documentElement.dataset.enclaveMode = nextEnabled ? "future" : "classic";
+}
+
+function setEnclaveFutureMode(enabled) {
+    const nextEnabled = Boolean(enabled);
+    localStorage.setItem("enclaveFutureMode", String(nextEnabled));
     document.querySelectorAll(".future-mode-switch").forEach(switchElement => {
         switchElement.setAttribute("aria-checked", String(nextEnabled));
         switchElement.classList.toggle("is-on", nextEnabled);
     });
-    document.documentElement.dataset.enclaveMode = nextEnabled ? "future" : "classic";
+    const settingsOverlay = document.getElementById("enclaveSettingsOverlay");
+    const settingsOpen = settingsOverlay && !settingsOverlay.classList.contains("hidden");
+    if (settingsOpen) {
+        document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
+            detail: { enabled: nextEnabled, transitionSettings: true }
+        }));
+        return true;
+    }
+    applyEnclaveFutureVisual(nextEnabled);
     document.dispatchEvent(new CustomEvent("enclave:future-mode-change", {
         detail: { enabled: nextEnabled }
     }));
@@ -287,6 +301,7 @@ function setEnclaveFutureMode(enabled) {
 
 window.EnclaveFutureMode = Object.freeze({
     setEnabled: setEnclaveFutureMode,
+    applyVisual: applyEnclaveFutureVisual,
     exit: () => setEnclaveFutureMode(false)
 });
 
@@ -815,6 +830,7 @@ function hideStartupScreen() {
 
 function showRegister() {
 
+    window.__enclaveHomeReady = false;
     hideStartupScreen();
     registerScreen.classList.remove("hidden");
 
@@ -827,6 +843,7 @@ function showRegister() {
 
 function showLogin() {
 
+    window.__enclaveHomeReady = false;
     hideStartupScreen();
     registerScreen.classList.add("hidden");
 
@@ -839,6 +856,7 @@ function showLogin() {
 
 function showHome() {
 
+    window.__enclaveHomeReady = false;
     hideStartupScreen();
     registerScreen.classList.add("hidden");
 
@@ -846,6 +864,12 @@ function showHome() {
 
     homeScreen.classList.remove("hidden");
 
+}
+
+function markHomeReady() {
+    if (window.__enclaveHomeReady) return;
+    window.__enclaveHomeReady = true;
+    document.dispatchEvent(new Event("enclave:home-ready"));
 }
 
 
@@ -1576,8 +1600,8 @@ function createEnclaveSettingsPanel() {
         return button;
     };
     featureGrid.append(
-        createFeatureShortcut("▦", "Enclave Calendar", "Consulta gli eventi salvati nel tuo calendario", "calendar"),
-        createFeatureShortcut("◷", "Enclave Reminder", "Visualizza e gestisci tutti i tuoi promemoria", "reminders")
+        createFeatureShortcut(enclaveIconSvg("calendar"), "Enclave Calendar", "Consulta gli eventi salvati nel tuo calendario", "calendar"),
+        createFeatureShortcut(enclaveIconSvg("bell"), "Enclave Reminder", "Visualizza e gestisci tutti i tuoi promemoria", "reminders")
     );
     extraFunctionsSection.append(featureGrid, featureDetail);
     normalSection.append(nicknameButton, themeButton, wallpaperButton, extraFunctionsButton, extraFunctionsSection);
@@ -1608,7 +1632,7 @@ function createEnclaveSettingsPanel() {
         const heroIcon = document.createElement("div");
         heroIcon.className = "settings-feature-hero-icon";
         heroIcon.setAttribute("aria-hidden", "true");
-        heroIcon.textContent = type === "calendar" ? "▦" : "◷";
+        heroIcon.innerHTML = type === "calendar" ? enclaveIconSvg("calendar") : enclaveIconSvg("bell");
         const heroCopy = document.createElement("div");
         heroCopy.className = "settings-feature-hero-copy";
         const heading = document.createElement("h3");
@@ -2710,6 +2734,13 @@ document.addEventListener("click", event => {
         const overlay = createEnclaveSettingsPanel();
         overlay.classList.remove("hidden");
 
+        // Ogni nuova apertura parte sempre dalla schermata principale,
+        // anche se le impostazioni erano state chiuse da una sottopagina.
+        overlay.dataset.settingsPage = "home";
+        overlay.querySelector(".settings-subpage")?.classList.add("hidden");
+        const settingsHome = overlay.querySelector(".settings-home-view");
+        if (settingsHome) settingsHome.hidden = false;
+
         const themeSection = overlay.querySelector(".settings-theme-section");
         const themeButton = overlay.querySelector("[data-theme-option]");
         const chevron = overlay.querySelector(".settings-theme-chevron");
@@ -2936,12 +2967,11 @@ document
 
             if (result.success) {
 
-                showHome();
-
                 await loadUserProfile(
                     result.user
                 );
 
+                showHome();
                 loadConversations();
                 listenForIncomingVoiceCalls();
 
@@ -9757,7 +9787,7 @@ function loadConversations() {
                         empty
                     );
 
-
+                    markHomeReady();
                     return;
 
                 }
@@ -10134,6 +10164,8 @@ function loadConversations() {
                     }
                 );
 
+                // Il primo snapshot è stato elaborato e la lista è stata renderizzata.
+                markHomeReady();
             },
             (error) => {
 
@@ -10141,6 +10173,7 @@ function loadConversations() {
                     "Errore caricamento conversazioni:",
                     error
                 );
+                markHomeReady();
 
             }
         );
@@ -11382,6 +11415,102 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         listReminders: listEnclaveAIReminders,
         getFutureMode: () => document.body.classList.contains("enclave-future-mode"),
         verifyMessage: (uid, message, result) => verifyPrivateMessageByUid(uid, message, result)
+    }
+});
+
+// EnclaveVoice riutilizza lo stesso Agent Engine e le stesse azioni di EnclaveAI.
+// Il lock evita due richieste concorrenti sul runtime condiviso.
+window.EnclaveAIForVoice = Object.freeze({
+    isAuthenticated: () => Boolean(auth.currentUser && auth.currentUser.emailVerified),
+    transcribe: async (audioBlob, filename = "enclave-voice.webm") => {
+        if (!(audioBlob instanceof Blob) || audioBlob.size < 256) {
+            throw new Error("Registrazione vocale vuota o troppo breve.");
+        }
+        if (audioBlob.size > 20 * 1024 * 1024) {
+            throw new Error("Registrazione troppo lunga. Riprova con una frase più breve.");
+        }
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+        const log = (event, details = {}) => window.__EnclaveVoiceDebugLog?.(event, details);
+        const startedAt = performance.now();
+        log("transcription.request.preparing", { bytes: audioBlob.size, type: audioBlob.type, filename });
+        const idToken = await user.getIdToken();
+        log("transcription.auth.token.ready", { elapsedMs: Math.round(performance.now() - startedAt) });
+        const form = new FormData();
+        form.append("audio", audioBlob, filename);
+        form.append("language", "it");
+        form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, apri chat, apri impostazioni, ricerca utenti, Future Mode, Enclave ID.");
+        let response;
+        try {
+            log("transcription.fetch.start", { endpoint: "enclave-voice worker", method: "POST", bytes: audioBlob.size, type: audioBlob.type });
+            response = await fetch("https://enclave-voice.gpvyw7wnf8.workers.dev/transcribe", {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${idToken}` },
+                body: form
+            });
+        } catch (networkError) {
+            log("transcription.fetch.network_error", {
+                name: networkError?.name, message: networkError?.message,
+                stack: networkError?.stack, elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            throw networkError;
+        }
+        const contentType = response.headers.get("content-type") || "";
+        let rawBody;
+        try {
+            rawBody = await response.text();
+        } catch (bodyError) {
+            log("transcription.response.body_read_error", {
+                name: bodyError?.name, message: bodyError?.message,
+                stack: bodyError?.stack, status: response.status
+            });
+            throw bodyError;
+        }
+        log("transcription.fetch.response", {
+            status: response.status, ok: response.ok, contentType,
+            bodyBytes: rawBody.length, elapsedMs: Math.round(performance.now() - startedAt)
+        });
+        let result = {};
+        try {
+            result = rawBody ? JSON.parse(rawBody) : {};
+        } catch (parseError) {
+            log("transcription.response.invalid_json", {
+                name: parseError?.name, message: parseError?.message, preview: rawBody.slice(0, 500)
+            });
+            throw new Error("Il Worker ha restituito una risposta non JSON.");
+        }
+        if (!response.ok) {
+            log("transcription.response.http_error", {
+                status: response.status, code: result.code || null, error: result.error || null
+            });
+            const error = new Error(result.error || `Trascrizione non disponibile (${response.status}).`);
+            error.code = result.code || `VOICE_TRANSCRIPTION_HTTP_${response.status}`;
+            error.status = response.status;
+            throw error;
+        }
+        const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
+        log("transcription.response.parsed", { transcriptLength: transcript.length, elapsedMs: Math.round(performance.now() - startedAt) });
+        if (!transcript) throw new Error("Non ho riconosciuto parole nell'audio.");
+        return transcript;
+    },
+    chat: async history => {
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+        if (enclaveAIWaiting) throw new Error("EnclaveAI sta già elaborando un'altra richiesta. Riprova tra poco.");
+        if (!Array.isArray(history) || !history.length) throw new Error("La richiesta vocale è vuota.");
+        enclaveAIWaiting = true;
+        const previousActivityItem = enclaveAICurrentActivityItem;
+        const voiceActivityItem = document.createElement("div");
+        voiceActivityItem.innerHTML = '<div class="enclave-ai-bubble"></div>';
+        enclaveAICurrentActivityItem = voiceActivityItem;
+        enclaveAIPartialAnswerQueue = Promise.resolve();
+        try {
+            return await enclaveAIRuntime.chat(history.slice(-12));
+        } finally {
+            await enclaveAIPartialAnswerQueue.catch(() => {});
+            enclaveAICurrentActivityItem = previousActivityItem;
+            enclaveAIWaiting = false;
+        }
     }
 });
 

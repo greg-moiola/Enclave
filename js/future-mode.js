@@ -15,16 +15,27 @@
     <button class="future-hub-branch" type="button" data-direction="left" data-target="chat">CHAT</button>
     <button class="future-hub-branch" type="button" data-direction="right" data-target="settings">IMPOSTAZIONI</button>
     <button class="future-hub-branch" type="button" data-direction="bottom" data-target="ai">ENCLAVEAI</button>
+    <button class="future-hub-branch" type="button" data-direction="voice" data-target="voice">ENCLAVEVOICE</button>
     <div class="future-hub-caption">ENCLAVE · FUTURE INTERFACE</div>`;
   document.body.appendChild(hub);
 
-  const returnButton = document.createElement("button");
-  returnButton.id = "futureReturnButton";
-  returnButton.type = "button";
-  returnButton.setAttribute("aria-label", "Torna alla navigazione FUTURE");
-  returnButton.title = "Navigazione FUTURE";
-  returnButton.textContent = "✧";
-  document.body.appendChild(returnButton);
+  // Reuse the exact native settings control. FUTURE changes only its visual theme.
+  const returnButton = document.getElementById("settingsButton");
+  if (!returnButton) return;
+  returnButton.classList.add("future-settings-button");
+
+  // FUTURE must never expose its floating control before the authenticated
+  // Home view has completed profile loading, just like EnclaveVoice itself.
+  const syncFutureReturnButton = (requestedVisible = true) => {
+    const startup = document.getElementById("startupScreen");
+    const appReady = window.__enclaveHomeReady === true
+      && (!startup || startup.classList.contains("hidden"))
+      && !home.classList.contains("hidden");
+    returnButton.classList.toggle("is-visible", Boolean(requestedVisible && appReady));
+  };
+  document.addEventListener("enclave:home-ready", () => {
+    syncFutureReturnButton(document.documentElement.dataset.enclaveMode === "future");
+  });
 
   const canvas = hub.querySelector("canvas");
   const ctx = canvas.getContext("2d", { alpha: true });
@@ -84,7 +95,7 @@
         x: Math.cos(theta)*radius*spread,
         y: y*spread,
         z: Math.sin(theta)*radius*spread,
-        size: rand(.8,1.9),
+        size: rand(.58,1.35),
         seed: rand(0,Math.PI*2),
         // Each particle begins at its own point in a 3D cloud, not on a flat ring.
         startX: rand(-2.05,2.05),
@@ -140,11 +151,13 @@
 
   // Sprite di transizione: colore sorgente della UI → colore dell'orb (livello 0..levels-1).
   const MIX_LEVELS = [0, .22, .44, .66, .84];
-  function mixSprite(rgb, level) {
-    const key = `${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])}|${level}`;
+  function mixSprite(rgb, level, targetEnabled = true) {
+    const key = `${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])}|${level}|${targetEnabled ? "future" : "classic"}`;
     let sprite = mixSpriteCache.get(key);
     if (!sprite) {
-      const m = MIX_LEVELS[level], orbCore = [72, 207, 255], orbHalo = [41, 175, 255];
+      const m = MIX_LEVELS[level];
+      const orbCore = targetEnabled ? [72, 207, 255] : [0, 132, 215];
+      const orbHalo = targetEnabled ? [41, 175, 255] : [0, 105, 195];
       sprite = buildSprite(
         [0,1,2].map(i => rgb[i] + (orbCore[i] - rgb[i]) * m),
         [0,1,2].map(i => rgb[i] + (orbHalo[i] - rgb[i]) * m),
@@ -307,18 +320,24 @@
     if (!raf) raf = requestAnimationFrame(draw);
   }
 
-  function dissolveSettingsScreen() {
+  function dissolveSettingsScreen(targetEnabled = true) {
     const overlay = document.getElementById("enclaveSettingsOverlay");
     const panel = overlay?.querySelector(".enclave-settings-panel");
     if (!overlay || overlay.classList.contains("hidden") || !panel || settingsDissolveActive) return false;
     overlay.dataset.futureDissolving = "true";
     settingsDissolveActive = true;
 
-    // Prepare the destination canvas before sampling. The same particle objects
-    // created below will be adopted by the live orb at the end of this animation.
-    resize();
+    // Il pannello viene ricostruito direttamente sul viewport: non serve
+    // inizializzare o generare la vecchia sfera centrale.
+    width = Math.max(1, window.innerWidth);
+    height = Math.max(1, window.innerHeight);
     
     hub.classList.add("is-opening");
+
+    const themeWash = document.createElement("div");
+    themeWash.className = "future-theme-wash";
+    themeWash.dataset.target = targetEnabled ? "future" : "classic";
+    document.body.appendChild(themeWash);
 
     const layer = document.createElement("canvas");
     layer.className = "future-dissolve-canvas";
@@ -340,46 +359,36 @@
       if (x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight) samples.push({ x, y, color, size });
     };
 
-    // Sample the real settings surfaces and glyphs; no generic particle cloud
-    // is substituted during the handoff.
-    for (const {el, r} of surfaces) {
-      const style = getComputedStyle(el);
-      const bg = style.backgroundColor;
-      const fg = style.color || "#dff7ff";
-      const opaque = bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)";
-      const step = Math.max(4, Math.min(8, Math.round(Math.sqrt((r.width*r.height)/1800))));
-      for (let y = r.top + 1; y < r.bottom; y += step) {
-        for (let x = r.left + 1; x < r.right; x += step) {
-          const edge = x-r.left < step || r.right-x < step || y-r.top < step || r.bottom-y < step;
-          if (opaque ? Math.random() < .42 : edge && Math.random() < .18) {
-            addSample(x, y, opaque ? bg : fg, rand(1.1, 2.3));
+    // Uniformly sample the complete settings panel on a regular grid.
+    // elementFromPoint preserves the real surface/text colors while the grid
+    // prevents random gaps and dense clusters during the dissolve.
+    const panelRect = panel.getBoundingClientRect();
+    const targetCount = particleCount();
+    const gridStep = Math.max(4, Math.sqrt((panelRect.width * panelRect.height) / targetCount));
+    for (let y = panelRect.top + gridStep / 2; y < panelRect.bottom; y += gridStep) {
+      for (let x = panelRect.left + gridStep / 2; x < panelRect.right; x += gridStep) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !panel.contains(hit)) continue;
+        let node = hit;
+        let color = "#dff7ff";
+        while (node && panel.contains(node)) {
+          const style = getComputedStyle(node);
+          const bg = style.backgroundColor;
+          if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") {
+            color = bg;
+            break;
           }
+          if (node === hit && style.color) color = style.color;
+          if (node === panel) break;
+          node = node.parentElement;
         }
-      }
-    }
-
-    // Text is sampled per glyph rectangle, so the letters themselves dissolve.
-    const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
-    let textNode;
-    while ((textNode = walker.nextNode())) {
-      if (!textNode.nodeValue.trim()) continue;
-      const range = document.createRange();
-      const parent = textNode.parentElement;
-      const color = parent ? getComputedStyle(parent).color : "#dff7ff";
-      for (let i = 0; i < textNode.nodeValue.length; i++) {
-        range.setStart(textNode, i);
-        range.setEnd(textNode, i + 1);
-        const r = range.getBoundingClientRect();
-        if (!r.width || !r.height) continue;
-        const n = Math.max(1, Math.ceil((r.width*r.height)/5));
-        for (let k = 0; k < n; k++) {
-          addSample(r.left + Math.random()*r.width, r.top + Math.random()*r.height, color, rand(.8, 1.65));
-        }
+        addSample(x, y, color, rand(.85, 1.45));
       }
     }
 
     if (!samples.length) {
       layer.remove();
+      themeWash.remove();
       overlay.dataset.futureDissolving = "false";
       settingsDissolveActive = false;
       hub.classList.remove("is-opening");
@@ -398,7 +407,7 @@
 
     // Use the exact same count for the dissolve and the final orb. We sample
     // down once, before the animation, and never replace particles mid-flight.
-    const targetCount = particleCount();
+
     if (samples.length > targetCount) {
       for (let i = samples.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -413,12 +422,12 @@
           ...source,
           x: source.x + rand(-2.2, 2.2),
           y: source.y + rand(-2.2, 2.2),
-          size: rand(.8, 1.65)
+          size: rand(.55, 1.05)
         });
       }
     }
 
-    const duration = 2250;
+    const duration = 2850;
     const startAt = performance.now();
     const endAt = startAt + duration;
     const cx = width / 2, cy = height / 2;
@@ -442,7 +451,7 @@
         x: Math.cos(theta) * ring * spread,
         y: y * spread,
         z: Math.sin(theta) * ring * spread,
-        size: Math.max(.8, Math.min(1.9, sample.size * .78)),
+        size: Math.max(.72, Math.min(1.55, sample.size * .92)),
         seed: rand(0, Math.PI * 2),
         drift: rand(.3, 1.25),
         alpha: rand(.48, 1),
@@ -467,16 +476,13 @@
       return {
         ...sample,
         sphere,
-        sourceRgb: colorRgb(sample.color),
-        targetRgb: [
-          Math.round(55 + 35 * ((targetZ + 1) / 2)),
-          Math.round(166 + 82 * ((targetZ + 1) / 2)),
-          255
-        ],
+        depthZ: targetZ,
+        sourceRgb: [38, 145, 255],
+        targetRgb: targetEnabled ? [57, 217, 245] : [0, 132, 215],
         mx: cx + Math.cos(angle) * outward,
         my: cy + Math.sin(angle) * outward,
-        tx: cx + targetX * breathe * depth,
-        ty: cy + targetY * breathe * depth,
+        tx: sample.x,
+        ty: sample.y,
         delay: Math.random() * .22,
         phase: Math.random() * Math.PI * 2
       };
@@ -489,17 +495,33 @@
       const key = dot.sourceRgb.map(c => Math.round(c / 32)).join(",");
       if (!paletteIndex.has(key)) { paletteIndex.set(key, palette.length); palette.push(dot.sourceRgb); }
       dot.paletteIdx = paletteIndex.get(key);
-      dot.frontIdx = Math.min(FRONT_STEPS - 1, Math.max(0, Math.round(((dot.targetRgb[0] - 55) / 35) * FRONT_STEPS - .5)));
+      dot.frontIdx = Math.min(FRONT_STEPS - 1, Math.max(0, Math.floor(((dot.depthZ + 1) / 2) * FRONT_STEPS)));
     }
-    const orbSet = orbSprites();
-    for (const rgb of palette) for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level);
+    const orbSet = targetEnabled
+      ? orbSprites()
+      : Array.from({ length: FRONT_STEPS }, (_, i) => {
+          const f = (i + .5) / FRONT_STEPS;
+          return buildSprite(
+            [0 + 18 * f, 104 + 45 * f, 190 + 50 * f],
+            [0 + 10 * f, 82 + 40 * f, 170 + 65 * f],
+            f
+          );
+        });
+    for (const rgb of palette) {
+      for (let level = 0; level < MIX_LEVELS.length; level++) mixSprite(rgb, level, targetEnabled);
+    }
 
+    // The theme changes underneath a fading target-colored wash, while the
+    // particles remain above it. This prevents the background from switching
+    // before the particle transition is visibly underway.
+    let themeWashStarted = false;
+    let themeApplied = false;
     panel.classList.add("future-settings-disintegrating");
-    let hubActivated = false;
-
+  
     function render(now) {
-      if (localStorage.getItem("enclaveFutureMode") !== "true" || home.classList.contains("hidden")) {
+      if (localStorage.getItem("enclaveFutureMode") !== String(targetEnabled) || home.classList.contains("hidden")) {
         layer.remove();
+        themeWash.remove();
         overlay.dataset.futureDissolving = "false";
         panel.classList.remove("future-settings-disintegrating");
         settingsDissolveActive = false;
@@ -508,6 +530,16 @@
       }
 
       const t = Math.min(1, (now - startAt) / duration);
+      if (!themeWashStarted) {
+        themeWashStarted = true;
+        requestAnimationFrame(() => themeWash.classList.add("is-visible"));
+      }
+      if (!themeApplied && now - startAt >= 640) {
+        themeApplied = true;
+        window.EnclaveFutureMode?.applyVisual(targetEnabled);
+        themeWash.classList.add("is-releasing");
+        themeWash.classList.remove("is-visible");
+      }
       paint.clearRect(0, 0, innerWidth, innerHeight);
 
       paint.globalCompositeOperation = "lighter";
@@ -529,7 +561,7 @@
         const size = p.sphere.size * (.72 + .28 * local);
         const front = (p.frontIdx + .5) / FRONT_STEPS;
         const sourceAlpha = .96 * (.78 + .22 * Math.sin(now * .008 + p.phase));
-        const targetAlpha = (.22 + front * .78) * p.sphere.alpha * orbDim(front * 2 - 1)
+        const targetAlpha = (targetEnabled ? (.22 + front * .78) : (.68 + front * .32)) * p.sphere.alpha * orbDim(front * 2 - 1)
           * (.82 + .18 * Math.sin(now * .0017 + x * .014 + y * .011));
         const particleAlpha = sourceAlpha + (targetAlpha - sourceAlpha) * colorMix;
 
@@ -537,7 +569,7 @@
         // sfera viva, così la consegna al canvas dell'hub non cambia aspetto.
         const sprite = colorMix >= .9
           ? orbSet[p.frontIdx]
-          : mixSprite(p.sourceRgb, Math.min(MIX_LEVELS.length - 1, ((colorMix / .9) * MIX_LEVELS.length) | 0));
+          : mixSprite(p.sourceRgb, Math.min(MIX_LEVELS.length - 1, ((colorMix / .9) * MIX_LEVELS.length) | 0), targetEnabled);
         const half = SPRITE_HALF * (size / SPRITE_REF);
         paint.globalAlpha = particleAlpha > 1 ? 1 : (particleAlpha < 0 ? 0 : particleAlpha);
         paint.drawImage(sprite, x - half, y - half, half * 2, half * 2);
@@ -547,34 +579,18 @@
       paint.globalCompositeOperation = "source-over";
       paint.shadowBlur = 0;
 
-      // Fade the hub in behind the dissolving field, but do not draw a second orb.
-      if (!hubActivated && t >= (duration - 720) / duration) {
-        hubActivated = true;
-        hub.classList.add("is-active");
-      }
-
       if (t < 1) {
         requestAnimationFrame(render);
       } else {
-        // Hand the very same particle objects to the live canvas. No reseeding,
-        // second sphere, or end-of-animation replacement is performed.
-        particles = dots.map(dot => dot.sphere);
-        active = true;
-        phase = "running";
-        phaseStarted = now;
-        lastFrame = 0;
-        hub.classList.add("is-active");
-        hub.classList.remove("is-opening", "is-shutting-down", "is-routing");
-
-        if (raf) cancelAnimationFrame(raf);
-        raf = 0;
-        draw(now);
-
+        if (!themeApplied) window.EnclaveFutureMode?.applyVisual(targetEnabled);
+        themeWash.remove();
         layer.remove();
-        overlay.classList.add("hidden");
         panel.classList.remove("future-settings-disintegrating");
         overlay.dataset.futureDissolving = "false";
         settingsDissolveActive = false;
+        overlay.classList.remove("hidden");
+        hub.classList.remove("is-active", "is-opening", "is-shutting-down", "is-routing");
+        returnButton.classList.toggle("is-visible", targetEnabled);
       }
     }
 
@@ -648,18 +664,26 @@
       if (searchBox) searchSlot.appendChild(searchBox);
       if (searchResults) resultsSlot.appendChild(searchResults);
       hub.classList.add("is-searching");
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
       document.getElementById("chatSearch")?.focus({ preventScroll: true });
       return;
     }
     restoreSearch();
     hub.classList.remove("is-searching");
+    if (target === "voice") {
+      futureDestination = "voice";
+      hub.classList.remove("is-active");
+      hub.classList.add("is-routing");
+      startAnimation("routing");
+      window.setTimeout(() => window.EnclaveVoice?.open({ autoStart: true }), 180);
+      return;
+    }
     // Each destination exits the hub before opening its existing Enclave view.
     if (target === "settings") {
       futureDestination = "settings";
       hub.classList.remove("is-active"); hub.classList.add("is-routing");
       startAnimation("routing");
-      window.setTimeout(() => { returnButton.classList.add("is-visible"); document.getElementById("settingsButton")?.click(); }, 180);
+      window.setTimeout(() => { syncFutureReturnButton(true); document.getElementById("settingsButton")?.click(); }, 180);
       return;
     }
     futureDestination = target;
@@ -667,7 +691,7 @@
     hub.classList.add("is-routing");
     startAnimation("routing");
     window.setTimeout(() => {
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
       if (target === "search") {
         document.getElementById("chatSearch")?.focus({ preventScroll: true });
       } else if (target === "chat") {
@@ -680,10 +704,22 @@
       }
     }, 180);
   }
+  // La sfera centrale è l'accesso vocale in FUTURE: un tap sul nucleo apre
+  // EnclaveVoice e avvia una singola acquisizione, senza wake word né ascolto continuo.
+  hub.addEventListener("click", event => {
+    if (event.target.closest(".future-hub-branch, .future-search-dock, button, input, textarea, select")) return;
+    const rect = hub.getBoundingClientRect();
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const radius = Math.min(rect.width, rect.height) * (rect.width < 700 ? .185 : .205);
+    if (dx * dx + dy * dy <= radius * radius * .72) routeAway("voice");
+  });
   hub.querySelectorAll(".future-hub-branch").forEach(button => {
     button.addEventListener("click", () => routeAway(button.dataset.target));
   });
-  returnButton.addEventListener("click", () => showHub(false));
+  document.addEventListener("enclave:voice-closed", () => {
+    futureDestination = null;
+  });
   searchResults?.addEventListener("click", event => {
     const result = event.target.closest(".search-result, .user-result");
     if (!result || !hub.classList.contains("is-searching")) return;
@@ -692,7 +728,7 @@
     window.setTimeout(() => {
       hub.classList.remove("is-active", "is-searching", "is-routing");
       restoreSearch();
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
       futureDestination = "search-chat";
     }, 0);
   });
@@ -700,7 +736,9 @@
   // Escape / native close gestures return directly to the orb when search is empty.
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && hub.classList.contains("is-searching")) {
-      event.preventDefault(); showHub();
+      event.preventDefault();
+      hub.classList.remove("is-searching");
+      restoreSearch();
     }
   });
 
@@ -708,17 +746,27 @@
   // returns to FUTURE, never to the classic conversation list.
   const aiObserver = new MutationObserver(() => {
     const ai = document.getElementById("enclaveAIOverlay");
-    if (futureDestination === "ai" && !ai && !hub.classList.contains("is-active") && !home.classList.contains("hidden")) {
+    if (futureDestination === "ai" && !ai && !home.classList.contains("hidden")) {
       futureDestination = null;
-      showHub();
+      if (localStorage.getItem("enclaveFutureMode") === "true") syncFutureReturnButton(true);
     }
   });
   aiObserver.observe(document.body, { childList: true, subtree: true });
 
   document.addEventListener("enclave:future-mode-change", event => {
-    if (event.detail?.enabled) showHub(true);
-    else {
+    if (event.detail?.transitionSettings) {
+      if (!dissolveSettingsScreen(Boolean(event.detail.enabled))) {
+        window.EnclaveFutureMode?.applyVisual(Boolean(event.detail.enabled));
+        syncFutureReturnButton(Boolean(event.detail.enabled));
+      }
+      return;
+    }
+    if (event.detail?.enabled) {
+      hub.classList.remove("is-active", "is-opening", "is-routing", "is-shutting-down");
+      syncFutureReturnButton(true);
+    } else {
       futureDestination = null;
+      returnButton.classList.remove("is-visible");
       shutdown();
     }
   });
@@ -729,7 +777,7 @@
   const syncReturnButtonWithChat = () => {
     const chatOpen = !!activeChatView && !activeChatView.classList.contains("hidden");
     if (chatOpen) returnButton.classList.remove("is-visible");
-    else if (futureDestination === "chat" || futureDestination === "search-chat") returnButton.classList.add("is-visible");
+    else if (futureDestination === "chat" || futureDestination === "search-chat") syncFutureReturnButton(true);
   };
   if (activeChatView) {
     new MutationObserver(syncReturnButtonWithChat).observe(activeChatView, { attributes: true, attributeFilter: ["class"] });
@@ -759,7 +807,7 @@
     if (localStorage.getItem("enclaveFutureMode") !== "true") return;
     futureDestination = null;
     window.setTimeout(() => {
-      if (settings.classList.contains("hidden") && !(nicknameEditor && !nicknameEditor.classList.contains("hidden"))) showHub(false);
+      if (settings.classList.contains("hidden") && !(nicknameEditor && !nicknameEditor.classList.contains("hidden"))) syncFutureReturnButton(true);
     }, 80);
   });
   settingsCloseObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
@@ -770,7 +818,7 @@
       if (hub.classList.contains("is-active")) shutdown();
       returnButton.classList.remove("is-visible");
     } else if (homeWasHidden && localStorage.getItem("enclaveFutureMode") === "true") {
-      showHub();
+      syncFutureReturnButton(true);
     }
     homeWasHidden = isHidden;
   });
@@ -787,5 +835,5 @@
   window.addEventListener("resize", () => { if (hub.classList.contains("is-active")) resize(); }, {passive:true});
   window.addEventListener("orientationchange", () => { if (hub.classList.contains("is-active")) resize(); }, {passive:true});
 
-  if (localStorage.getItem("enclaveFutureMode") === "true" && !home.classList.contains("hidden")) showHub(false);
+  if (localStorage.getItem("enclaveFutureMode") === "true" && !home.classList.contains("hidden")) syncFutureReturnButton(true);
 })();

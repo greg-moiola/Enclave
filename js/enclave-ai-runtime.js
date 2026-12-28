@@ -96,58 +96,79 @@ export function createEnclaveAIRuntime({
     }
 
     async function request(messages) {
-        const token = await getIdToken();
-        if (typeof token !== "string" || !token) throw new Error("Sessione Enclave non autenticata.");
-        const context = await getContext();
-        const response = await fetchImpl(workerUrl, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + token,
-                "Accept": "text/event-stream"
-            },
-            body: JSON.stringify({ action: "chat", messages: messages.slice(-12), context }),
-            cache: "no-store"
+        const controller = new AbortController();
+        let timeoutId;
+        const timeoutPromise = new Promise((_, reject) => {
+            timeoutId = setTimeout(() => {
+                controller.abort();
+                reject(new Error("EnclaveAI non ha completato la risposta entro 90 secondi. Riprova."));
+            }, 90000);
         });
-        let payload = {};
-        if (response.headers?.get?.("content-type")?.includes("text/event-stream") && response.body?.getReader) {
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = "";
-            let finalEvent = null;
-            while (true) {
-                const { value, done } = await reader.read();
-                buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-                const blocks = buffer.split(/\r?\n\r?\n/);
-                buffer = blocks.pop() || "";
-                for (const block of blocks) {
-                    const dataLine = block.split(/\r?\n/).find(line => line.startsWith("data: "));
-                    if (!dataLine) continue;
-                    let event;
-                    try { event = JSON.parse(dataLine.slice(6)); } catch { continue; }
-                    if (event.type === "activity" || event.type === "partial-answer") onActivity(event);
-                    if (event.type === "final") finalEvent = event;
+        const requestPromise = (async () => {
+            const token = await getIdToken();
+            if (typeof token !== "string" || !token) throw new Error("Sessione Enclave non autenticata.");
+            const context = await getContext();
+            const response = await fetchImpl(workerUrl, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + token,
+                    "Accept": "text/event-stream"
+                },
+                body: JSON.stringify({ action: "chat", messages: messages.slice(-12), context }),
+                cache: "no-store",
+                signal: controller.signal
+            });
+            let payload = {};
+            if (response.headers?.get?.("content-type")?.includes("text/event-stream") && response.body?.getReader) {
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = "";
+                let finalEvent = null;
+                while (true) {
+                    const { value, done } = await reader.read();
+                    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+                    const blocks = buffer.split(/\r?\n\r?\n/);
+                    buffer = blocks.pop() || "";
+                    for (const block of blocks) {
+                        const dataLine = block.split(/\r?\n/).find(line => line.startsWith("data: "));
+                        if (!dataLine) continue;
+                        let event;
+                        try { event = JSON.parse(dataLine.slice(6)); } catch { continue; }
+                        if (event.type === "activity" || event.type === "partial-answer") onActivity(event);
+                        if (event.type === "final") finalEvent = event;
+                    }
+                    if (done) break;
                 }
-                if (done) break;
+                if (!finalEvent) throw new Error("Il flusso di EnclaveAI si è interrotto prima della risposta finale.");
+                payload = finalEvent.payload || {};
+                if (!response.ok || (finalEvent.httpStatus && finalEvent.httpStatus >= 400)) {
+                    const error = new Error(payload.error || "EnclaveAI non disponibile.");
+                    error.code = payload.code || "ENCLAVE_AI_REQUEST_FAILED";
+                    error.status = finalEvent.httpStatus || response.status;
+                    throw error;
+                }
+            } else {
+                payload = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    const error = new Error(payload.error || "EnclaveAI non disponibile (" + response.status + ").");
+                    error.code = payload.code || "ENCLAVE_AI_REQUEST_FAILED";
+                    error.status = response.status;
+                    throw error;
+                }
             }
-            if (!finalEvent) throw new Error("Il flusso di EnclaveAI si è interrotto prima della risposta finale.");
-            payload = finalEvent.payload || {};
-            if (!response.ok || (finalEvent.httpStatus && finalEvent.httpStatus >= 400)) {
-                const error = new Error(payload.error || "EnclaveAI non disponibile.");
-                error.code = payload.code || "ENCLAVE_AI_REQUEST_FAILED";
-                error.status = finalEvent.httpStatus || response.status;
-                throw error;
+            return payload;
+        })();
+        try {
+            return await Promise.race([requestPromise, timeoutPromise]);
+        } catch (error) {
+            if (controller.signal.aborted && error?.name === "AbortError") {
+                throw new Error("EnclaveAI non ha completato la risposta entro 90 secondi. Riprova.");
             }
-        } else {
-            payload = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                const error = new Error(payload.error || "EnclaveAI non disponibile (" + response.status + ").");
-                error.code = payload.code || "ENCLAVE_AI_REQUEST_FAILED";
-                error.status = response.status;
-                throw error;
-            }
+            throw error;
+        } finally {
+            clearTimeout(timeoutId);
         }
-        return payload;
     }
 
     async function executeAction(action, context) {

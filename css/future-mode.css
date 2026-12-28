@@ -1606,3 +1606,393 @@ body.enclave-future-mode #activeChat .voice-call-button.hidden {
 
 /* Mantiene la resa delle icone SVG anche in modalità FUTURE. */
 .enclave-icon{display:inline-block;flex:0 0 auto;vertical-align:middle}
+
+
+/* FUTURE visual refinements — smoother theme handoff. */
+html[data-enclave-mode="future"] body,
+body.enclave-future-mode,
+html[data-enclave-mode="future"] .enclave-app,
+html[data-enclave-mode="future"] .chat-sidebar,
+html[data-enclave-mode="future"] .chat-area,
+html[data-enclave-mode="future"] .chat-header,
+html[data-enclave-mode="future"] .chat-input-area,
+html[data-enclave-mode="future"] .sidebar-profile,
+html[data-enclave-mode="future"] .conversation-section,
+html[data-enclave-mode="future"] .conversation-list {
+  transition: background-color .85s cubic-bezier(.22,.7,.25,1),
+              background .85s cubic-bezier(.22,.7,.25,1),
+              color .65s ease,
+              border-color .85s ease,
+              box-shadow .85s ease !important;
+}
+
+/* EnclaveVoice launcher uses a neutral dark shell in FUTURE, independent of bubble color. */
+html[data-enclave-mode="future"] .enclave-voice-float,
+body.enclave-future-mode .enclave-voice-float {
+  background: linear-gradient(145deg, #1a2633, #0b121b) !important;
+  border: 1px solid rgba(132, 171, 198, .34) !important;
+  color: #dceaf4 !important;
+  box-shadow: 0 7px 24px rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.06) !important;
+}
+
+/* Allegati: icone centrate nel proprio spazio e non più bianco pieno. */
+html[data-enclave-mode="future"] .message-attach-option,
+body.enclave-future-mode .message-attach-option {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:flex-start !important;
+  gap:12px !important;
+  text-align:left !important;
+  color:#dceaf5 !important;
+}
+html[data-enclave-mode="future"] .message-attach-option-icon,
+body.enclave-future-mode .message-attach-option-icon {
+  display:inline-flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  width:26px !important;
+  min-width:26px !important;
+  height:26px !important;
+  color:#8edcf4 !important;
+}
+html[data-enclave-mode="future"] .message-attach-option-icon svg,
+body.enclave-future-mode .message-attach-option-icon svg {
+  display:block !important;
+  width:19px !important;
+  height:19px !important;
+  stroke:currentColor !important;
+  fill:none !important;
+}
+
+/* Pulsanti di ritorno nelle sottosezioni delle Impostazioni. */
+html[data-enclave-mode="future"] #enclaveSettingsOverlay button[class*="back" i],
+html[data-enclave-mode="future"] #enclaveSettingsOverlay button[data-settings-back],
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-subpage button:first-child,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-toolbar button {
+  color:#dcecf8 !important;
+  background:linear-gradient(145deg, #1a2a3a, #101c29) !important;
+  border:1px solid rgba(105,183,226,.22) !important;
+  box-shadow:inset 0 1px rgba(255,255,255,.035) !important;
+}
+
+/* Calendar e Reminder: pannelli e superfici interne scure, testo chiaro. */
+html[data-enclave-mode="future"] [id*="calendar" i],
+html[data-enclave-mode="future"] [id*="reminder" i],
+html[data-enclave-mode="future"] [class*="calendar-panel" i],
+html[data-enclave-mode="future"] [class*="reminder-panel" i],
+html[data-enclave-mode="future"] [class*="calendar-modal" i],
+html[data-enclave-mode="future"] [class*="reminder-modal" i],
+body.enclave-future-mode [id*="calendar" i],
+body.enclave-future-mode [id*="reminder" i],
+body.enclave-future-mode [class*="calendar-panel" i],
+body.enclave-future-mode [class*="reminder-panel" i],
+body.enclave-future-mode [class*="calendar-modal" i],
+body.enclave-future-mode [class*="reminder-modal" i] {
+  color:#e7f2fb !important;
+}
+html[data-enclave-mode="future"] [class*="calendar-panel" i],
+html[data-enclave-mode="future"] [class*="reminder-panel" i],
+html[data-enclave-mode="future"] [class*="calendar-modal" i],
+html[data-enclave-mode="future"] [class*="reminder-modal" i],
+body.enclave-future-mode [class*="calendar-panel" i],
+body.enclave-future-mode [class*="reminder-panel" i],
+body.enclave-future-mode [class*="calendar-modal" i],
+body.enclave-future-mode [class*="reminder-modal" i] {
+  background:linear-gradient(155deg,#142131,#0a121d) !important;
+  border-color:rgba(105,183,226,.2) !important;
+  box-shadow:0 18px 50px rgba(0,0,0,.4) !important;
+}
+html[data-enclave-mode="future"] [id*="calendar" i] button,
+html[data-enclave-mode="future"] [id*="reminder" i] button,
+body.enclave-future-mode [id*="calendar" i] button,
+body.enclave-future-mode [id*="reminder" i] button {
+  color:#e5f1fa !important;
+}
+
+
+/* Calendar / Reminder feature pages live inside the settings panel. */
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-hero,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-list,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-create-form,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-detail,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-hero,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-list,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-item,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-create-form,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-field {
+  color:#e7f2fb !important;
+  background:linear-gradient(155deg,#142131,#0b1520) !important;
+  border-color:rgba(105,183,226,.2) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item {
+  border:1px solid rgba(105,183,226,.2) !important;
+  border-radius:14px !important;
+  box-shadow:0 8px 24px rgba(0,0,0,.24) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-title,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-title,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-title,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-meta,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-description,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-description,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-status,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-empty {
+  color:#dcecf8 !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field input,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field textarea,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field select {
+  color:#f0f7fc !important;
+  background:#0b1520 !important;
+  border:1px solid rgba(105,183,226,.25) !important;
+  color-scheme:dark;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field input::placeholder,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field textarea::placeholder {
+  color:#8299ac !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-back,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-add,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-refresh,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-create-cancel,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-action {
+  color:#e5f1fa !important;
+  background:linear-gradient(145deg,#1b2b3b,#101c29) !important;
+  border:1px solid rgba(105,183,226,.25) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-create-submit {
+  color:#f4fbff !important;
+  background:linear-gradient(145deg,#17618a,#123d5b) !important;
+  border:1px solid rgba(88,190,218,.35) !important;
+}
+
+
+/* FUTURE polish 2026-12-27: dark shortcut tiles for Calendar and Reminder. */
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-grid,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-grid {
+  gap: 12px !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-card,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-card {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 13px !important;
+  width: 100% !important;
+  min-height: 76px !important;
+  box-sizing: border-box !important;
+  padding: 14px 15px !important;
+  border: 1px solid rgba(86, 190, 219, .24) !important;
+  border-radius: 15px !important;
+  background: linear-gradient(145deg, #14283b, #0b1928) !important;
+  color: #e7f2fb !important;
+  text-align: left !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.045), 0 8px 24px rgba(0,0,0,.2) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-card:hover,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-card:hover {
+  background: linear-gradient(145deg, #19374d, #0e2234) !important;
+  border-color: rgba(57,217,245,.48) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.06), 0 0 20px rgba(57,217,245,.09) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-icon,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-icon {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 40px !important;
+  width: 40px !important;
+  height: 40px !important;
+  margin: 0 !important;
+  border: 1px solid rgba(57,217,245,.22) !important;
+  border-radius: 12px !important;
+  background: rgba(57,217,245,.10) !important;
+  color: #71e4f7 !important;
+  line-height: 1 !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-copy,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-copy {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 4px !important;
+  text-align: left !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-title,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-title {
+  color: #e8f6ff !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-description,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-description {
+  color: #9ab4c8 !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-arrow,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-arrow {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 20px !important;
+  width: 20px !important;
+  height: 20px !important;
+  color: #7bdff2 !important;
+  line-height: 1 !important;
+}
+
+
+/* Icon-only controls: center the artwork in the button's actual content box. */
+html[data-enclave-mode="future"] .profile-settings-button,
+html[data-enclave-mode="future"] .chat-back-button,
+html[data-enclave-mode="future"] .voice-call-button,
+html[data-enclave-mode="future"] .message-attach-button,
+html[data-enclave-mode="future"] #sendMessageButton,
+html[data-enclave-mode="future"] .group-info-close,
+html[data-enclave-mode="future"] .modal-close,
+html[data-enclave-mode="future"] .close-button,
+html[data-enclave-mode="future"] .enclave-voice-float,
+html[data-enclave-mode="future"] .enclave-voice-mic,
+html[data-enclave-mode="future"] .settings-feature-add {
+  display: inline-grid !important;
+  place-items: center !important;
+  padding: 0 !important;
+  text-align: center !important;
+}
+html[data-enclave-mode="future"] .profile-settings-button > svg,
+html[data-enclave-mode="future"] .chat-back-button > svg,
+html[data-enclave-mode="future"] .voice-call-button > svg,
+html[data-enclave-mode="future"] .message-attach-button > svg,
+html[data-enclave-mode="future"] #sendMessageButton > svg,
+html[data-enclave-mode="future"] .group-info-close > svg,
+html[data-enclave-mode="future"] .modal-close > svg,
+html[data-enclave-mode="future"] .close-button > svg {
+  display: block !important;
+  margin: 0 !important;
+  align-self: center !important;
+  justify-self: center !important;
+}
+
+
+/* FUTURE — complete dark surfaces and blue iconography for Calendar / Reminder. */
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-empty,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-empty {
+  color: #e8f4fc !important;
+  background: linear-gradient(145deg, #14283b, #0a1725) !important;
+  border: 1px solid rgba(57,217,245,.24) !important;
+  box-shadow: inset 0 1px rgba(255,255,255,.035), 0 8px 22px rgba(0,0,0,.2) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-status,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-detail-status {
+  display: inline-flex !important;
+  align-items: center !important;
+  align-self: flex-start !important;
+  width: fit-content !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 0 0 12px !important;
+  padding: 8px 13px !important;
+  border: 1px solid rgba(73,202,242,.38) !important;
+  border-radius: 999px !important;
+  background: linear-gradient(120deg, #125b83, #0b3b62) !important;
+  color: #f0fbff !important;
+  font-weight: 650 !important;
+  box-shadow: 0 5px 16px rgba(0,105,160,.18) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-detail-status:empty,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-detail-status:empty {
+  display: none !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-hero-icon,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-hero-icon,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-icon,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-icon {
+  background: linear-gradient(145deg, #1478a8, #0c4778) !important;
+  border: 1px solid rgba(111,225,250,.52) !important;
+  color: #f5fcff !important;
+  box-shadow: 0 7px 20px rgba(0,125,190,.22), inset 0 1px rgba(255,255,255,.18) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-icon svg,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-icon svg,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-hero-icon svg,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-hero-icon svg {
+  display: block !important;
+  width: 23px !important;
+  height: 23px !important;
+  stroke: currentColor !important;
+  fill: none !important;
+  stroke-width: 1.8 !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-hero-icon,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-hero-icon {
+  border-radius: 17px !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-empty *,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-empty * {
+  color: #e8f4fc !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-create-form,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-create-form {
+  background: linear-gradient(145deg, #14283b, #0a1725) !important;
+  border: 1px solid rgba(57,217,245,.24) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-field {
+  color: #dcecf8 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field input,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-field textarea,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-field input,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-field textarea {
+  background: #091522 !important;
+  color: #f2f8fc !important;
+  border-color: rgba(99,191,226,.34) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-item {
+  background: linear-gradient(145deg, #14283b, #0a1725) !important;
+  border-color: rgba(57,217,245,.22) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-title,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-meta,
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-description,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-item-title,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-item-meta,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-item-description {
+  color: #e5f2fb !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-feature-item-action,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-feature-item-action {
+  background: linear-gradient(145deg, #123f5c, #0b2b43) !important;
+  color: #f2fbff !important;
+  border-color: rgba(57,217,245,.3) !important;
+}
+
+/* Tutte le etichette degli sfondi usano lo stesso chip scuro leggibile. */
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-wallpaper-choice,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-wallpaper-choice {
+  background: linear-gradient(145deg, #101e2d, #091522) !important;
+  color: #edf7ff !important;
+  border-color: rgba(102,177,214,.28) !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-wallpaper-label,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-wallpaper-label {
+  display: block !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 8px 9px !important;
+  background: #0b1725 !important;
+  color: #edf7ff !important;
+  border-top: 1px solid rgba(105,183,226,.2) !important;
+  text-shadow: none !important;
+}
+html[data-enclave-mode="future"] #enclaveSettingsOverlay .settings-wallpaper-default-preview,
+body.enclave-future-mode #enclaveSettingsOverlay .settings-wallpaper-default-preview {
+  background: linear-gradient(145deg, #122b40, #091725) !important;
+  color: #eaf7ff !important;
+}
