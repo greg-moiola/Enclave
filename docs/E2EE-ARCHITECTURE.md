@@ -1,6 +1,6 @@
 # Enclave E2EE — architecture audit and implementation plan
 
-Status: protocol selected; implementation spike only. No application code or Firebase/Cloudflare configuration changed.
+Status: protocol selected; library evaluation in progress; isolated prototype is next. No application code or Firebase/Cloudflare configuration changed.
 
 Target branch: `enclave-e2ee`
 Base branch: `enclaveai-chat-history`
@@ -90,3 +90,59 @@ Only after review: migrate new conversations to mandatory E2EE, provide an expli
 ## Current status
 
 MLS is the selected protocol. `ts-mls` is the first prototype candidate, not a production-approved dependency; `@vanishing.page/webcrypto-mls` remains the comparison candidate. No E2EE runtime code, dependency, Firebase rule, Worker, secret, or deployment has been changed. Production messaging and EnclaveAI remain untouched.
+
+
+## Phase 1 — initial library evaluation (28 December 2026)
+
+### `ts-mls` — first prototype candidate
+
+Repository review of the current `main` branch and package metadata found:
+
+- Current package version: `2.0.1`; declared license: MIT.
+- The selected `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` suite is listed as supported without an additional optional cipher-suite package.
+- The default crypto provider uses the browser Web Crypto API (`crypto.subtle`) for hashing and its default random source; signature operations are provided through the library's signature implementation.
+- The package has browser-oriented test scripts and a documented browser use case.
+- The library exposes an `AuthenticationService` interface. Its exported `unsafeTestingAuthenticationService` unconditionally returns success and is for tests only. It MUST NOT be used by Enclave, even temporarily in any shared or deployed environment.
+- The library does not remove Enclave's responsibility for durable client state, device enrollment, credential-to-account binding, message delivery, offline synchronization, or key recovery.
+
+**Assessment:** retain as the first isolated prototype candidate. MIT licensing and the documented browser crypto path make it the more practical starting point for Enclave's current static ES-module application. This is not a production approval or an independent security audit.
+
+### `@vanishing.page/webcrypto-mls` — comparison candidate
+
+Repository review found:
+
+- It is a browser-focused fork of `ts-mls`, with documented WebCrypto usage, IndexedDB persistence helpers, and non-extractable WebCrypto signing-key examples.
+- Its README's example imports an `acceptAll` credential validator. That is demonstration code only and must never be copied into Enclave.
+- The repository package metadata declares version `0.1.0`, while its README badges/documentation show different version labels.
+- Its package metadata refers to a custom `Big_Time` license rather than a clearly identified standard license. This is a release-blocking legal-review item until the exact license terms and redistribution rights are confirmed.
+
+**Assessment:** do not install or adopt it unless its license, release/versioning, maintenance, and security posture are clarified.
+
+### Enclave integration constraints discovered
+
+- The application root currently has no `package.json`; the production frontend is loaded through browser ES modules and CDN imports. Introducing an npm dependency into the live application would therefore also introduce build/bundling decisions. The prototype must have its own isolated package manifest and build environment.
+- No MLS package has been added to the Enclave application.
+- No production Firebase collection, Firestore rule, Cloudflare Worker, R2 object, or secret is needed for the first prototype.
+- The prototype must use two independent browser profiles/devices and a local-only or in-memory message transport. It must not connect to production chat collections.
+- The prototype must use a real test credential validator that rejects unknown identities, altered public-key bindings, and invalid credential succession. The test-only accept-all validators are prohibited.
+- Private MLS state must remain on the client. Persistence tests must explicitly verify what can and cannot be safely persisted in IndexedDB and what happens after reload, storage loss, logout, and device replacement.
+
+### Phase 1 acceptance tests
+
+The isolated prototype is not considered successful until all of these pass:
+
+1. Two separate clients create identities and establish an MLS group using the selected cipher suite.
+2. A sends a message; B decrypts the exact plaintext. The transport only sees encoded MLS ciphertext.
+3. A modified ciphertext, a message from a non-member, and a message processed with the wrong group state are rejected.
+4. A new browser session reloads persisted state and can continue the same group without exporting private keys to the server.
+5. A membership addition is completed through a valid commit and welcome flow; the new member cannot decrypt messages from before joining.
+6. A removal commit advances the epoch; the removed member cannot decrypt messages sent in the new epoch.
+7. Duplicate, delayed, and out-of-order delivery is tested, including recovery after a client has been offline.
+8. Credential validation rejects spoofed account/device bindings and never falls back to accept-all behavior.
+9. The same test suite is run on desktop Chromium, iOS Safari/PWA, and Android Chrome before selecting a library for the next stage.
+
+### Phase 1 implementation boundary
+
+The next implementation artifact will be a self-contained prototype directory with its own dependency lockfile and test instructions. It will not be imported by `index.html` or `js/script.js`. It will not read or write Enclave's production Firestore or R2 resources.
+
+The existing Enclave messaging path, EnclaveAI, Agent Engine, Voice, Calendar, reminders, Firebase configuration, Cloudflare Workers, and production deployment remain out of scope and unchanged.
