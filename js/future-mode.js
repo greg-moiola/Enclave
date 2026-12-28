@@ -24,6 +24,16 @@
   if (!returnButton) return;
   returnButton.classList.add("future-settings-button");
 
+  // FUTURE must never expose its floating control before the authenticated
+  // Home view has completed profile loading, just like EnclaveVoice itself.
+  const syncFutureReturnButton = (requestedVisible = true) => {
+    const startup = document.getElementById("startupScreen");
+    const appReady = window.__enclaveHomeReady === true
+      && (!startup || startup.classList.contains("hidden"))
+      && !home.classList.contains("hidden");
+    returnButton.classList.toggle("is-visible", Boolean(requestedVisible && appReady));
+  };
+
   const canvas = hub.querySelector("canvas");
   const ctx = canvas.getContext("2d", { alpha: true });
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -637,7 +647,7 @@
       if (searchBox) searchSlot.appendChild(searchBox);
       if (searchResults) resultsSlot.appendChild(searchResults);
       hub.classList.add("is-searching");
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
       document.getElementById("chatSearch")?.focus({ preventScroll: true });
       return;
     }
@@ -656,7 +666,7 @@
       futureDestination = "settings";
       hub.classList.remove("is-active"); hub.classList.add("is-routing");
       startAnimation("routing");
-      window.setTimeout(() => { returnButton.classList.add("is-visible"); document.getElementById("settingsButton")?.click(); }, 180);
+      window.setTimeout(() => { syncFutureReturnButton(true); document.getElementById("settingsButton")?.click(); }, 180);
       return;
     }
     futureDestination = target;
@@ -664,7 +674,7 @@
     hub.classList.add("is-routing");
     startAnimation("routing");
     window.setTimeout(() => {
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
       if (target === "search") {
         document.getElementById("chatSearch")?.focus({ preventScroll: true });
       } else if (target === "chat") {
@@ -701,7 +711,7 @@
     window.setTimeout(() => {
       hub.classList.remove("is-active", "is-searching", "is-routing");
       restoreSearch();
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
       futureDestination = "search-chat";
     }, 0);
   });
@@ -721,7 +731,7 @@
     const ai = document.getElementById("enclaveAIOverlay");
     if (futureDestination === "ai" && !ai && !home.classList.contains("hidden")) {
       futureDestination = null;
-      if (localStorage.getItem("enclaveFutureMode") === "true") returnButton.classList.add("is-visible");
+      if (localStorage.getItem("enclaveFutureMode") === "true") syncFutureReturnButton(true);
     }
   });
   aiObserver.observe(document.body, { childList: true, subtree: true });
@@ -730,13 +740,13 @@
     if (event.detail?.transitionSettings) {
       if (!dissolveSettingsScreen(Boolean(event.detail.enabled))) {
         window.EnclaveFutureMode?.applyVisual(Boolean(event.detail.enabled));
-        returnButton.classList.toggle("is-visible", Boolean(event.detail.enabled));
+        syncFutureReturnButton(Boolean(event.detail.enabled));
       }
       return;
     }
     if (event.detail?.enabled) {
       hub.classList.remove("is-active", "is-opening", "is-routing", "is-shutting-down");
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
     } else {
       futureDestination = null;
       returnButton.classList.remove("is-visible");
@@ -750,7 +760,7 @@
   const syncReturnButtonWithChat = () => {
     const chatOpen = !!activeChatView && !activeChatView.classList.contains("hidden");
     if (chatOpen) returnButton.classList.remove("is-visible");
-    else if (futureDestination === "chat" || futureDestination === "search-chat") returnButton.classList.add("is-visible");
+    else if (futureDestination === "chat" || futureDestination === "search-chat") syncFutureReturnButton(true);
   };
   if (activeChatView) {
     new MutationObserver(syncReturnButtonWithChat).observe(activeChatView, { attributes: true, attributeFilter: ["class"] });
@@ -780,7 +790,7 @@
     if (localStorage.getItem("enclaveFutureMode") !== "true") return;
     futureDestination = null;
     window.setTimeout(() => {
-      if (settings.classList.contains("hidden") && !(nicknameEditor && !nicknameEditor.classList.contains("hidden"))) returnButton.classList.add("is-visible");
+      if (settings.classList.contains("hidden") && !(nicknameEditor && !nicknameEditor.classList.contains("hidden"))) syncFutureReturnButton(true);
     }, 80);
   });
   settingsCloseObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
@@ -791,7 +801,7 @@
       if (hub.classList.contains("is-active")) shutdown();
       returnButton.classList.remove("is-visible");
     } else if (homeWasHidden && localStorage.getItem("enclaveFutureMode") === "true") {
-      returnButton.classList.add("is-visible");
+      syncFutureReturnButton(true);
     }
     homeWasHidden = isHidden;
   });
@@ -808,5 +818,5 @@
   window.addEventListener("resize", () => { if (hub.classList.contains("is-active")) resize(); }, {passive:true});
   window.addEventListener("orientationchange", () => { if (hub.classList.contains("is-active")) resize(); }, {passive:true});
 
-  if (localStorage.getItem("enclaveFutureMode") === "true" && !home.classList.contains("hidden")) returnButton.classList.add("is-visible");
+  if (localStorage.getItem("enclaveFutureMode") === "true" && !home.classList.contains("hidden")) syncFutureReturnButton(true);
 })();
