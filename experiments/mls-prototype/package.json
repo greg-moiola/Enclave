@@ -1,0 +1,17 @@
+{
+  "name": "enclave-mls-isolated-prototype",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "ts-mls": "2.0.1"
+  },
+  "devDependencies": {
+    "vite": "6.4.1"
+  }
+}
