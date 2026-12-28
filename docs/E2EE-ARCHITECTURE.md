@@ -146,3 +146,20 @@ The isolated prototype is not considered successful until all of these pass:
 The next implementation artifact will be a self-contained prototype directory with its own dependency lockfile and test instructions. It will not be imported by `index.html` or `js/script.js`. It will not read or write Enclave's production Firestore or R2 resources.
 
 The existing Enclave messaging path, EnclaveAI, Agent Engine, Voice, Calendar, reminders, Firebase configuration, Cloudflare Workers, and production deployment remain out of scope and unchanged.
+
+
+## Isolated prototype artifact (28 December 2026)
+
+A first browser-only prototype scaffold now lives at `experiments/mls-prototype/`:
+
+- `package.json`: isolated dependency manifest for `ts-mls@2.0.1` and Vite; no root application dependency changes.
+- `index.html`, `src/main.js`, `src/style.css`: a standalone two-client demonstration.
+- `README.md`: run instructions, test scope, and explicit limitations.
+
+The demo implements a volatile, fail-closed credential directory that only accepts pre-registered identity/public-key bindings. It deliberately rejects credential rotation and does not use `unsafeTestingAuthenticationService` or `acceptAll`. This is a local demonstration trust directory only, not a production account/device authentication design.
+
+The demo attempts to exercise group creation, Bob's add/Welcome flow, encrypted application messaging, transport-byte plaintext absence, recipient decryption, unknown-credential rejection, Bob's removal commit, and rejection of a later-epoch message by the removed client.
+
+**Execution status:** source scaffold committed; it has not yet been installed, built, or run in a browser in this environment. No claim is made that the runtime tests pass. The demo uses two independent MLS client states in one browser tab, not two independent browser profiles/devices. No MLS state is persisted. These are known prototype limitations, not production behavior.
+
+Next gate: run `npm install`, `npm run build`, and the interactive test from a Codespace/browser; fix runtime/API issues before extending the prototype to real cross-tab/device transport or IndexedDB persistence.
