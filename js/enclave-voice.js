@@ -12,7 +12,7 @@ import { auth } from "./firebase.js";
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
-  let session = 0, history = [], animationFrame = 0, particles = [], drag = null, launcherShowTimer = 0;
+  let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
   let currentState = "idle";
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -301,36 +301,13 @@ import { auth } from "./firebase.js";
     const home = document.getElementById("homeScreen");
     const appReady = window.__enclaveHomeReady === true && (!startup || startup.classList.contains("hidden")) && home && !home.classList.contains("hidden");
     const orbReady = floatingButton.dataset.orbReady === "true";
-    if (!appReady || !orbReady) {
-      if (launcherShowTimer) {
-        clearTimeout(launcherShowTimer);
-        launcherShowTimer = 0;
-      }
-      floatingButton.hidden = true;
-      return;
-    }
-    // Lascia terminare la transizione di caricamento prima di mostrare il launcher.
-    if (floatingButton.hidden && !launcherShowTimer) {
-      launcherShowTimer = window.setTimeout(() => {
-        launcherShowTimer = 0;
-        const currentStartup = document.getElementById("startupScreen");
-        const currentHome = document.getElementById("homeScreen");
-        const stillReady = window.__enclaveHomeReady === true
-          && (!currentStartup || currentStartup.classList.contains("hidden"))
-          && currentHome && !currentHome.classList.contains("hidden")
-          && floatingButton?.dataset.orbReady === "true";
-        if (!stillReady || !floatingButton) return;
-        floatingButton.hidden = false;
-        if (!userMovedFloat && !positionFloatAboveSettings()) {
-          requestAnimationFrame(() => positionFloatAboveSettings());
-        }
-      }, 700);
-    }
+    floatingButton.hidden = !(appReady && orbReady);
     if (!floatingButton.hidden && !userMovedFloat && !positionFloatAboveSettings()) {
       requestAnimationFrame(() => positionFloatAboveSettings());
     }
   }
 
+  document.addEventListener("enclave:home-ready", syncModeVisibility);
   function resizeOrb() {
     if (!orbCanvas || !orbCtx) return;
     const rect = orbCanvas.getBoundingClientRect();
