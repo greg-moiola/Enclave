@@ -11431,24 +11431,65 @@ window.EnclaveAIForVoice = Object.freeze({
         }
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
+        const log = (event, details = {}) => window.__EnclaveVoiceDebugLog?.(event, details);
+        const startedAt = performance.now();
+        log("transcription.request.preparing", { bytes: audioBlob.size, type: audioBlob.type, filename });
         const idToken = await user.getIdToken();
+        log("transcription.auth.token.ready", { elapsedMs: Math.round(performance.now() - startedAt) });
         const form = new FormData();
         form.append("audio", audioBlob, filename);
         form.append("language", "it");
         form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, apri chat, apri impostazioni, ricerca utenti, Future Mode, Enclave ID.");
-        const response = await fetch("https://enclave-voice.gpvyw7wnf8.workers.dev/", {
-            method: "POST",
-            headers: { "Authorization": `Bearer ${idToken}` },
-            body: form
+        let response;
+        try {
+            log("transcription.fetch.start", { endpoint: "enclave-voice worker", method: "POST", bytes: audioBlob.size, type: audioBlob.type });
+            response = await fetch("https://enclave-voice.gpvyw7wnf8.workers.dev/", {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${idToken}` },
+                body: form
+            });
+        } catch (networkError) {
+            log("transcription.fetch.network_error", {
+                name: networkError?.name, message: networkError?.message,
+                stack: networkError?.stack, elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            throw networkError;
+        }
+        const contentType = response.headers.get("content-type") || "";
+        let rawBody;
+        try {
+            rawBody = await response.text();
+        } catch (bodyError) {
+            log("transcription.response.body_read_error", {
+                name: bodyError?.name, message: bodyError?.message,
+                stack: bodyError?.stack, status: response.status
+            });
+            throw bodyError;
+        }
+        log("transcription.fetch.response", {
+            status: response.status, ok: response.ok, contentType,
+            bodyBytes: rawBody.length, elapsedMs: Math.round(performance.now() - startedAt)
         });
-        const result = await response.json().catch(() => ({}));
+        let result = {};
+        try {
+            result = rawBody ? JSON.parse(rawBody) : {};
+        } catch (parseError) {
+            log("transcription.response.invalid_json", {
+                name: parseError?.name, message: parseError?.message, preview: rawBody.slice(0, 500)
+            });
+            throw new Error("Il Worker ha restituito una risposta non JSON.");
+        }
         if (!response.ok) {
+            log("transcription.response.http_error", {
+                status: response.status, code: result.code || null, error: result.error || null
+            });
             const error = new Error(result.error || `Trascrizione non disponibile (${response.status}).`);
             error.code = result.code || `VOICE_TRANSCRIPTION_HTTP_${response.status}`;
             error.status = response.status;
             throw error;
         }
         const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
+        log("transcription.response.parsed", { transcriptLength: transcript.length, elapsedMs: Math.round(performance.now() - startedAt) });
         if (!transcript) throw new Error("Non ho riconosciuto parole nell'audio.");
         return transcript;
     },
