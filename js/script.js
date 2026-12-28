@@ -52,6 +52,11 @@ import {
 } from "./legal-consent.js";
 
 import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js";
+import {
+    listEnclaveAIConversations,
+    getEnclaveAIConversationMessages,
+    saveEnclaveAIExchange
+} from "./enclave-ai-history.js";
 
 
 console.log("Enclave avviato correttamente.");
@@ -10381,6 +10386,8 @@ let enclaveAIAttachmentUrl = null;
 let enclaveAIAnalysisContext = "";
 
 let enclaveAIHistory = [];
+let enclaveAIConversationId = null;
+let enclaveAIHistoryLoadVersion = 0;
 let enclaveAIOverlay = null;
 let enclaveAIWaiting = false;
 let enclaveAIViewportCleanup = null;
@@ -10399,10 +10406,20 @@ function buildEnclaveAIPanel() {
             <div><div class="enclave-ai-eyebrow">ENCLAVE INTELLIGENCE</div><h2 id="enclaveAITitle">EnclaveAI</h2><div class="enclave-ai-status"><i></i> Pronto ad aiutarti</div></div>
           </div>
           <div class="enclave-ai-header-actions">
+            <button type="button" class="enclave-ai-history-toggle" id="enclaveAIHistoryToggle" title="Cronologia" aria-label="Apri cronologia" aria-expanded="false">☷</button>
             <button type="button" class="enclave-ai-new" id="enclaveAINew" title="Nuova conversazione" aria-label="Nuova conversazione">↻</button>
             <button type="button" class="enclave-ai-close" id="enclaveAIClose" aria-label="Chiudi">×</button>
           </div>
         </header>
+        <aside class="enclave-ai-history-sidebar" id="enclaveAIHistorySidebar" aria-label="Cronologia conversazioni" aria-hidden="true">
+          <div class="enclave-ai-history-heading">
+            <span>CRONOLOGIA</span>
+            <button type="button" id="enclaveAIHistoryNew" aria-label="Nuova conversazione" title="Nuova conversazione">+</button>
+          </div>
+          <div class="enclave-ai-history-list" id="enclaveAIHistoryList">
+            <div class="enclave-ai-history-empty">Le tue conversazioni appariranno qui.</div>
+          </div>
+        </aside>
         <div class="enclave-ai-content" id="enclaveAIContent">
           <div class="enclave-ai-welcome" id="enclaveAIWelcome">
             <div class="enclave-ai-orb"><span>✦</span><b></b></div>
@@ -10523,6 +10540,29 @@ function buildEnclaveAIPanel() {
 
     overlay.querySelector("#enclaveAIClose").addEventListener("click", closeEnclaveAI);
     overlay.querySelector("#enclaveAINew").addEventListener("click", resetEnclaveAI);
+    const historyToggle = overlay.querySelector("#enclaveAIHistoryToggle");
+    const historySidebar = overlay.querySelector("#enclaveAIHistorySidebar");
+    const setHistorySidebarOpen = open => {
+        overlay.querySelector(".enclave-ai-panel").classList.toggle("has-history-open", Boolean(open));
+        historyToggle.setAttribute("aria-expanded", String(Boolean(open)));
+        historyToggle.setAttribute("aria-label", open ? "Chiudi cronologia" : "Apri cronologia");
+        historySidebar.setAttribute("aria-hidden", String(!open));
+    };
+    historyToggle.addEventListener("click", () => {
+        const open = !overlay.querySelector(".enclave-ai-panel").classList.contains("has-history-open");
+        setHistorySidebarOpen(open);
+        if (open) refreshEnclaveAIHistoryList();
+    });
+    overlay.querySelector("#enclaveAIHistoryNew").addEventListener("click", () => {
+        resetEnclaveAI();
+        setHistorySidebarOpen(false);
+    });
+    overlay.querySelector("#enclaveAIHistoryList").addEventListener("click", event => {
+        const item = event.target.closest("[data-ai-conversation-id]");
+        if (!item || enclaveAIWaiting) return;
+        openEnclaveAIConversation(item.dataset.aiConversationId);
+        setHistorySidebarOpen(false);
+    });
 
     overlay.addEventListener("pointerdown", e => { if (e.target === overlay) closeEnclaveAI(); });
     overlay.querySelectorAll("[data-ai-prompt]").forEach(button => button.addEventListener("click", () => {
@@ -10615,11 +10655,124 @@ attachmentPreview.hidden = false;
     return overlay;
 }
 
+async function refreshEnclaveAIHistoryList() {
+    if (!enclaveAIOverlay?.isConnected) return;
+    const list = enclaveAIOverlay.querySelector("#enclaveAIHistoryList");
+    if (!list) return;
+    const loadVersion = ++enclaveAIHistoryLoadVersion;
+    list.replaceChildren();
+    const loading = document.createElement("div");
+    loading.className = "enclave-ai-history-empty";
+    loading.textContent = "Caricamento conversazioni…";
+    list.appendChild(loading);
+
+    try {
+        const conversations = await listEnclaveAIConversations();
+        if (loadVersion !== enclaveAIHistoryLoadVersion || !enclaveAIOverlay?.isConnected) return;
+        list.replaceChildren();
+        if (!conversations.length) {
+            const empty = document.createElement("div");
+            empty.className = "enclave-ai-history-empty";
+            empty.textContent = "Le tue conversazioni appariranno qui.";
+            list.appendChild(empty);
+            return;
+        }
+        conversations.forEach(conversation => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "enclave-ai-history-item";
+            button.dataset.aiConversationId = conversation.id;
+            button.classList.toggle("is-active", conversation.id === enclaveAIConversationId);
+            const title = document.createElement("span");
+            title.className = "enclave-ai-history-item-title";
+            title.textContent = conversation.title || "Nuova conversazione";
+            const preview = document.createElement("small");
+            preview.className = "enclave-ai-history-item-preview";
+            preview.textContent = conversation.lastMessage || "";
+            button.append(title, preview);
+            list.appendChild(button);
+        });
+    } catch (error) {
+        if (loadVersion !== enclaveAIHistoryLoadVersion || !enclaveAIOverlay?.isConnected) return;
+        list.replaceChildren();
+        const failed = document.createElement("div");
+        failed.className = "enclave-ai-history-empty is-error";
+        failed.textContent = "Cronologia non disponibile. Verifica le regole di accesso Firestore.";
+        list.appendChild(failed);
+        console.warn("EnclaveAI history list:", error);
+    }
+}
+
+async function openEnclaveAIConversation(conversationId) {
+    if (!conversationId || enclaveAIWaiting || !enclaveAIOverlay) return;
+    const loadVersion = ++enclaveAIHistoryLoadVersion;
+    const content = enclaveAIOverlay.querySelector("#enclaveAIMessages");
+    const welcome = enclaveAIOverlay.querySelector("#enclaveAIWelcome");
+    content.replaceChildren();
+    welcome.hidden = true;
+    const loading = addEnclaveAIMessage("assistant", "Caricamento della conversazione…");
+
+    try {
+        const messages = await getEnclaveAIConversationMessages(conversationId);
+        if (loadVersion !== enclaveAIHistoryLoadVersion || !enclaveAIOverlay?.isConnected) return;
+        loading.remove();
+        enclaveAIConversationId = conversationId;
+        enclaveAIHistory = messages
+            .filter(message => message.role === "user" || message.role === "assistant")
+            .slice(-12)
+            .map(message => ({
+                role: message.role,
+                content: message.role === "user"
+                    ? (message.contextContent || message.content || "")
+                    : (message.content || "")
+            }));
+        messages.forEach(message => {
+            if (message.role === "user" || message.role === "assistant") {
+                addEnclaveAIMessage(message.role, message.content || "");
+            }
+        });
+        if (!messages.length) welcome.hidden = false;
+        refreshEnclaveAIHistoryList();
+    } catch (error) {
+        if (loadVersion !== enclaveAIHistoryLoadVersion || !enclaveAIOverlay?.isConnected) return;
+        loading.remove();
+        welcome.hidden = false;
+        addEnclaveAIMessage("assistant", "Non sono riuscito a caricare questa conversazione. Riprova.");
+        console.error("EnclaveAI conversation load:", error);
+    }
+}
+
+async function persistEnclaveAIExchange(displayUserContent, contextContent, assistantContent) {
+    try {
+        const title = String(displayUserContent || "Nuova conversazione").replace(/\s+/g, " ").trim().slice(0, 80);
+        enclaveAIConversationId = await saveEnclaveAIExchange({
+            conversationId: enclaveAIConversationId,
+            title,
+            userContent: String(displayUserContent || ""),
+            contextContent: String(contextContent || displayUserContent || ""),
+            assistantContent: String(assistantContent || "")
+        });
+        refreshEnclaveAIHistoryList();
+    } catch (error) {
+        console.warn("EnclaveAI conversation save:", error);
+        if (enclaveAIOverlay?.isConnected) {
+            const status = enclaveAIOverlay.querySelector("#enclaveAIHistoryList");
+            if (status && !status.querySelector(".enclave-ai-history-empty.is-error")) {
+                const warning = document.createElement("div");
+                warning.className = "enclave-ai-history-empty is-error";
+                warning.textContent = "Salvataggio cronologia non riuscito.";
+                status.prepend(warning);
+            }
+        }
+    }
+}
+
 function openEnclaveAI() {
     if (!auth.currentUser || !auth.currentUser.emailVerified) return;
     const overlay = buildEnclaveAIPanel();
     requestAnimationFrame(() => overlay.classList.add("is-open"));
     document.body.classList.add("enclave-ai-active");
+    refreshEnclaveAIHistoryList();
 
     // Su mobile non aprire la tastiera automaticamente: l'utente la apre
     // quando tocca il campo, senza spostamenti improvvisi all'apertura.
@@ -10674,12 +10827,14 @@ function resetEnclaveAI() {
 
     clearEnclaveAIAttachment();
 
+    enclaveAIConversationId = null;
     enclaveAIHistory = [];
 
     const messages = enclaveAIOverlay.querySelector("#enclaveAIMessages");
     messages.replaceChildren();
 
     enclaveAIOverlay.querySelector("#enclaveAIWelcome").hidden = false;
+    refreshEnclaveAIHistoryList();
     enclaveAIOverlay.querySelector("#enclaveAIInput").focus();
 }
 
@@ -11572,6 +11727,7 @@ async function sendEnclaveAIMessage(event) {
             const generatedImage = await requestEnclaveAIImageGeneration(await user.getIdToken(), prompt);
             enclaveAIHistory.push({ role: "user", content: prompt }, { role: "assistant", content: "Ho generato un'immagine in base alla richiesta." });
             enclaveAIHistory = enclaveAIHistory.slice(-12);
+            await persistEnclaveAIExchange(text || prompt, prompt, "Ecco l'immagine che ho creato per te.");
             typing.remove();
             addEnclaveAIMessage("assistant", "Ecco l'immagine che ho creato per te.");
             addEnclaveAIImageMessage(generatedImage, "Immagine generata da EnclaveAI: " + prompt);
@@ -11616,6 +11772,7 @@ async function sendEnclaveAIMessage(event) {
         typing.classList.remove("is-typing");
         await renderEnclaveAIResult({ ...agentResult, answer }, typing);
         enclaveAICurrentActivityItem = null;
+        await persistEnclaveAIExchange(text || "Analizza l'allegato selezionato.", userContent, answer);
         enclaveAIHistory.push({ role: "assistant", content: answer });
         enclaveAIHistory = enclaveAIHistory.slice(-12);
         if (hasAttachment) clearEnclaveAIAttachment();
