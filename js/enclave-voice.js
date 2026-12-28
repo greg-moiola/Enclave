@@ -176,6 +176,9 @@ import { auth } from "./firebase.js";
     floatingButton.type = "button";
     floatingButton.id = "enclaveVoiceFloat";
     floatingButton.className = "enclave-voice-float";
+    // Nascondilo prima ancora di inserirlo nel DOM: in FUTURE non deve
+    // comparire nemmeno per un frame mentre viene inizializzato l'orb.
+    floatingButton.hidden = true;
     floatingButton.setAttribute("aria-label", "Apri EnclaveVoice");
     floatingButton.title = "EnclaveVoice";
     floatingButton.innerHTML = '<canvas class="enclave-voice-float-orb" width="96" height="96" aria-hidden="true"></canvas>';
