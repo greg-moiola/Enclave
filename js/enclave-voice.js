@@ -138,7 +138,9 @@ import { auth } from "./firebase.js";
     });
     const draw = now => {
       if (!floatingButton || !canvas.isConnected) { launcherOrbFrame = 0; return; }
-      if (floatingButton.hidden || document.hidden) {
+      // Disegna il primo frame anche mentre il launcher è nascosto:
+      // verrà mostrato solo dopo che il canvas contiene già l'orb.
+      if (document.hidden) {
         launcherOrbFrame = requestAnimationFrame(draw);
         return;
       }
@@ -165,6 +167,10 @@ import { auth } from "./firebase.js";
       }
       ctx.globalAlpha = 1;
       ctx.shadowBlur = 0;
+      if (floatingButton.hidden && floatingButton.dataset.orbReady !== "true") {
+        floatingButton.dataset.orbReady = "true";
+        syncModeVisibility();
+      }
       launcherOrbFrame = requestAnimationFrame(draw);
     };
     if (!launcherOrbFrame) launcherOrbFrame = requestAnimationFrame(draw);
@@ -294,7 +300,8 @@ import { auth } from "./firebase.js";
     const startup = document.getElementById("startupScreen");
     const home = document.getElementById("homeScreen");
     const appReady = window.__enclaveHomeReady === true && (!startup || startup.classList.contains("hidden")) && home && !home.classList.contains("hidden");
-    floatingButton.hidden = !appReady;
+    const orbReady = floatingButton.dataset.orbReady === "true";
+    floatingButton.hidden = !(appReady && orbReady);
     if (!floatingButton.hidden && !userMovedFloat && !positionFloatAboveSettings()) {
       requestAnimationFrame(() => positionFloatAboveSettings());
     }
