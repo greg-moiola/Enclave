@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "enclave-voice",
+  "account_id": "ec98c2097e839b580c2bf81b6db838c5",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-28",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 },
+    "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 }
+  }
+}
