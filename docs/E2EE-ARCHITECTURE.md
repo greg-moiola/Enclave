@@ -1,6 +1,6 @@
 # Enclave E2EE — architecture audit and implementation plan
 
-Status: discovery only. No application code or Firebase/Cloudflare configuration changed.
+Status: protocol selected; implementation spike only. No application code or Firebase/Cloudflare configuration changed.
 
 Target branch: `enclave-e2ee`
 Base branch: `enclaveai-chat-history`
@@ -13,6 +13,32 @@ Base branch: `enclaveai-chat-history`
 - No custom cryptographic algorithms.
 - Existing production messaging remains untouched until the replacement has passed staged tests and a reviewed migration plan.
 - EnclaveAI, Agent Engine, Voice, Calendar, and reminders are out of scope for the initial messaging E2EE implementation.
+
+## Protocol decision
+
+**Selected protocol: Messaging Layer Security (MLS), standardized in IETF RFC 9420.**
+
+Use MLS for both one-to-one conversations (a group of two clients) and multi-member groups. This avoids inventing separate cryptographic systems for private and group messaging. MLS provides asynchronous group key establishment, forward secrecy, and post-compromise security across epochs; membership changes are handled through authenticated commits and key evolution.
+
+The protocol is selected. This is not a claim that a particular JavaScript implementation is production-safe.
+
+### Initial cryptographic profile
+
+For the first browser prototype, begin with the widely supported MLS 1.0 suite:
+
+`MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`
+
+Rationale: modern, well-established primitives and a practical WebCrypto path across current browsers. Keep the implementation crypto-agile so a future, independently reviewed post-quantum suite can be evaluated without redesigning Enclave's message storage format. Do not silently mix incompatible suites in one group.
+
+Do not choose a novel or post-quantum suite solely because it sounds stronger: browser availability, interoperability, implementation maturity, and independent review matter as much as the algorithm names.
+
+### Library evaluation — prototype candidate only
+
+- **Primary prototype candidate: `ts-mls`**. Its current documentation describes an RFC 9420 TypeScript implementation for browsers, Node.js, and serverless runtimes, with a small dependency footprint and support for the standard X25519/Ed25519 suite. It also documents newer post-quantum options. It explicitly states that it has not received a formal security audit. It is therefore not approved for production.
+- **Alternative to compare: `@vanishing.page/webcrypto-mls`**. It is browser/WebCrypto-oriented and documents non-extractable WebCrypto identity keys, IndexedDB persistence, and attachment encryption. It also requires Enclave to supply a real credential-authentication service; accepting all credentials is unsafe. Its project maturity and independent review must be assessed before adoption.
+- Do not use Signal's current `libsignal` as a browser drop-in: its current TypeScript package is not a supported browser/PWA integration, and the old browser JavaScript repository is archived.
+
+The next engineering task is a throwaway, isolated two-browser prototype comparing the candidates. Pin exact versions and lockfile integrity; inspect source, transitive dependencies, license, browser support, persistence, test vectors, maintenance, and security history. No library is installed into the Enclave application until this review is complete. No production security claim before independent review.
 
 ## Current code paths identified
 
@@ -28,25 +54,18 @@ Base branch: `enclaveai-chat-history`
 - EnclaveAI message access: `getEnclaveAIGroupMessages()` and `getEnclaveAIPrivateMessages()` currently read message text directly from Firestore. E2EE makes server-side/plain Firestore reads impossible. For this initial scope, do not change EnclaveAI; later define an explicit device-side, user-authorized handoff if users want AI to process decrypted chat content.
 - Firestore rules: current `firestore.rules` allow participants to read message docs and constrain message writes/updates. Rules need a separate reviewed update for ciphertext envelopes, device/key-package publication, and membership changes. Rules alone cannot prove a client performed encryption.
 
-## Cryptographic library decision — not approved yet
-
-- Signal's current `libsignal` repository exposes TypeScript bindings but explicitly says use outside Signal is unsupported; its npm package is a native Node addon, not a browser-ready PWA drop-in. The old browser `libsignal-protocol-javascript` repository is archived and deprecated.
-- MLS (RFC 9420) is a strong protocol candidate because it handles both 1:1 and group membership/key changes under one group protocol.
-- Browser-oriented TypeScript MLS candidates exist, including `ts-mls` and `@vanishing.page/webcrypto-mls`, but their documentation warns that they have not received a formal security audit / require a real credential-authentication service. They are prototype candidates only, not production-approved dependencies.
-- Do not install or deploy a cryptographic dependency until version, license, browser/PWA compatibility, authentication model, persistence model, test vectors, maintenance, and independent security review requirements have been assessed.
-
 ## Required design decisions before implementation
 
-1. Device identity: each device gets its own cryptographic identity; Firebase Auth UID alone is not a cryptographic identity.
-2. Device verification: bind public encryption credentials to the Enclave account and provide a way to detect identity/key changes.
-3. Key storage: keep private keys local, preferably non-extractable where the selected protocol supports it; IndexedDB persistence and device recovery need a threat-model review.
-4. Multi-device: each enrolled device must be a cryptographic member; new-device enrollment and lost-device revocation must rotate keys.
-5. Group membership: adding/removing a member must perform protocol membership changes and rotate the group epoch/key material.
-6. Backups: no server-readable backup of private keys. Recovery needs an explicit user-controlled recovery secret or device-to-device transfer design.
-7. Legacy chats: define a safe transition. Historical plaintext cannot be retroactively made confidential from infrastructure operators who may already have had access. Existing chats must not silently become unreadable.
-8. Metadata: decide what remains visible (participant IDs, timestamps, message sizes, read receipts, group names, attachment type).
-9. AI boundary: EnclaveAI must not silently receive decrypted chat content. Any future handoff must be explicit and occur from the authorized device.
-10. Security review: test vectors, adversarial tests, dependency review, and independent cryptographic review before production claims.
+1. **Device identity:** each device gets its own cryptographic identity; Firebase Auth UID alone is not a cryptographic identity.
+2. **Credential authentication:** Enclave must bind MLS credentials and public keys to authenticated Enclave accounts and enrolled devices. Never use an accept-all authentication service. Key changes must be detectable and verifiable by users.
+3. **Key storage:** keep private keys local, preferably non-extractable where supported; IndexedDB persistence and device recovery need a threat-model review. A lost browser database must not silently recreate old group membership from server-held secrets.
+4. **Multi-device:** each enrolled device must be a cryptographic client/member; new-device enrollment and lost-device revocation must rotate keys. A Firebase account login alone must not grant decryption access.
+5. **Group membership and ordering:** adding/removing a member must perform an MLS commit and advance the epoch. Firestore is transport/storage, not the cryptographic authority. Commit conflicts, offline catch-up, replay, duplicates, and out-of-order delivery need deterministic handling. Do not send application messages against an uncommitted/stale epoch.
+6. **Backups:** no server-readable backup of private keys. Recovery needs an explicit user-controlled recovery secret or verified device-to-device transfer design.
+7. **Legacy chats:** define a safe transition. Historical plaintext cannot be retroactively made confidential from infrastructure operators who may already have had access. Existing chats must not silently become unreadable.
+8. **Metadata:** decide what remains visible (participant IDs, timestamps, message sizes, read receipts, group names, attachment type). E2EE does not automatically hide metadata or traffic patterns.
+9. **AI boundary:** EnclaveAI must not silently receive decrypted chat content. Any future handoff must be explicit and occur from the authorized device.
+10. **Security review:** test vectors, adversarial tests, dependency review, and independent cryptographic review before production claims.
 
 ## Staged implementation
 
@@ -54,7 +73,7 @@ Base branch: `enclaveai-chat-history`
 Map the send, receive, edit, delete, reply, media, metadata, notification, Firestore-rules, group, and AI access paths. No runtime changes.
 
 ### Phase 1 — protocol and threat-model spike
-Compare browser-compatible MLS implementations and their authentication/persistence designs. Build an isolated two-device prototype with no production Firestore or R2 writes.
+Protocol selected: MLS. Compare the browser-compatible implementations above and build an isolated two-browser prototype with no production Firestore or R2 writes. Test credential binding, message round trips, tamper rejection, wrong-key rejection, persistence/reload, epoch commits, removal, and offline catch-up.
 
 ### Phase 2 — encrypted private-chat pilot
 Implement device identity and encrypted text messages in a separate test path. Keep current production chat path intact. Verify tamper detection, wrong-key failure, replay handling, reload persistence, and multi-device behavior.
@@ -70,4 +89,4 @@ Only after review: migrate new conversations to mandatory E2EE, provide an expli
 
 ## Current status
 
-No E2EE runtime code, dependency, Firebase rule, Worker, secret, or deployment has been changed. The only repository change intended by this discovery stage is this planning document.
+MLS is the selected protocol. `ts-mls` is the first prototype candidate, not a production-approved dependency; `@vanishing.page/webcrypto-mls` remains the comparison candidate. No E2EE runtime code, dependency, Firebase rule, Worker, secret, or deployment has been changed. Production messaging and EnclaveAI remain untouched.
