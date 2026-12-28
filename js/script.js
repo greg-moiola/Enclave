@@ -11443,7 +11443,7 @@ window.EnclaveAIForVoice = Object.freeze({
         let response;
         try {
             log("transcription.fetch.start", { endpoint: "enclave-voice worker", method: "POST", bytes: audioBlob.size, type: audioBlob.type });
-            response = await fetch("https://enclave-voice.gpvyw7wnf8.workers.dev/", {
+            response = await fetch("https://enclave-voice.gpvyw7wnf8.workers.dev/transcribe", {
                 method: "POST",
                 headers: { "Authorization": `Bearer ${idToken}` },
                 body: form
