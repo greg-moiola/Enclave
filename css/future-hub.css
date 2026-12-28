@@ -336,7 +336,7 @@ html[data-enclave-mode="future"] #settingsButton {
   box-shadow:0 0 22px rgba(0,149,255,.2),inset 0 0 14px rgba(0,130,220,.12);
 }
 
-html[data-enclave-mode="future"] .enclave-voice-float { display:grid !important;visibility:visible !important;opacity:1 !important; }
+html[data-enclave-mode="future"] .enclave-voice-float:not([hidden]) { display:grid !important;visibility:visible !important;opacity:1 !important; }
 
 
 /* Il comando FUTURE occupa lo stesso slot del pulsante Impostazioni normale. */
