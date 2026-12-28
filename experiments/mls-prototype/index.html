@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070b12" />
+    <title>Enclave — MLS isolated prototype</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">ENCLAVE · SECURITY LAB</p>
+        <h1>MLS prototype</h1>
+        <p class="intro">Test isolato di cifratura end-to-end. Nessun collegamento ai servizi Enclave.</p>
+      </header>
+      <section class="panel">
+        <div class="status"><span class="dot"></span><span id="status">Pronto per il test</span></div>
+        <button id="run" type="button">Avvia test Alice ↔ Bob</button>
+        <p class="notice">Ambiente dimostrativo: due stati client indipendenti nella stessa scheda, directory credenziali volatile in memoria. Non è una chat e non è pronto per produzione.</p>
+      </section>
+      <section class="panel">
+        <h2>Risultati</h2>
+        <ol id="results" aria-live="polite"></ol>
+      </section>
+      <section class="panel">
+        <h2>Trasporto simulato</h2>
+        <pre id="transport">In attesa…</pre>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
