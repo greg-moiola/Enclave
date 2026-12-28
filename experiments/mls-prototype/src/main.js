@@ -2,7 +2,7 @@ import {
   createApplicationMessage,
   createCommit,
   createGroup,
-  createSignatureKeyPair,
+  generateSignatureKeyPair,
   defaultCredentialTypes,
   defaultProposalTypes,
   encode,
@@ -76,7 +76,7 @@ async function makeClient(identity, cipherSuite, directory) {
     credentialType: defaultCredentialTypes.basic,
     identity: encoder.encode(identity)
   };
-  const signatureKeyPair = await createSignatureKeyPair(cipherSuite);
+  const signatureKeyPair = await generateSignatureKeyPair(cipherSuite);
   directory.register(credential, signatureKeyPair.publicKey);
   const keyPackage = await generateKeyPackageWithKey({
     credential,
