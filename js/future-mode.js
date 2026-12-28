@@ -476,6 +476,7 @@
       return {
         ...sample,
         sphere,
+        depthZ: targetZ,
         sourceRgb: [38, 145, 255],
         targetRgb: targetEnabled ? [57, 217, 245] : [0, 132, 215],
         mx: cx + Math.cos(angle) * outward,
@@ -494,7 +495,7 @@
       const key = dot.sourceRgb.map(c => Math.round(c / 32)).join(",");
       if (!paletteIndex.has(key)) { paletteIndex.set(key, palette.length); palette.push(dot.sourceRgb); }
       dot.paletteIdx = paletteIndex.get(key);
-      dot.frontIdx = Math.min(FRONT_STEPS - 1, Math.max(0, Math.floor(((dot.sphere.z + 1) / 2) * FRONT_STEPS)));
+      dot.frontIdx = Math.min(FRONT_STEPS - 1, Math.max(0, Math.floor(((dot.depthZ + 1) / 2) * FRONT_STEPS)));
     }
     const orbSet = targetEnabled
       ? orbSprites()
