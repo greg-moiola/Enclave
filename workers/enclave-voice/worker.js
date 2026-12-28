@@ -61,7 +61,7 @@ async function getFirebaseJwks(forceRefresh = false) {
   if (!response.ok) throw new Error("FIREBASE_PUBLIC_KEYS_UNAVAILABLE");
   const jwks = await response.json();
   if (!Array.isArray(jwks?.keys) || !jwks.keys.length) throw new Error("FIREBASE_PUBLIC_KEYS_INVALID");
-  const maxAge = Number((response.headers.get("Cache-Control") || "").match(/max-age=(\\d+)/i)?.[1] || 3600);
+  const maxAge = Number((response.headers.get("Cache-Control") || "").match(/max-age=([0-9]+)/i)?.[1] || 3600);
   cachedJwks = jwks;
   cachedJwksExpiresAt = Date.now() + Math.max(60, Math.min(maxAge, 86400)) * 1000;
   return jwks;
@@ -141,7 +141,7 @@ export default {
     }
 
     const authorization = request.headers.get("Authorization") || "";
-    const token = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
+    const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
     if (!token) return json({ error: "Autenticazione richiesta.", code: "AUTH_REQUIRED" }, 401, origin);
 
     const uid = await verifyFirebaseUser(token);
