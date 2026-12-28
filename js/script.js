@@ -856,14 +856,20 @@ function showLogin() {
 
 function showHome() {
 
+    window.__enclaveHomeReady = false;
     hideStartupScreen();
     registerScreen.classList.add("hidden");
 
     loginScreen.classList.add("hidden");
 
     homeScreen.classList.remove("hidden");
-    window.__enclaveHomeReady = true;
 
+}
+
+function markHomeReady() {
+    if (window.__enclaveHomeReady) return;
+    window.__enclaveHomeReady = true;
+    document.dispatchEvent(new Event("enclave:home-ready"));
 }
 
 
@@ -9781,7 +9787,7 @@ function loadConversations() {
                         empty
                     );
 
-
+                    markHomeReady();
                     return;
 
                 }
@@ -10158,6 +10164,8 @@ function loadConversations() {
                     }
                 );
 
+                // Il primo snapshot è stato elaborato e la lista è stata renderizzata.
+                markHomeReady();
             },
             (error) => {
 
@@ -10165,6 +10173,7 @@ function loadConversations() {
                     "Errore caricamento conversazioni:",
                     error
                 );
+                markHomeReady();
 
             }
         );
