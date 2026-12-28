@@ -14,6 +14,18 @@ import { auth } from "./firebase.js";
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
   let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
   let currentState = "idle";
+  let diagnosticToggle, diagnosticPanel, diagnosticOutput;
+  const diagnosticEntries = [];
+  function debugLog(event, details = {}) {
+    const entry = { time: new Date().toISOString(), event, details };
+    diagnosticEntries.push(entry);
+    if (diagnosticEntries.length > 70) diagnosticEntries.shift();
+    console.info("[EnclaveVoice][DIAGNOSTIC]", event, details);
+    if (diagnosticOutput) diagnosticOutput.textContent = diagnosticEntries
+      .map(item => item.time + "  " + item.event + "\\n" + JSON.stringify(item.details))
+      .join("\\n\\n");
+  }
+  window.__EnclaveVoiceDebugLog = debugLog;
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const normalize = value => String(value || "").trim();
@@ -33,6 +45,8 @@ import { auth } from "./firebase.js";
       state === "thinking" ? "EnclaveAI sta elaborando" :
       state === "speaking" ? "EnclaveAI sta parlando" : "Avvia microfono");
     statusNode.textContent = message || " ";
+    if (diagnosticToggle) diagnosticToggle.hidden = state !== "error";
+    debugLog("state", { state, message: message || "" });
     drawOrbState();
   }
 
@@ -54,6 +68,14 @@ import { auth } from "./firebase.js";
         <main class="enclave-voice-main">
           <div class="enclave-voice-orb-wrap"><canvas class="enclave-voice-orb" aria-hidden="true"></canvas></div>
           <div class="enclave-voice-status" role="status" aria-live="polite">Pronto per parlare</div>
+          <button class="enclave-voice-debug-toggle" type="button" hidden>Mostra diagnostica</button>
+          <section class="enclave-voice-debug-panel" hidden aria-label="Diagnostica temporanea">
+            <div class="enclave-voice-debug-actions">
+              <strong>Diagnostica EnclaveVoice</strong>
+              <button class="enclave-voice-debug-copy" type="button">Copia log</button>
+            </div>
+            <pre class="enclave-voice-debug-output"></pre>
+          </section>
           <p class="enclave-voice-transcript" aria-live="off" hidden></p>
         </main>
         <footer class="enclave-voice-footer">
@@ -82,6 +104,31 @@ import { auth } from "./firebase.js";
     transcriptNode = overlay.querySelector(".enclave-voice-transcript");
     micButton = overlay.querySelector(".enclave-voice-mic");
     consentLayer = overlay.querySelector(".enclave-voice-consent");
+    diagnosticToggle = overlay.querySelector(".enclave-voice-debug-toggle");
+    diagnosticPanel = overlay.querySelector(".enclave-voice-debug-panel");
+    diagnosticOutput = overlay.querySelector(".enclave-voice-debug-output");
+    diagnosticToggle.addEventListener("click", () => {
+      diagnosticPanel.hidden = !diagnosticPanel.hidden;
+      diagnosticToggle.textContent = diagnosticPanel.hidden ? "Mostra diagnostica" : "Nascondi diagnostica";
+    });
+    overlay.querySelector(".enclave-voice-debug-copy").addEventListener("click", async () => {
+      const report = diagnosticEntries.map(item => JSON.stringify(item)).join("\\n");
+      try {
+        await navigator.clipboard.writeText(report);
+        debugLog("diagnostic.copy", { success: true });
+      } catch (error) {
+        debugLog("diagnostic.copy", { success: false, name: error?.name, message: error?.message });
+      }
+    });
+    debugLog("environment", {
+      userAgent: navigator.userAgent,
+      platform: navigator.platform,
+      secureContext: window.isSecureContext,
+      mediaDevices: Boolean(navigator.mediaDevices),
+      getUserMedia: Boolean(navigator.mediaDevices?.getUserMedia),
+      mediaRecorder: Boolean(window.MediaRecorder),
+      speechRecognition: Boolean(SpeechRecognition)
+    });
 
     overlay.querySelector(".enclave-voice-close").addEventListener("click", close);
     overlay.querySelector(".enclave-voice-consent-cancel").addEventListener("click", () => {
@@ -401,6 +448,7 @@ import { auth } from "./firebase.js";
   }
 
   async function startMediaRecorderListening() {
+    debugLog("recording.start.requested", { busy, recording });
     if (busy || recording) return;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setState("error", "Questo browser non permette la registrazione vocale. Verifica i permessi del microfono.");
@@ -412,9 +460,13 @@ import { auth } from "./firebase.js";
     }
     const token = ++session;
     try {
+      debugLog("microphone.permission.request");
       mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: false
+      });
+      debugLog("microphone.permission.granted", {
+        tracks: mediaStream.getAudioTracks().map(track => ({ enabled: track.enabled, muted: track.muted, readyState: track.readyState, settings: track.getSettings?.() }))
       });
       if (token !== session || overlay.hidden) {
         mediaStream.getTracks().forEach(track => track.stop());
@@ -423,21 +475,31 @@ import { auth } from "./firebase.js";
       }
       const mimeCandidates = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
       const mimeType = mimeCandidates.find(type => MediaRecorder.isTypeSupported?.(type)) || "";
+      debugLog("recorder.mime.support", {
+        candidates: mimeCandidates.map(type => ({ type, supported: Boolean(MediaRecorder.isTypeSupported?.(type)) })),
+        selected: mimeType || "browser-default"
+      });
       mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType, audioBitsPerSecond: 32000 }) : new MediaRecorder(mediaStream);
+      debugLog("recorder.created", { mimeType: mediaRecorder.mimeType, state: mediaRecorder.state });
       mediaChunks = [];
       recording = true;
       speaking = false;
       setState("listening", " ");
       mediaRecorder.ondataavailable = event => {
-        if (event.data?.size) mediaChunks.push(event.data);
+        if (event.data?.size) {
+          mediaChunks.push(event.data);
+          debugLog("recorder.chunk", { bytes: event.data.size, type: event.data.type });
+        }
       };
       mediaRecorder.onerror = event => {
         console.warn("[EnclaveVoice] MediaRecorder error:", event.error || event);
+        debugLog("recorder.error", { name: event.error?.name, message: event.error?.message, eventType: event.type });
         if (token === session) setState("error", "Errore durante la registrazione. Riprova.");
       };
       mediaRecorder.onstop = async () => {
         const recorder = mediaRecorder;
         mediaRecorder = null;
+        debugLog("recorder.stopped", { chunks: mediaChunks.length, recorderMimeType: recorder?.mimeType, state: recorder?.state });
         if (recordingTimer) clearTimeout(recordingTimer);
         recordingTimer = null;
         const chunks = mediaChunks;
@@ -447,6 +509,7 @@ import { auth } from "./firebase.js";
         mediaStream = null;
         recording = false;
         if (token !== session || overlay.hidden) return;
+        debugLog("audio.blob.ready", { bytes: blob.size, type: blob.type, chunks: chunks.length });
         if (blob.size < 256) {
           setState("error", "Non ho ricevuto audio. Riprova.");
           return;
@@ -462,11 +525,16 @@ import { auth } from "./firebase.js";
         } catch (error) {
           if (token === session) {
             console.warn("[EnclaveVoice] mobile transcription:", error);
+            debugLog("transcription.error", {
+              name: error?.name, message: error?.message, code: error?.code,
+              status: error?.status, stack: error?.stack
+            });
             setState("error", error?.message || "Non sono riuscito a trascrivere l'audio.");
           }
         }
       };
       mediaRecorder.start(150);
+      debugLog("recorder.started", { mimeType: mediaRecorder.mimeType, state: mediaRecorder.state });
       // Limite di sicurezza: evita che il microfono resti aperto indefinitamente.
       recordingTimer = setTimeout(() => {
         if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
@@ -476,6 +544,7 @@ import { auth } from "./firebase.js";
       mediaStream?.getTracks().forEach(track => track.stop());
       mediaStream = null;
       console.warn("[EnclaveVoice] mobile microphone:", error);
+      debugLog("microphone.error", { name: error?.name, message: error?.message, constraint: error?.constraint, stack: error?.stack });
       const message = error?.name === "NotAllowedError"
         ? "Permesso microfono negato. Abilitalo nelle impostazioni del browser."
         : "Non riesco ad avviare il microfono su questo dispositivo.";
