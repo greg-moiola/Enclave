@@ -290,7 +290,7 @@ import { auth } from "./firebase.js";
     if (!floatingButton) return;
     const startup = document.getElementById("startupScreen");
     const home = document.getElementById("homeScreen");
-    const appReady = (!startup || startup.classList.contains("hidden")) && home && !home.classList.contains("hidden");
+    const appReady = window.__enclaveHomeReady === true && (!startup || startup.classList.contains("hidden")) && home && !home.classList.contains("hidden");
     floatingButton.hidden = !appReady;
     if (!floatingButton.hidden && !userMovedFloat && !positionFloatAboveSettings()) {
       requestAnimationFrame(() => positionFloatAboveSettings());
