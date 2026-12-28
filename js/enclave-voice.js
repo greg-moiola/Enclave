@@ -46,6 +46,7 @@ import { auth } from "./firebase.js";
       state === "speaking" ? "EnclaveAI sta parlando" : "Avvia microfono");
     statusNode.textContent = message || " ";
     if (diagnosticToggle) diagnosticToggle.hidden = state !== "error";
+    if (state !== "error" && diagnosticPanel) diagnosticPanel.hidden = true;
     debugLog("state", { state, message: message || "" });
     drawOrbState();
   }
@@ -112,7 +113,7 @@ import { auth } from "./firebase.js";
       diagnosticToggle.textContent = diagnosticPanel.hidden ? "Mostra diagnostica" : "Nascondi diagnostica";
     });
     overlay.querySelector(".enclave-voice-debug-copy").addEventListener("click", async () => {
-      const report = diagnosticEntries.map(item => JSON.stringify(item)).join("\\n");
+      const report = diagnosticEntries.map(item => JSON.stringify(item)).join("\n");
       try {
         await navigator.clipboard.writeText(report);
         debugLog("diagnostic.copy", { success: true });
