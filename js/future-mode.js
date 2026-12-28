@@ -33,6 +33,9 @@
       && !home.classList.contains("hidden");
     returnButton.classList.toggle("is-visible", Boolean(requestedVisible && appReady));
   };
+  document.addEventListener("enclave:home-ready", () => {
+    syncFutureReturnButton(document.documentElement.dataset.enclaveMode === "future");
+  });
 
   const canvas = hub.querySelector("canvas");
   const ctx = canvas.getContext("2d", { alpha: true });
