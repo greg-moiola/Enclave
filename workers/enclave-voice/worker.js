@@ -168,10 +168,12 @@ export default {
     if (!verifiedUser) return json({ error: "Sessione Enclave non valida o non verificata.", code: "AUTH_INVALID" }, 401, origin);
 
     if (url.pathname === "/events") {
-      const eventLength = Number(request.headers.get("Content-Length") || 0);
-      if (eventLength > 4096) return json({ error: "Evento troppo grande.", code: "EVENT_TOO_LARGE" }, 413, origin);
+      let eventBody;
+      try { eventBody = await request.text(); }
+      catch { return json({ error: "Evento non valido.", code: "EVENT_INVALID" }, 400, origin); }
+      if (eventBody.length > 4096) return json({ error: "Evento troppo grande.", code: "EVENT_TOO_LARGE" }, 413, origin);
       let event;
-      try { event = await request.json(); }
+      try { event = JSON.parse(eventBody); }
       catch { return json({ error: "Evento non valido.", code: "EVENT_INVALID" }, 400, origin); }
       const allowed = {
         voice_session: ["started", "closed"],
