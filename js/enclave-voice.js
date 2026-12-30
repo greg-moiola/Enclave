@@ -13,7 +13,7 @@ import { auth } from "./firebase.js";
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
   let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
-  let voiceSessionActive = false, wakePhraseRecognized = false;
+  let voiceSessionActive = false, wakePhraseRecognized = false, voiceSessionStartedAt = 0;
   let voiceActivityContext = null, voiceActivityAnalyser = null, voiceActivityFrame = 0, voiceActivityDetected = false;
   let currentState = "idle";
   let diagnosticToggle, diagnosticPanel, diagnosticOutput;
@@ -38,6 +38,14 @@ import { auth } from "./firebase.js";
     if (!match) return { detected: false, command: original };
     return { detected: true, command: original.slice(match[0].length).trim() };
   }
+  function sendVoiceTelemetry(type, status, durationMs = 0) {
+    const send = window.EnclaveAIForVoice?.telemetry;
+    if (typeof send !== "function") return;
+    Promise.resolve(send({ type, status, durationMs })).catch(error => {
+      debugLog("telemetry.error", { name: error?.name, code: error?.message || "VOICE_TELEMETRY_FAILED" });
+    });
+  }
+
   function restartListening(token, delay = 350) {
     if (!voiceSessionActive || token !== session) return;
     setTimeout(() => {
@@ -55,6 +63,7 @@ import { auth } from "./firebase.js";
         return;
       }
       wakePhraseRecognized = true;
+      sendVoiceTelemetry("wake_phrase", "detected");
       command = phrase.command;
       debugLog("wake_phrase.detected", { commandLength: command.length });
       if (!command) {
@@ -702,8 +711,17 @@ import { auth } from "./firebase.js";
 
   function startListening() {
     if (busy) return;
+    const isNewSession = !voiceSessionActive;
     voiceSessionActive = true;
-    if (!window.EnclaveAIForVoice?.isAuthenticated()) { setState("error", "Accedi a Enclave con un account verificato."); return; }
+    if (!window.EnclaveAIForVoice?.isAuthenticated()) {
+      voiceSessionActive = false;
+      setState("error", "Accedi a Enclave con un account verificato.");
+      return;
+    }
+    if (isNewSession) {
+      voiceSessionStartedAt = Date.now();
+      sendVoiceTelemetry("voice_session", "started");
+    }
     // Su dispositivi touch preferiamo la registrazione nativa: Web Speech può
     // risultare assente o instabile su Safari/iOS anche quando espone il prefisso webkit.
     if (!SpeechRecognition || window.matchMedia("(pointer: coarse)").matches) {
@@ -800,11 +818,12 @@ import { auth } from "./firebase.js";
     if (italianVoice) utterance.voice = italianVoice;
     utterance.rate = 1.02;
     utterance.pitch = 1;
-    utterance.onstart = () => { if (token === session) { speaking = true; setState("speaking", " "); } };
-    utterance.onend = () => { if (token === session) { speaking = false; if (voiceSessionActive) { setState("listening", "Ti ascolto."); startListening(); } else setState("idle", "Pronto per parlare"); } };
+    utterance.onstart = () => { if (token === session) { speaking = true; sendVoiceTelemetry("speech_output", "started"); setState("speaking", " "); } };
+    utterance.onend = () => { if (token === session) { speaking = false; sendVoiceTelemetry("speech_output", "completed"); if (voiceSessionActive) { setState("listening", "Ti ascolto."); startListening(); } else setState("idle", "Pronto per parlare"); } };
     utterance.onerror = event => {
       if (token === session) {
         speaking = false;
+        sendVoiceTelemetry("speech_output", "error");
         console.warn("[EnclaveVoice] TTS error:", event.error);
         setState("error", "Non riesco a riprodurre la voce. Controlla l'audio del browser.");
       }
@@ -833,6 +852,10 @@ import { auth } from "./firebase.js";
   }
 
   function close() {
+    if (voiceSessionActive) {
+      sendVoiceTelemetry("voice_session", "closed", Math.max(0, Date.now() - voiceSessionStartedAt));
+    }
+    voiceSessionStartedAt = 0;
     session++;
     voiceSessionActive = false;
     wakePhraseRecognized = false;
@@ -880,6 +903,10 @@ import { auth } from "./firebase.js";
     resizeOrb();
   });
   window.addEventListener("pagehide", () => {
+    if (voiceSessionActive) {
+      sendVoiceTelemetry("voice_session", "closed", Math.max(0, Date.now() - voiceSessionStartedAt));
+    }
+    voiceSessionStartedAt = 0;
     session++;
     voiceSessionActive = false;
     wakePhraseRecognized = false;
