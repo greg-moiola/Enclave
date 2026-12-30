@@ -13,6 +13,7 @@ import { auth } from "./firebase.js";
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
   let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
+  let voiceSessionActive = false, wakePhraseRecognized = false;
   let currentState = "idle";
   let diagnosticToggle, diagnosticPanel, diagnosticOutput;
   const diagnosticEntries = [];
@@ -29,6 +30,45 @@ import { auth } from "./firebase.js";
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const normalize = value => String(value || "").trim();
+  function extractWakeCommand(value) {
+    const original = normalize(value);
+    const folded = original.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const match = folded.match(/^\s*(?:(?:ehi|hey|hei|ei|ahi)\s+)?(?:enclave|enclav|enclive|enclayv|encleiv)\b[\s,:;.!?—-]*/i);
+    if (!match) return { detected: false, command: original };
+    return { detected: true, command: original.slice(match[0].length).trim() };
+  }
+  function restartListening(token, delay = 350) {
+    if (!voiceSessionActive || token !== session) return;
+    setTimeout(() => {
+      if (voiceSessionActive && token === session && overlay && !overlay.hidden && !busy && !speaking) startListening();
+    }, delay);
+  }
+  async function handleTranscript(transcript, token) {
+    if (token !== session || !voiceSessionActive) return;
+    const phrase = extractWakeCommand(transcript);
+    let command = normalize(transcript);
+    if (!wakePhraseRecognized) {
+      if (!phrase.detected) {
+        setState("listening", "Pronuncia Ehi Enclave per iniziare.");
+        restartListening(token, 450);
+        return;
+      }
+      wakePhraseRecognized = true;
+      command = phrase.command;
+      debugLog("wake_phrase.detected", { commandLength: command.length });
+      if (!command) {
+        setState("listening", "Ti ascolto.");
+        restartListening(token, 350);
+        return;
+      }
+    }
+    if (!command) {
+      setState("listening", "Ti ascolto.");
+      restartListening(token, 350);
+      return;
+    }
+    await runCommand(command, token);
+  }
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function setState(state, message) {
@@ -538,7 +578,8 @@ import { auth } from "./firebase.js";
         if (token !== session || overlay.hidden) return;
         debugLog("audio.blob.ready", { bytes: blob.size, type: blob.type, chunks: chunks.length });
         if (blob.size < 256) {
-          setState("error", "Non ho ricevuto audio. Riprova.");
+          setState("listening", "Pronuncia Ehi Enclave per iniziare.");
+          restartListening(token, 500);
           return;
         }
         try {
@@ -546,9 +587,7 @@ import { auth } from "./firebase.js";
           const extension = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
           const transcript = await window.EnclaveAIForVoice.transcribe(blob, "enclave-voice." + extension);
           if (token !== session) return;
-          const command = normalize(transcript);
-          if (!command) throw new Error("Non ho riconosciuto parole nell'audio.");
-          await runCommand(command, token);
+          await handleTranscript(transcript, token);
         } catch (error) {
           if (token === session) {
             console.warn("[EnclaveVoice] mobile transcription:", error);
@@ -581,6 +620,7 @@ import { auth } from "./firebase.js";
 
   function startListening() {
     if (busy) return;
+    voiceSessionActive = true;
     if (!window.EnclaveAIForVoice?.isAuthenticated()) { setState("error", "Accedi a Enclave con un account verificato."); return; }
     // Su dispositivi touch preferiamo la registrazione nativa: Web Speech può
     // risultare assente o instabile su Safari/iOS anche quando espone il prefisso webkit.
@@ -601,8 +641,8 @@ import { auth } from "./firebase.js";
     let finalText = "";
     recording = true;
     speaking = false;
-    setState("listening", " ");
-    transcriptNode.textContent = "Parla pure.";
+    setState("listening", wakePhraseRecognized ? "Ti ascolto." : "Pronuncia Ehi Enclave per iniziare.");
+    transcriptNode.textContent = wakePhraseRecognized ? "Parla pure." : "Pronuncia Ehi Enclave.";
     instance.onresult = event => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -627,8 +667,8 @@ import { auth } from "./firebase.js";
       if (recognition === instance) recognition = null;
       recording = false;
       const command = normalize(finalText);
-      if (command) runCommand(command, token);
-      else if (currentState !== "error") setState("idle", "Non ho ricevuto una richiesta. Riprova.");
+      if (command) handleTranscript(command, token);
+      else if (currentState !== "error") { setState("listening", "Ti ascolto."); restartListening(token, 500); }
     };
     try { instance.start(); }
     catch (error) {
@@ -674,7 +714,7 @@ import { auth } from "./firebase.js";
     utterance.rate = 1.02;
     utterance.pitch = 1;
     utterance.onstart = () => { if (token === session) { speaking = true; setState("speaking", " "); } };
-    utterance.onend = () => { if (token === session) { speaking = false; setState("idle", " "); } };
+    utterance.onend = () => { if (token === session) { speaking = false; if (voiceSessionActive) { setState("listening", "Ti ascolto."); startListening(); } else setState("idle", "Pronto per parlare"); } };
     utterance.onerror = event => {
       if (token === session) {
         speaking = false;
@@ -707,6 +747,8 @@ import { auth } from "./firebase.js";
 
   function close() {
     session++;
+    voiceSessionActive = false;
+    wakePhraseRecognized = false;
     stopRecognition();
     if (recordingTimer) clearTimeout(recordingTimer);
     recordingTimer = null;
