@@ -124,7 +124,7 @@ import { auth } from "./firebase.js";
             <span class="enclave-voice-mic-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3M8.5 21.5h7"/></svg></span>
             <span class="enclave-voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
           </button>
-          <span class="enclave-voice-hint">Tocca e pronuncia Ehi Enclave</span>
+          <span class="enclave-voice-hint">Microfono per inviare · chiudi per terminare</span>
         </footer>
       </div>
       <div class="enclave-voice-consent" hidden>
