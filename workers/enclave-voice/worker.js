@@ -152,7 +152,7 @@ export default {
       return json({ ok: true, service: "enclave-voice", model: MODEL_ID }, 200, origin);
     }
 
-    if (request.method !== "POST" || !["/", "/transcribe"].includes(url.pathname)) {
+    if (request.method !== "POST" || !["/", "/transcribe", "/events"].includes(url.pathname)) {
       return json({ error: "Endpoint non trovato.", code: "NOT_FOUND" }, 404, origin);
     }
 
@@ -166,6 +166,30 @@ export default {
 
     const verifiedUser = await verifyFirebaseUser(token);
     if (!verifiedUser) return json({ error: "Sessione Enclave non valida o non verificata.", code: "AUTH_INVALID" }, 401, origin);
+
+    if (url.pathname === "/events") {
+      const eventLength = Number(request.headers.get("Content-Length") || 0);
+      if (eventLength > 4096) return json({ error: "Evento troppo grande.", code: "EVENT_TOO_LARGE" }, 413, origin);
+      let event;
+      try { event = await request.json(); }
+      catch { return json({ error: "Evento non valido.", code: "EVENT_INVALID" }, 400, origin); }
+      const allowed = {
+        voice_session: ["started", "closed"],
+        wake_phrase: ["detected"],
+        speech_output: ["started", "completed", "error"]
+      };
+      const type = String(event?.type || "");
+      const status = String(event?.status || "");
+      if (!allowed[type]?.includes(status)) {
+        return json({ error: "Tipo di evento non consentito.", code: "EVENT_NOT_ALLOWED" }, 400, origin);
+      }
+      const durationMs = Number(event?.durationMs || 0);
+      if (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > 86400000) {
+        return json({ error: "Durata evento non valida.", code: "EVENT_DURATION_INVALID" }, 400, origin);
+      }
+      recordVoiceEvent(env, { type, status, durationMs });
+      return json({ ok: true }, 202, origin);
+    }
 
     const contentLength = Number(request.headers.get("Content-Length") || 0);
     if (contentLength > MAX_AUDIO_BYTES + 128 * 1024) {
