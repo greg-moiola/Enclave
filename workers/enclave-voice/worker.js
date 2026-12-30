@@ -198,7 +198,7 @@ export default {
     try {
       const bytes = new Uint8Array(await audio.arrayBuffer());
       const language = String(form.get("language") || "it").slice(0, 12);
-      const prompt = String(form.get("prompt") || "Conversazione in italiano con Enclave ed EnclaveAI.").slice(0, 800);
+      const prompt = String(form.get("prompt") || "Conversazione in italiano con EnclaveVoice ed EnclaveAI. Frase di attivazione: Ehi Enclave. Varianti fonetiche: Ehi Enclav, Hey Enclave.").slice(0, 800);
       console.log("Transcription started", { bytes: audio.size, mime: mime || "unknown", model: MODEL_ID });
 
       const result = await env.AI.run(MODEL_ID, {
