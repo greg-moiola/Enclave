@@ -527,10 +527,18 @@ import { auth } from "./firebase.js";
           voiceActivityFrame = requestAnimationFrame(sample);
       };
       if (voiceActivityContext.state === "suspended") {
-        voiceActivityContext.resume().catch(error => {
+        const context = voiceActivityContext;
+        context.resume().catch(error => {
+          if (token !== session || context !== voiceActivityContext) return;
           voiceActivityDetected = true;
           debugLog("vad.resume_failed", { name: error?.name, message: error?.message });
         });
+        setTimeout(() => {
+          if (token === session && context === voiceActivityContext && context.state !== "running") {
+            voiceActivityDetected = true;
+            debugLog("vad.resume_timeout_fallback", { state: context.state });
+          }
+        }, 1200);
       }
       voiceActivityFrame = requestAnimationFrame(sample);
       debugLog("vad.started", { threshold: 0.022 });
