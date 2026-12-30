@@ -1,0 +1,27 @@
+name: EnclaveVoice checks
+
+on:
+  push:
+    branches:
+      - enclaveai-chat-history
+    paths:
+      - "js/enclave-voice.js"
+      - "js/script.js"
+      - "workers/enclave-voice/**"
+      - ".github/workflows/enclave-voice-checks.yml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --input-type=module --check < js/enclave-voice.js
+          node --input-type=module --check < js/script.js
+          node --input-type=module --check < workers/enclave-voice/worker.js
+      - name: Check whitespace errors
+        run: git diff --check
