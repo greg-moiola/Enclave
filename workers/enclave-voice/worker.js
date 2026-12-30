@@ -164,8 +164,8 @@ export default {
     const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
     if (!token) return json({ error: "Autenticazione richiesta.", code: "AUTH_REQUIRED" }, 401, origin);
 
-    const uid = await verifyFirebaseUser(token);
-    if (!uid) return json({ error: "Sessione Enclave non valida o non verificata.", code: "AUTH_INVALID" }, 401, origin);
+    const verifiedUser = await verifyFirebaseUser(token);
+    if (!verifiedUser) return json({ error: "Sessione Enclave non valida o non verificata.", code: "AUTH_INVALID" }, 401, origin);
 
     const contentLength = Number(request.headers.get("Content-Length") || 0);
     if (contentLength > MAX_AUDIO_BYTES + 128 * 1024) {
@@ -199,7 +199,7 @@ export default {
       const bytes = new Uint8Array(await audio.arrayBuffer());
       const language = String(form.get("language") || "it").slice(0, 12);
       const prompt = String(form.get("prompt") || "Conversazione in italiano con Enclave ed EnclaveAI.").slice(0, 800);
-      console.log("Transcription started", { uid, bytes: audio.size, mime: mime || "unknown", model: MODEL_ID });
+      console.log("Transcription started", { bytes: audio.size, mime: mime || "unknown", model: MODEL_ID });
 
       const result = await env.AI.run(MODEL_ID, {
         audio: toBase64(bytes),
@@ -212,16 +212,15 @@ export default {
       const transcript = String(result?.text || result?.transcription_info?.text || "").trim();
       if (!transcript) {
         recordVoiceEvent(env, { type: "transcription", status: "empty", durationMs: Date.now() - startedAt, audioBytes: audio.size });
-        console.log("Transcription completed without text", { uid });
+        console.log("Transcription completed without text");
         return json({ transcript: "" }, 200, origin);
       }
       recordVoiceEvent(env, { type: "transcription", status: "success", durationMs: Date.now() - startedAt, audioBytes: audio.size, transcriptChars: transcript.length });
-      console.log("Transcription completed", { uid, characters: transcript.length });
+      console.log("Transcription completed", { characters: transcript.length });
       return json({ transcript }, 200, origin);
     } catch (error) {
       recordVoiceEvent(env, { type: "transcription", status: "error", durationMs: Date.now() - startedAt, audioBytes: audio.size });
       console.error("Transcription failed", {
-        uid,
         name: String(error?.name || "Error"),
         message: String(error?.message || "WORKERS_AI_TRANSCRIPTION_FAILED").slice(0, 240)
       });
