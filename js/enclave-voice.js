@@ -274,30 +274,6 @@ import { auth } from "./firebase.js";
     if (!launcherOrbFrame) launcherOrbFrame = requestAnimationFrame(draw);
   }
 
-  // ===== TEMPORARY ENCLAVEVOICE LOCK (remove this block to restore access) =====
-  let comingSoonNoticeTimer = 0;
-  function showComingSoonNotice() {
-    let notice = document.getElementById("enclaveVoiceComingSoon");
-    if (!notice) {
-      notice = document.createElement("div");
-      notice.id = "enclaveVoiceComingSoon";
-      notice.className = "enclave-voice-coming-soon";
-      notice.setAttribute("role", "status");
-      notice.setAttribute("aria-live", "polite");
-      notice.textContent = "In arrivo presto...";
-      document.body.appendChild(notice);
-    }
-    window.clearTimeout(comingSoonNoticeTimer);
-    notice.classList.remove("is-visible");
-    void notice.offsetWidth;
-    notice.classList.add("is-visible");
-    comingSoonNoticeTimer = window.setTimeout(() => {
-      notice.classList.remove("is-visible");
-      window.setTimeout(() => notice.remove(), 450);
-    }, 2600);
-  }
-  // ===== END TEMPORARY ENCLAVEVOICE LOCK =====
-
   function createFloatingButton() {
     if (floatingButton) return;
     floatingButton = document.createElement("button");
@@ -307,10 +283,9 @@ import { auth } from "./firebase.js";
     // Nascondilo prima ancora di inserirlo nel DOM: in FUTURE non deve
     // comparire nemmeno per un frame mentre viene inizializzato l'orb.
     floatingButton.hidden = true;
-    floatingButton.setAttribute("aria-label", "EnclaveVoice — in arrivo presto");
-    floatingButton.title = "EnclaveVoice — in arrivo presto";
-    floatingButton.classList.add("enclave-voice-temporarily-locked");
-    floatingButton.innerHTML = '<canvas class="enclave-voice-float-orb" width="96" height="96" aria-hidden="true"></canvas><span class="enclave-voice-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4.5" y="10" width="15" height="11" rx="2.4" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7.2a4 4 0 0 1 8 0V10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="15.5" r="1.15" fill="currentColor"/><path d="M12 16.6v1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>';
+    floatingButton.setAttribute("aria-label", "Apri EnclaveVoice");
+    floatingButton.title = "EnclaveVoice";
+    floatingButton.innerHTML = '<canvas class="enclave-voice-float-orb" width="96" height="96" aria-hidden="true"></canvas>';
     document.body.appendChild(floatingButton);
     initLauncherOrb();
     userMovedFloat = false;
@@ -327,8 +302,7 @@ import { auth } from "./firebase.js";
         floatingButton.dataset.dragged = "false";
         return;
       }
-      // TEMPORARY LOCK: keep EnclaveVoice unavailable without opening its panel.
-      showComingSoonNotice();
+      open();
     });
     syncModeVisibility();
     new MutationObserver(syncModeVisibility).observe(document.documentElement, { attributes: true, attributeFilter: ["data-enclave-mode"] });
