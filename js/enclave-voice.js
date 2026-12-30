@@ -495,7 +495,8 @@ import { auth } from "./firebase.js";
     if (currentState === "speaking") {
       window.speechSynthesis?.cancel();
       speaking = false;
-      setState("idle", "Pronto per parlare");
+      setState("listening", "Ti ascolto.");
+      startListening();
       return;
     }
     if (recording) {
@@ -780,6 +781,13 @@ import { auth } from "./firebase.js";
       voiceSessionActive = false;
       wakePhraseRecognized = false;
       stopRecognition();
+      if (recordingTimer) clearTimeout(recordingTimer);
+      recordingTimer = null;
+      if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
+      mediaRecorder = null;
+      mediaStream?.getTracks().forEach(track => track.stop());
+      mediaStream = null;
+      mediaChunks = [];
       window.speechSynthesis?.cancel();
       recording = busy = speaking = false;
       setState("error", "Sessione terminata. Accedi di nuovo.");
