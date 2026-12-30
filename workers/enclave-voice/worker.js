@@ -39,6 +39,26 @@ function json(data, status, origin) {
   });
 }
 
+
+// Privacy-safe operational telemetry. Never records audio, transcript, email, or Firebase UID.
+function recordVoiceEvent(env, event) {
+  try {
+    env.VOICE_EVENTS?.writeDataPoint({
+      blobs: [event.type, event.status, MODEL_ID],
+      doubles: [
+        Math.max(0, Number(event.durationMs) || 0),
+        Math.max(0, Number(event.audioBytes) || 0),
+        Math.max(0, Number(event.transcriptChars) || 0)
+      ]
+    });
+  } catch (error) {
+    // Monitoring must never break the transcription service.
+    console.warn("Voice telemetry write failed", {
+      message: String(error?.message || "TELEMETRY_WRITE_FAILED").slice(0, 120)
+    });
+  }
+}
+
 let cachedJwks = null;
 let cachedJwksExpiresAt = 0;
 
@@ -174,6 +194,7 @@ export default {
       return json({ error: "Il servizio di trascrizione non è configurato.", code: "AI_BINDING_MISSING" }, 503, origin);
     }
 
+    const startedAt = Date.now();
     try {
       const bytes = new Uint8Array(await audio.arrayBuffer());
       const language = String(form.get("language") || "it").slice(0, 12);
@@ -190,12 +211,15 @@ export default {
 
       const transcript = String(result?.text || result?.transcription_info?.text || "").trim();
       if (!transcript) {
+        recordVoiceEvent(env, { type: "transcription", status: "empty", durationMs: Date.now() - startedAt, audioBytes: audio.size });
         console.log("Transcription completed without text", { uid });
         return json({ transcript: "" }, 200, origin);
       }
+      recordVoiceEvent(env, { type: "transcription", status: "success", durationMs: Date.now() - startedAt, audioBytes: audio.size, transcriptChars: transcript.length });
       console.log("Transcription completed", { uid, characters: transcript.length });
       return json({ transcript }, 200, origin);
     } catch (error) {
+      recordVoiceEvent(env, { type: "transcription", status: "error", durationMs: Date.now() - startedAt, audioBytes: audio.size });
       console.error("Transcription failed", {
         uid,
         name: String(error?.name || "Error"),
