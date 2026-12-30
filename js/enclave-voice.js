@@ -517,6 +517,7 @@ import { auth } from "./firebase.js";
       source.connect(voiceActivityAnalyser);
       const samples = new Uint8Array(voiceActivityAnalyser.fftSize);
       let activeFrames = 0;
+      let lastSpeechAt = 0;
       const sample = () => {
         if (token !== session || !voiceSessionActive || !voiceActivityAnalyser ||
             !mediaRecorder || mediaRecorder.state === "inactive") return;
@@ -527,13 +528,26 @@ import { auth } from "./firebase.js";
           energy += value * value;
         }
         const rms = Math.sqrt(energy / samples.length);
-        if (rms > 0.022) activeFrames = Math.min(activeFrames + 1, 6);
-        else activeFrames = Math.max(0, activeFrames - 1);
+        if (rms > 0.022) {
+          activeFrames = Math.min(activeFrames + 1, 6);
+          if (voiceActivityDetected) lastSpeechAt = performance.now();
+        } else {
+          activeFrames = Math.max(0, activeFrames - 1);
+        }
         if (!voiceActivityDetected && activeFrames >= 3) {
           voiceActivityDetected = true;
+          lastSpeechAt = performance.now();
           debugLog("vad.voice_detected", { rms: Number(rms.toFixed(3)) });
         }
-          voiceActivityFrame = requestAnimationFrame(sample);
+        // Chiude il segmento poco dopo la fine della frase, senza attendere
+        // il timeout massimo di 20 secondi prima di inviare l'audio a Whisper.
+        if (voiceActivityDetected && lastSpeechAt &&
+            performance.now() - lastSpeechAt >= 1200) {
+          debugLog("vad.speech_ended", { silenceMs: 1200 });
+          if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+          return;
+        }
+        voiceActivityFrame = requestAnimationFrame(sample);
       };
       if (voiceActivityContext.state === "suspended") {
         const context = voiceActivityContext;
