@@ -124,14 +124,14 @@ import { auth } from "./firebase.js";
             <span class="enclave-voice-mic-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3M8.5 21.5h7"/></svg></span>
             <span class="enclave-voice-dots" aria-hidden="true"><i></i><i></i><i></i></span>
           </button>
-          <span class="enclave-voice-hint">Tocca per parlare</span>
+          <span class="enclave-voice-hint">Tocca e pronuncia Ehi Enclave</span>
         </footer>
       </div>
       <div class="enclave-voice-consent" hidden>
         <div class="enclave-voice-consent-card" role="alertdialog" aria-modal="true" aria-labelledby="enclaveVoiceConsentTitle">
           <span class="enclave-voice-eyebrow">MICROFONO</span>
           <h3 id="enclaveVoiceConsentTitle">Attiva EnclaveVoice</h3>
-          <p>EnclaveVoice usa il microfono e il riconoscimento vocale del browser quando premi il pulsante. Il browser potrebbe elaborare l'audio tramite i propri servizi. Il testo riconosciuto viene inviato a EnclaveAI; la risposta viene letta ad alta voce.</p>
+          <p>EnclaveVoice usa il microfono e il riconoscimento vocale del browser quando premi il pulsante. Dopo l'attivazione, resta in ascolto mentre la schermata è aperta. Per iniziare pronuncia Ehi Enclave. Il browser potrebbe elaborare l'audio tramite i propri servizi. Il testo riconosciuto viene inviato a EnclaveAI; la risposta viene letta ad alta voce.</p>
           <div class="enclave-voice-consent-actions">
             <button class="enclave-voice-consent-cancel" type="button">Annulla</button>
             <button class="enclave-voice-consent-accept" type="button">Continua</button>
@@ -658,9 +658,14 @@ import { auth } from "./firebase.js";
       recording = false;
       const message = event.error === "not-allowed" || event.error === "service-not-allowed"
         ? "Permesso microfono negato. Controlla le autorizzazioni del browser."
-        : event.error === "no-speech" ? "Non ho sentito nulla. Riprova."
+        : event.error === "no-speech" ? "Non ho sentito nulla. Riprovo ad ascoltare."
         : "Problema con il microfono: " + event.error;
-      setState("error", message);
+      if (event.error === "no-speech" && voiceSessionActive) {
+        setState("listening", message);
+        restartListening(token, 700);
+      } else {
+        setState("error", message);
+      }
     };
     instance.onend = () => {
       if (token !== session) return;
@@ -767,6 +772,8 @@ import { auth } from "./firebase.js";
   onAuthStateChanged(auth, user => {
     if (!user && overlay && !overlay.hidden) {
       session++;
+      voiceSessionActive = false;
+      wakePhraseRecognized = false;
       stopRecognition();
       window.speechSynthesis?.cancel();
       recording = busy = speaking = false;
@@ -783,6 +790,8 @@ import { auth } from "./firebase.js";
   });
   window.addEventListener("pagehide", () => {
     session++;
+    voiceSessionActive = false;
+    wakePhraseRecognized = false;
     stopRecognition();
     if (recordingTimer) clearTimeout(recordingTimer);
     recordingTimer = null;
