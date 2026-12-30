@@ -551,7 +551,7 @@ import { auth } from "./firebase.js";
       mediaChunks = [];
       recording = true;
       speaking = false;
-      setState("listening", " ");
+      setState("listening", wakePhraseRecognized ? "Ti ascolto." : "Pronuncia Ehi Enclave per iniziare.");
       mediaRecorder.ondataavailable = event => {
         if (event.data?.size) {
           mediaChunks.push(event.data);
@@ -595,7 +595,12 @@ import { auth } from "./firebase.js";
               name: error?.name, message: error?.message, code: error?.code,
               status: error?.status, stack: error?.stack
             });
-            setState("error", error?.message || "Non sono riuscito a trascrivere l'audio.");
+            if (/non ho riconosciuto parole/i.test(String(error?.message || ""))) {
+              setState("listening", "Non ho capito. Ti ascolto.");
+              restartListening(token, 700);
+            } else {
+              setState("error", error?.message || "Non sono riuscito a trascrivere l'audio.");
+            }
           }
         }
       };
