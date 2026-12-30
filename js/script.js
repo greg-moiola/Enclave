@@ -10307,6 +10307,50 @@ function loadConversations() {
 // ENCLAVEAI — SESSIONE TEMPORANEA
 // =========================
 const ENCLAVE_AI_WORKER_URL = "https://enclave-ai-engine.gpvyw7wnf8.workers.dev/";
+const NEXUS_TELEMETRY_URL = "https://enclave-nexus-telemetry.gpvyw7wnf8.workers.dev/v1/events";
+const NEXUS_TELEMETRY_VERSION = "1.0.0-integration-preview";
+let nexusTelemetryInitialized = false;
+
+function sendNexusTelemetry(eventType, analysisType = "none", durationMs = 0, errorCategory = "none") {
+    const payload = {
+        schema_version: "1.0",
+        event_type: eventType,
+        analysis_type: analysisType,
+        duration_ms: Math.max(0, Math.round(durationMs)),
+        error_category: errorCategory,
+        engine_version: NEXUS_TELEMETRY_VERSION
+    };
+    fetch(NEXUS_TELEMETRY_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        keepalive: true
+    }).catch(() => {});
+}
+
+function classifyNexusTelemetryError(error) {
+    const message = String(error?.message || "").toLowerCase();
+    if (/webgl|webgpu|gpu|backend|unsupported device/.test(message)) return "unsupported_device";
+    if (/memory|allocation|out of memory|resource/.test(message)) return "resource";
+    if (/load|model|initializ/.test(message)) return "model_load";
+    return "inference";
+}
+
+async function runNexusAnalysis(analysisType, operation) {
+    const startedAt = performance.now();
+    try {
+        const result = await operation();
+        if (!nexusTelemetryInitialized) {
+            nexusTelemetryInitialized = true;
+            sendNexusTelemetry("engine_initialized");
+        }
+        sendNexusTelemetry("analysis_completed", analysisType, Math.max(1, performance.now() - startedAt));
+        return result;
+    } catch (error) {
+        sendNexusTelemetry("analysis_failed", analysisType, performance.now() - startedAt, classifyNexusTelemetryError(error));
+        throw error;
+    }
+}
 
 // NEXUS Engine - caricamento dinamico
 let nexusEnginePromise = null;
@@ -10316,6 +10360,7 @@ function loadNexusEngine() {
     nexusEnginePromise = import("../nexus-engine/nexus-engine-ios-analysis.js")
       .catch(error => {
         nexusEnginePromise = null;
+        sendNexusTelemetry("engine_init_failed", "none", 0, "model_load");
         throw error;
       });
   }
@@ -11333,9 +11378,9 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
     const analyzeFrame = async (source, frameIndex, timestamp = null, progress = 64) => {
         if (sceneMode) {
             onProgress("ANALISI OGGETTI E SCENA", "COCO-SSD rileva gli oggetti; CLIP classifica il contesto visivo…", progress);
-            const result = await nexus.analyzeSceneImage(source, update => {
+            const result = await runNexusAnalysis("scene_image", () => nexus.analyzeSceneImage(source, update => {
                 if (update?.message) onProgress("ANALISI OGGETTI E SCENA", update.message, progress);
-            });
+            }));
             const preview = makePreview(source, 1200, 0.80);
             return {
                 scene: result,
@@ -11344,7 +11389,7 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
         }
 
         onProgress("SCANSIONE VOLTI", "Human Engine sta rilevando i volti e stimando le espressioni…", progress);
-        const result = await nexus.analyzeImage(source);
+        const result = await runNexusAnalysis("face", () => nexus.analyzeImage(source));
         const preview = makePreview(source, 1200, 0.82);
         return {
             face: result,
