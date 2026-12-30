@@ -1,4 +1,4 @@
-/* EnclaveVoice — conversazione vocale manuale sul runtime EnclaveAI condiviso. */
+/* EnclaveVoice — sessione vocale con wake phrase sul runtime EnclaveAI condiviso. */
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import { auth } from "./firebase.js";
 
@@ -104,7 +104,7 @@ import { auth } from "./firebase.js";
       <div class="enclave-voice-panel">
         <header class="enclave-voice-header">
           <div class="enclave-voice-brand"><span class="enclave-voice-eyebrow">PRIVATE · CONNECTED</span><h2 id="enclaveVoiceTitle">EnclaveVoice</h2></div>
-          <button class="enclave-voice-close" type="button" aria-label="Chiudi EnclaveVoice">×</button>
+          <button class="enclave-voice-close" type="button" aria-label="Termina sessione e chiudi EnclaveVoice">×</button>
         </header>
         <main class="enclave-voice-main">
           <div class="enclave-voice-orb-wrap"><canvas class="enclave-voice-orb" aria-hidden="true"></canvas></div>
