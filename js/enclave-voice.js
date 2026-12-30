@@ -808,6 +808,7 @@ import { auth } from "./firebase.js";
   }
 
   function speak(text, token) {
+    speechCancelledByUser = false;
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       setState("error", "La sintesi vocale non è supportata da questo browser.");
       return;
@@ -820,7 +821,15 @@ import { auth } from "./firebase.js";
     utterance.rate = 1.02;
     utterance.pitch = 1;
     utterance.onstart = () => { if (token === session) { speaking = true; sendVoiceTelemetry("speech_output", "started"); setState("speaking", " "); } };
-    utterance.onend = () => { if (token === session) { speaking = false; sendVoiceTelemetry("speech_output", "completed"); if (voiceSessionActive) { setState("listening", "Ti ascolto."); startListening(); } else setState("idle", "Pronto per parlare"); } };
+    utterance.onend = () => {
+      if (token === session) {
+        speaking = false;
+        if (speechCancelledByUser) { speechCancelledByUser = false; return; }
+        sendVoiceTelemetry("speech_output", "completed");
+        if (voiceSessionActive) { setState("listening", "Ti ascolto."); startListening(); }
+        else setState("idle", "Pronto per parlare");
+      }
+    };
     utterance.onerror = event => {
       if (token === session) {
         speaking = false;
