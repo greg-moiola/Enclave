@@ -524,9 +524,14 @@ import { auth } from "./firebase.js";
           voiceActivityDetected = true;
           debugLog("vad.voice_detected", { rms: Number(rms.toFixed(3)) });
         }
-        voiceActivityFrame = requestAnimationFrame(sample);
+          voiceActivityFrame = requestAnimationFrame(sample);
       };
-      if (voiceActivityContext.state === "suspended") voiceActivityContext.resume().catch(() => {});
+      if (voiceActivityContext.state === "suspended") {
+        voiceActivityContext.resume().catch(error => {
+          voiceActivityDetected = true;
+          debugLog("vad.resume_failed", { name: error?.name, message: error?.message });
+        });
+      }
       voiceActivityFrame = requestAnimationFrame(sample);
       debugLog("vad.started", { threshold: 0.022 });
     } catch (error) {
@@ -847,6 +852,7 @@ import { auth } from "./firebase.js";
       stopRecognition();
       if (recordingTimer) clearTimeout(recordingTimer);
       recordingTimer = null;
+      stopVoiceActivityMonitor();
       if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
       mediaRecorder = null;
       mediaStream?.getTracks().forEach(track => track.stop());
@@ -872,6 +878,7 @@ import { auth } from "./firebase.js";
     stopRecognition();
     if (recordingTimer) clearTimeout(recordingTimer);
     recordingTimer = null;
+    stopVoiceActivityMonitor();
     if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
     mediaRecorder = null;
     mediaStream?.getTracks().forEach(track => track.stop());
