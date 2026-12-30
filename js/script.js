@@ -11694,6 +11694,23 @@ window.EnclaveAIForVoice = Object.freeze({
         if (!transcript) throw new Error("Non ho riconosciuto parole nell'audio.");
         return transcript;
     },
+    telemetry: async event => {
+        const user = auth.currentUser;
+        if (!user || !user.emailVerified) return false;
+        const idToken = await user.getIdToken();
+        const response = await fetch("https://enclave-voice.gpvyw7wnf8.workers.dev/events", {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${idToken}`,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(event),
+            keepalive: true,
+            cache: "no-store"
+        });
+        if (!response.ok) throw new Error("VOICE_TELEMETRY_HTTP_" + response.status);
+        return true;
+    },
     chat: async history => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
