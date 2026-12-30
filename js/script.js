@@ -11640,7 +11640,7 @@ window.EnclaveAIForVoice = Object.freeze({
         const form = new FormData();
         form.append("audio", audioBlob, filename);
         form.append("language", "it");
-        form.append("prompt", "Conversazione in italiano con Enclave. Parole frequenti: Enclave, EnclaveAI, apri chat, apri impostazioni, ricerca utenti, Future Mode, Enclave ID.");
+        form.append("prompt", "Conversazione in italiano con EnclaveVoice ed EnclaveAI. Frase di attivazione: Ehi Enclave. Varianti fonetiche possibili: Ehi Enclav, Hey Enclave. Parole frequenti: Enclave, EnclaveAI, apri chat, apri impostazioni, ricerca utenti, Future Mode, Enclave ID.");
         let response;
         try {
             log("transcription.fetch.start", { endpoint: "enclave-voice worker", method: "POST", bytes: audioBlob.size, type: audioBlob.type });
