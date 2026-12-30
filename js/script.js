@@ -10169,14 +10169,95 @@ function loadConversations() {
 const ENCLAVE_AI_WORKER_URL = "https://enclave-ai.gpvyw7wnf8.workers.dev/";
 const ENCLAVE_VOICE_WORKER_URL = "https://enclave-voice.gpvyw7wnf8.workers.dev/";
 
+// Privacy-safe operational telemetry: no media, prompts, detections or user identifiers.
+const NEXUS_TELEMETRY_URL = "https://enclave-nexus-telemetry.gpvyw7wnf8.workers.dev/v1/events";
+const NEXUS_TELEMETRY_VERSION = "1.0.0-integration-preview";
+let nexusTelemetryInitialized = false;
+
+function sendNexusTelemetry(eventType, analysisType = "none", durationMs = 0, errorCategory = "none") {
+    const payload = {
+        schema_version: "1.0",
+        event_type: eventType,
+        analysis_type: analysisType,
+        duration_ms: Math.max(0, Math.round(durationMs)),
+        error_category: errorCategory,
+        engine_version: NEXUS_TELEMETRY_VERSION
+    };
+    fetch(NEXUS_TELEMETRY_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        keepalive: true
+    }).catch(() => {});
+}
+
+function classifyNexusTelemetryError(error) {
+    const message = String(error?.message || "").toLowerCase();
+    if (/webgl|webgpu|gpu|backend|unsupported device/.test(message)) return "unsupported_device";
+    if (/memory|allocation|out of memory|resource/.test(message)) return "resource";
+    if (/load|model|initializ/.test(message)) return "model_load";
+    return "inference";
+}
+
+function markNexusTelemetryInitialized() {
+    if (nexusTelemetryInitialized) return;
+    nexusTelemetryInitialized = true;
+    sendNexusTelemetry("engine_initialized");
+}
+
+async function trackNexusAnalysis(analysisType, operation) {
+    const startedAt = performance.now();
+    try {
+        const result = await operation();
+        markNexusTelemetryInitialized();
+        sendNexusTelemetry("analysis_completed", analysisType, Math.max(1, performance.now() - startedAt));
+        return result;
+    } catch (error) {
+        sendNexusTelemetry("analysis_failed", analysisType, performance.now() - startedAt, classifyNexusTelemetryError(error));
+        throw error;
+    }
+}
+
+async function trackNexusInitialization(operation) {
+    try {
+        const result = await operation();
+        markNexusTelemetryInitialized();
+        return result;
+    } catch (error) {
+        sendNexusTelemetry("engine_init_failed", "none", 0, classifyNexusTelemetryError(error));
+        throw error;
+    }
+}
+
 // NEXUS Engine - caricamento dinamico
 let nexusEnginePromise = null;
 
 function loadNexusEngine() {
   if (!nexusEnginePromise) {
     nexusEnginePromise = import("../nexus-engine/nexus-engine-ios-analysis.js")
+      .then(engine => {
+        const tracked = { ...engine };
+        const analysisMethods = {
+          analyzeImage: "face",
+          analyzeSceneImage: "scene_image",
+          analyzeSubjectImage: "subject_image",
+          analyzeSubjectVideo: "subject_video"
+        };
+        for (const [method, analysisType] of Object.entries(analysisMethods)) {
+          if (typeof engine[method] === "function") {
+            tracked[method] = (...args) => trackNexusAnalysis(analysisType, () => engine[method](...args));
+          }
+        }
+        for (const method of ["initializeHumanEngine", "initializeSubjectSearchEngine"]) {
+          if (typeof engine[method] === "function") {
+            tracked[method] = (...args) => trackNexusInitialization(() => engine[method](...args));
+          }
+        }
+        return tracked;
+      })
       .catch(error => {
         nexusEnginePromise = null;
+        sendNexusTelemetry("engine_init_failed", "none", 0, "model_load");
         throw error;
       });
   }
