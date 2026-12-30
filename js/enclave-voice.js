@@ -14,6 +14,7 @@ import { auth } from "./firebase.js";
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
   let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
   let voiceSessionActive = false, wakePhraseRecognized = false;
+  let voiceActivityContext = null, voiceActivityAnalyser = null, voiceActivityFrame = 0, voiceActivityDetected = false;
   let currentState = "idle";
   let diagnosticToggle, diagnosticPanel, diagnosticOutput;
   const diagnosticEntries = [];
@@ -481,6 +482,60 @@ import { auth } from "./firebase.js";
     drawOrb(performance.now());
   }
 
+  function stopVoiceActivityMonitor() {
+    if (voiceActivityFrame) cancelAnimationFrame(voiceActivityFrame);
+    voiceActivityFrame = 0;
+    try { voiceActivityAnalyser?.disconnect(); } catch (_) {}
+    voiceActivityAnalyser = null;
+    if (voiceActivityContext && voiceActivityContext.state !== "closed") {
+      voiceActivityContext.close().catch(() => {});
+    }
+    voiceActivityContext = null;
+  }
+
+  function startVoiceActivityMonitor(token) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass || !mediaStream) {
+      voiceActivityDetected = true; // Fallback: preserve the existing bounded 20-second capture.
+      debugLog("vad.unavailable", { audioContext: Boolean(AudioContextClass) });
+      return;
+    }
+    try {
+      voiceActivityContext = new AudioContextClass();
+      voiceActivityAnalyser = voiceActivityContext.createAnalyser();
+      voiceActivityAnalyser.fftSize = 512;
+      const source = voiceActivityContext.createMediaStreamSource(mediaStream);
+      source.connect(voiceActivityAnalyser);
+      const samples = new Uint8Array(voiceActivityAnalyser.fftSize);
+      let activeFrames = 0;
+      const sample = () => {
+        if (token !== session || !voiceSessionActive || !voiceActivityAnalyser ||
+            !mediaRecorder || mediaRecorder.state === "inactive") return;
+        voiceActivityAnalyser.getByteTimeDomainData(samples);
+        let energy = 0;
+        for (let i = 0; i < samples.length; i++) {
+          const value = (samples[i] - 128) / 128;
+          energy += value * value;
+        }
+        const rms = Math.sqrt(energy / samples.length);
+        if (rms > 0.022) activeFrames = Math.min(activeFrames + 1, 6);
+        else activeFrames = Math.max(0, activeFrames - 1);
+        if (!voiceActivityDetected && activeFrames >= 3) {
+          voiceActivityDetected = true;
+          debugLog("vad.voice_detected", { rms: Number(rms.toFixed(3)) });
+        }
+        voiceActivityFrame = requestAnimationFrame(sample);
+      };
+      if (voiceActivityContext.state === "suspended") voiceActivityContext.resume().catch(() => {});
+      voiceActivityFrame = requestAnimationFrame(sample);
+      debugLog("vad.started", { threshold: 0.022 });
+    } catch (error) {
+      stopVoiceActivityMonitor();
+      voiceActivityDetected = true;
+      debugLog("vad.unavailable", { name: error?.name, message: error?.message });
+    }
+  }
+
   function stopRecognition() {
     const active = recognition;
     recognition = null;
@@ -565,6 +620,7 @@ import { auth } from "./firebase.js";
         if (token === session) setState("error", "Errore durante la registrazione. Riprova.");
       };
       mediaRecorder.onstop = async () => {
+        stopVoiceActivityMonitor();
         const recorder = mediaRecorder;
         mediaRecorder = null;
         debugLog("recorder.stopped", { chunks: mediaChunks.length, recorderMimeType: recorder?.mimeType, state: recorder?.state });
@@ -577,7 +633,12 @@ import { auth } from "./firebase.js";
         mediaStream = null;
         recording = false;
         if (token !== session || overlay.hidden) return;
-        debugLog("audio.blob.ready", { bytes: blob.size, type: blob.type, chunks: chunks.length });
+        debugLog("audio.blob.ready", { bytes: blob.size, type: blob.type, chunks: chunks.length, voiceActivityDetected });
+        if (!voiceActivityDetected) {
+          setState("listening", wakePhraseRecognized ? "Ti ascolto." : "Pronuncia Ehi Enclave per iniziare.");
+          restartListening(token, 250);
+          return;
+        }
         if (blob.size < 256) {
           setState("listening", "Pronuncia Ehi Enclave per iniziare.");
           restartListening(token, 500);
@@ -605,7 +666,9 @@ import { auth } from "./firebase.js";
           }
         }
       };
+      voiceActivityDetected = false;
       mediaRecorder.start(150);
+      startVoiceActivityMonitor(token);
       debugLog("recorder.started", { mimeType: mediaRecorder.mimeType, state: mediaRecorder.state });
       // Limite di sicurezza: evita che il microfono resti aperto indefinitamente.
       recordingTimer = setTimeout(() => {
@@ -763,6 +826,7 @@ import { auth } from "./firebase.js";
     stopRecognition();
     if (recordingTimer) clearTimeout(recordingTimer);
     recordingTimer = null;
+    stopVoiceActivityMonitor();
     if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch (_) {} }
     mediaRecorder = null;
     mediaStream?.getTracks().forEach(track => track.stop());
