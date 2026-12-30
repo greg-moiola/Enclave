@@ -13,7 +13,7 @@ import { auth } from "./firebase.js";
   let overlay, orbCanvas, orbCtx, statusNode, transcriptNode, micButton, consentLayer;
   let floatingButton, recognition = null, mediaRecorder = null, mediaStream = null, mediaChunks = [], recordingTimer = null, recording = false, busy = false, speaking = false, userMovedFloat = false;
   let session = 0, history = [], animationFrame = 0, particles = [], drag = null;
-  let voiceSessionActive = false, wakePhraseRecognized = false, voiceSessionStartedAt = 0;
+  let voiceSessionActive = false, wakePhraseRecognized = false, voiceSessionStartedAt = 0, speechCancelledByUser = false;
   let voiceActivityContext = null, voiceActivityAnalyser = null, voiceActivityFrame = 0, voiceActivityDetected = false;
   let currentState = "idle";
   let diagnosticToggle, diagnosticPanel, diagnosticOutput;
@@ -34,7 +34,7 @@ import { auth } from "./firebase.js";
   function extractWakeCommand(value) {
     const original = normalize(value);
     const folded = original.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    const match = folded.match(/^\s*(?:(?:ehi|hey|hei|ei|ahi)\s+)?(?:enclave|enclav|enclive|enclayv|encleiv)\b[\s,:;.!?—-]*/i);
+    const match = folded.match(/^\s*(?:(?:ehi|hey|hei|ei|ahi)[\s,.:;!?-]+)?(?:enclave|enclav|enclive|enclayv|encleiv)\b[\s,:;.!?—-]*/i);
     if (!match) return { detected: false, command: original };
     return { detected: true, command: original.slice(match[0].length).trim() };
   }
@@ -570,6 +570,7 @@ import { auth } from "./firebase.js";
   function toggleListening() {
     if (busy) return;
     if (currentState === "speaking") {
+      speechCancelledByUser = true;
       window.speechSynthesis?.cancel();
       speaking = false;
       setState("listening", "Ti ascolto.");
@@ -823,6 +824,10 @@ import { auth } from "./firebase.js";
     utterance.onerror = event => {
       if (token === session) {
         speaking = false;
+        if (speechCancelledByUser) {
+          speechCancelledByUser = false;
+          return;
+        }
         sendVoiceTelemetry("speech_output", "error");
         console.warn("[EnclaveVoice] TTS error:", event.error);
         setState("error", "Non riesco a riprodurre la voce. Controlla l'audio del browser.");
