@@ -11501,6 +11501,14 @@ async function analyzeEnclaveAIAttachment(onProgress = () => {}, mode = "volti")
 
 const enclaveAIRuntime = createEnclaveAIRuntime({
     workerUrl: ENCLAVE_AI_WORKER_URL,
+    onDiagnostic: event => {
+        window.EnclaveAIForVoice?.reportClientError?.(
+            event.component || "enclave-ai",
+            event.stage || "runtime",
+            event.code || "ENCLAVE_AI_RUNTIME_ERROR",
+            event.status || "error"
+        )?.catch(() => {});
+    },
     onActivity: event => {
         if (event.type === "partial-answer" || event.type === "partial-outcome") {
             enclaveAIPartialAnswerQueue = enclaveAIPartialAnswerQueue
