@@ -89,7 +89,8 @@ export function createEnclaveAIRuntime({
     actions = {},
     fetchImpl = globalThis.fetch,
     confirmImpl = message => globalThis.confirm?.(message) === true,
-    onActivity = () => {}
+    onActivity = () => {},
+    onDiagnostic = () => {}
 } = {}) {
     if (!workerUrl || typeof getIdToken !== "function" || typeof fetchImpl !== "function") {
         throw new Error("Configurazione del nuovo motore EnclaveAI incompleta.");
@@ -162,6 +163,9 @@ export function createEnclaveAIRuntime({
         try {
             return await Promise.race([requestPromise, timeoutPromise]);
         } catch (error) {
+            const diagnosticCode = String(error?.code || error?.name || "ENCLAVE_AI_REQUEST_FAILED")
+                .replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 64) || "ENCLAVE_AI_REQUEST_FAILED";
+            try { onDiagnostic({ component: "enclave-ai", stage: "worker_request", code: diagnosticCode, status: controller.signal.aborted ? "timeout" : "error" }); } catch {}
             if (controller.signal.aborted && error?.name === "AbortError") {
                 throw new Error("EnclaveAI non ha completato la risposta entro 90 secondi. Riprova.");
             }
@@ -427,6 +431,9 @@ export function createEnclaveAIRuntime({
             return { ok: false, message: "Azione non supportata." };
         } catch (error) {
             activityStatus = "failed";
+            const diagnosticCode = String(error?.code || error?.name || "ENCLAVE_AI_ACTION_FAILED")
+                .replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 64) || "ENCLAVE_AI_ACTION_FAILED";
+            try { onDiagnostic({ component: "enclave-ai", stage: "action_" + action.name, code: diagnosticCode, status: "error" }); } catch {}
             return { ok: false, message: error?.message || "L'azione non è riuscita." };
         } finally {
             onActivity({ type: "activity", id: action.name, label: ACTIVITY_LABELS[action.name] || "Operazione", status: activityStatus });
