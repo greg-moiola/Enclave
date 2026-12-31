@@ -90,6 +90,41 @@ function actionKey(action) {
     return JSON.stringify([action?.name || "", stableArgs]);
 }
 
+function latestUserText(history) {
+    return [...history].reverse().find(item => item?.role === "user" && typeof item.content === "string")?.content?.trim() || "";
+}
+
+function normalizeActionText(value) {
+    return String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+}
+
+async function runFastRead(text, actions, onActivity) {
+    const normalized = normalizeActionText(text);
+    const wantsReminders = /\\b(promemoria|promemorie|reminder)\\b/.test(normalized) &&
+        /\\b(leggi|leggimi|mostra|mostrami|elenca|elencami|quali|quanti|consulta|controlla|vedi|visualizza)\\b/.test(normalized);
+    const wantsCalendar = /\\b(calendario|eventi|appuntamenti)\\b/.test(normalized) &&
+        /\\b(leggi|leggimi|mostra|mostrami|elenca|elencami|quali|quanti|consulta|controlla|vedi|visualizza)\\b/.test(normalized);
+    if (!wantsReminders && !wantsCalendar) return null;
+    const actionName = wantsReminders ? "list_reminders" : "list_calendar_events";
+    const method = wantsReminders ? actions.listReminders : actions.listCalendarEvents;
+    if (typeof method !== "function") return { answer: wantsReminders ? "Enclave Reminder non è disponibile in questo momento." : "Enclave Calendar non è disponibile in questo momento.", actionsExecuted: 0, researchPerformed: false, status: "unavailable" };
+    onActivity({ type: "activity", id: actionName, label: wantsReminders ? "Sto leggendo i promemoria…" : "Sto leggendo il calendario…", status: "running" });
+    try {
+        const items = await method();
+        const answer = Array.isArray(items) && items.length
+            ? (wantsReminders
+                ? "Hai " + items.length + " promemoria programmati: " + items.map(item => item.text + " — " + item.when).join("; ")
+                : "Hai " + items.length + " eventi in calendario: " + items.map(item => item.title + " — " + item.when + (item.location ? " — " + item.location : "")).join("; "))
+            : (wantsReminders ? "Non hai promemoria programmati." : "Non hai eventi futuri in Enclave Calendar.");
+        onActivity({ type: "activity", id: actionName, label: wantsReminders ? "Promemoria aggiornati" : "Calendario aggiornato", status: "completed" });
+        return { answer, actionsExecuted: 1, researchPerformed: false, status: "completed" };
+    } catch (error) {
+        onActivity({ type: "activity", id: actionName, label: "Consultazione non riuscita", status: "failed" });
+        return { answer: error?.message || "Non riesco a consultare i dati in questo momento.", actionsExecuted: 0, researchPerformed: false, status: "failed" };
+    }
+}
+
 export function createEnclaveAIRuntime({
     workerUrl,
     getIdToken,
@@ -496,6 +531,8 @@ export function createEnclaveAIRuntime({
             let messages = history.filter(item =>
                 item && ["user", "assistant"].includes(item.role) && typeof item.content === "string"
             ).slice(-12);
+            const fastRead = await runFastRead(latestUserText(messages), actions, onActivity);
+            if (fastRead) return fastRead;
             let actionsExecuted = 0;
             let researchPerformed = false;
             let lastOutcomes = [];
