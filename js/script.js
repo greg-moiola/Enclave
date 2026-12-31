@@ -51,7 +51,7 @@ import {
     showLegalConsentScreen
 } from "./legal-consent.js";
 
-import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js?v=20261231-reminder-compound-v1";
+import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js?v=20261231-mobile-json-v1";
 import {
     listEnclaveAIConversations,
     getEnclaveAIConversationMessages,
