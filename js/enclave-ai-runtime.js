@@ -36,7 +36,11 @@ const ALLOWED_ACTIONS = new Set([
     "set_nickname",
     "set_chat_wallpaper",
     "create_calendar_event",
+    "update_calendar_event",
+    "delete_calendar_event",
     "schedule_reminder",
+    "update_reminder",
+    "delete_reminder",
     "schedule_message",
     "list_calendar_events",
     "list_reminders", "list_groups", "open_group", "list_group_messages",
@@ -194,8 +198,6 @@ export function createEnclaveAIRuntime({
                 if (typeof actions.createCalendarEvent !== "function") throw new Error("Enclave Calendar non è disponibile.");
                 const details = String(args.details || "").trim().slice(0, 1200);
                 const location = String(args.location || "").trim().slice(0, 300);
-                const approved = await confirmImpl("Vuoi salvare questo evento in Enclave Calendar?\\n\\n" + title + "\\n" + new Date(whenMs).toLocaleString("it-IT") + (location ? "\\n" + location : ""));
-                if (!approved) return { ok: true, cancelled: true, message: "Creazione dell'evento annullata. Non ho salvato nulla." };
                 onActivity({ type: "activity", id: action.name, label: "Sto salvando l'evento…", status: "running" });
                 const saved = await actions.createCalendarEvent({ title, startAt: new Date(whenMs), location, details });
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio dell'evento.");
@@ -209,8 +211,6 @@ export function createEnclaveAIRuntime({
                     throw new Error("Per programmare il promemoria servono un testo e un orario futuro validi.");
                 }
                 if (typeof actions.createReminder !== "function") throw new Error("Enclave Reminder non è disponibile.");
-                const approved = await confirmImpl("Vuoi programmare questo promemoria?\\n\\n" + text + "\\n" + new Date(whenMs).toLocaleString("it-IT"));
-                if (!approved) return { ok: true, cancelled: true, message: "Promemoria non programmato." };
                 onActivity({ type: "activity", id: action.name, label: "Sto salvando il promemoria…", status: "running" });
                 const saved = await actions.createReminder({ text, whenMs });
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio del promemoria.");
@@ -289,8 +289,6 @@ export function createEnclaveAIRuntime({
                     throw new Error("Per creare il gruppo servono un nome e da 1 a 19 Enclave ID validi.");
                 }
                 if (typeof actions.createGroup !== "function") throw new Error("Creazione gruppi non disponibile.");
-                const approved = await confirmImpl("Vuoi creare il gruppo «" + name + "» con " + ids.length + " partecipanti invitati? Il tuo account sarà il partecipante numero " + (ids.length + 1) + ".");
-                if (!approved) return { ok: true, cancelled: true, message: "Creazione del gruppo annullata. Non ho creato nulla." };
                 const saved = await actions.createGroup({ name, memberEnclaveIds: ids });
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma della creazione del gruppo.");
                 return { ok: true, message: "Gruppo «" + saved.name + "» creato con " + saved.participantCount + " partecipanti." };
@@ -302,16 +300,12 @@ export function createEnclaveAIRuntime({
                 const add = action.name === "add_group_member";
                 const method = add ? actions.addGroupMember : actions.removeGroupMember;
                 if (typeof method !== "function") throw new Error("Gestione partecipanti non disponibile.");
-                const approved = await confirmImpl((add ? "Vuoi aggiungere " : "Vuoi rimuovere ") + memberEnclaveId + " dal gruppo " + groupName + "?");
-                if (!approved) return { ok: true, cancelled: true, message: "Modifica dei partecipanti annullata." };
                 const saved = await method({ groupName, memberEnclaveId });
                 return { ok: true, message: (add ? "Partecipante aggiunto al gruppo " : "Partecipante rimosso dal gruppo ") + saved.name + ". Ora ci sono " + saved.participantCount + " partecipanti." };
             }
             if (action.name === "leave_group") {
                 const groupName = String(args.group_name || "").trim();
                 if (!groupName || typeof actions.leaveGroup !== "function") throw new Error("Uscita dai gruppi non disponibile.");
-                const approved = await confirmImpl("Vuoi davvero abbandonare il gruppo «" + groupName + "»?");
-                if (!approved) return { ok: true, cancelled: true, message: "Uscita dal gruppo annullata." };
                 const saved = await actions.leaveGroup(groupName);
                 return { ok: true, message: "Hai abbandonato il gruppo " + saved.name + "." };
             }
