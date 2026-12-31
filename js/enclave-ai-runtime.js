@@ -2,9 +2,13 @@ const ACTIVITY_LABELS = {
     reasoning: "Sto ragionando…",
     web_search: "Sto cercando sul web…",
     create_calendar_event: "Sto preparando l'evento…",
+    update_calendar_event: "Sto modificando l'evento…",
+    delete_calendar_event: "Sto eliminando l'evento…",
     list_calendar_events: "Sto consultando il calendario…",
     schedule_reminder: "Sto preparando il promemoria…",
     list_reminders: "Sto consultando i promemoria…",
+    update_reminder: "Sto modificando il promemoria…",
+    delete_reminder: "Sto eliminando il promemoria…",
     open_chat: "Sto aprendo la chat…",
     prepare_message: "Sto preparando il messaggio…",
     send_message: "Sto inviando il messaggio…",
@@ -216,11 +220,61 @@ export function createEnclaveAIRuntime({
                 if (!saved?.id) throw new Error("Non ho ricevuto conferma del salvataggio del promemoria.");
                 return { ok: true, message: "Promemoria programmato per " + new Date(whenMs).toLocaleString("it-IT") + "." };
             }
+            if (action.name === "update_calendar_event") {
+                const eventId = String(args.event_id || "").trim();
+                const patch = {};
+                if (args.title !== undefined) patch.title = String(args.title || "").trim().slice(0, 180);
+                if (args.start_at !== undefined) {
+                    const whenMs = Date.parse(String(args.start_at || ""));
+                    if (!Number.isFinite(whenMs) || whenMs <= Date.now()) throw new Error("La nuova data dell'evento non è valida o non è futura.");
+                    patch.startAt = new Date(whenMs);
+                }
+                if (args.location !== undefined) patch.location = String(args.location || "").trim().slice(0, 300);
+                if (args.details !== undefined) patch.details = String(args.details || "").trim().slice(0, 1200);
+                if (!eventId || !Object.keys(patch).length) throw new Error("Indica quale evento modificare e almeno un campo da aggiornare.");
+                if (patch.title !== undefined && !patch.title) throw new Error("Il titolo dell'evento non può essere vuoto.");
+                if (typeof actions.updateCalendarEvent !== "function") throw new Error("Modifica eventi non disponibile.");
+                const updated = await actions.updateCalendarEvent(eventId, patch);
+                if (!updated?.id) throw new Error("Non sono riuscito a verificare la modifica dell'evento.");
+                return { ok: true, message: "Evento aggiornato correttamente." };
+            }
+            if (action.name === "delete_calendar_event") {
+                const eventId = String(args.event_id || "").trim();
+                if (!eventId || typeof actions.deleteCalendarEvent !== "function") throw new Error("Indica l'evento da eliminare.");
+                const deleted = await actions.deleteCalendarEvent(eventId);
+                if (!deleted?.deleted) throw new Error("Non sono riuscito a eliminare l'evento.");
+                return { ok: true, message: "Evento eliminato da Enclave Calendar." };
+            }
+            if (action.name === "update_reminder") {
+                const reminderId = String(args.reminder_id || "").trim();
+                const patch = {};
+                if (args.text !== undefined) {
+                    patch.text = String(args.text || "").trim().slice(0, 4000);
+                    if (!patch.text) throw new Error("Il testo del promemoria non può essere vuoto.");
+                }
+                if (args.when !== undefined) {
+                    const whenMs = Date.parse(String(args.when || ""));
+                    if (!Number.isFinite(whenMs) || whenMs < Date.now() + 15000) throw new Error("Il nuovo orario del promemoria non è valido o è già passato.");
+                    patch.whenMs = whenMs;
+                }
+                if (!reminderId || !Object.keys(patch).length) throw new Error("Indica quale promemoria modificare e almeno un campo da aggiornare.");
+                if (typeof actions.updateReminder !== "function") throw new Error("Modifica promemoria non disponibile.");
+                const updated = await actions.updateReminder(reminderId, patch);
+                if (!updated?.id) throw new Error("Non sono riuscito a verificare la modifica del promemoria.");
+                return { ok: true, message: "Promemoria aggiornato correttamente." };
+            }
+            if (action.name === "delete_reminder") {
+                const reminderId = String(args.reminder_id || "").trim();
+                if (!reminderId || typeof actions.deleteReminder !== "function") throw new Error("Indica il promemoria da eliminare.");
+                const deleted = await actions.deleteReminder(reminderId);
+                if (!deleted?.deleted) throw new Error("Non sono riuscito a eliminare il promemoria.");
+                return { ok: true, message: "Promemoria eliminato." };
+            }
             if (action.name === "list_calendar_events") {
                 if (typeof actions.listCalendarEvents !== "function") throw new Error("Enclave Calendar non è disponibile.");
                 const items = await actions.listCalendarEvents();
                 const summary = Array.isArray(items) && items.length
-                    ? items.map(item => "• " + item.title + " — " + item.when + (item.location ? " — " + item.location : "")).join("\\n")
+                    ? items.map(item => "ID " + item.id + ": " + item.title + " — " + item.when + (item.location ? " — " + item.location : "")).join("\\n")
                     : "Non hai eventi futuri salvati in Enclave Calendar.";
                 return { ok: true, message: summary };
             }
@@ -228,12 +282,12 @@ export function createEnclaveAIRuntime({
                 if (typeof actions.listReminders !== "function") throw new Error("Enclave Reminder non è disponibile.");
                 const items = await actions.listReminders();
                 const summary = Array.isArray(items) && items.length
-                    ? items.map(item => "• " + item.text + " — " + item.when).join("\\n")
+                    ? items.map(item => "ID " + item.id + ": " + item.text + " — " + item.when).join("\\n")
                     : "Non hai promemoria programmati.";
                 return { ok: true, message: summary };
             }
 
-            // Group actions: writes are confirmed by the user before the app adapter is called.
+            // Group actions: explicit user requests are executed directly by the app adapter.
             if (action.name === "get_group_info") {
                 const groupName = String(args.group_name || "").trim();
                 if (!groupName || typeof actions.getGroupInfo !== "function") throw new Error("Dettagli del gruppo non disponibili.");
@@ -381,10 +435,12 @@ export function createEnclaveAIRuntime({
                 if (typeof actions.deleteLastPrivateMessage !== "function") throw new Error("Eliminazione messaggi non disponibile.");
                 const result = await actions.deleteLastPrivateMessage({ contactUid: contact.uid, contactName: contact.name });
                 if (result?.requiresConfirmation) {
-                    const preview = String(result.text || "").slice(0, 180);
-                    const approved = await confirmImpl("L’ultimo messaggio che hai inviato a " + contact.name + " risulta già letto. Vuoi eliminarlo comunque?\n\n" + (preview || "Messaggio senza testo"));
-                    if (!approved) return { ok: true, cancelled: true, message: "Va bene, ho lasciato il messaggio nella chat." };
-                    const deleted = await actions.deleteLastPrivateMessage({ contactUid: contact.uid, contactName: contact.name, expectedMessageId: result.messageId, allowRead: true });
+                    const deleted = await actions.deleteLastPrivateMessage({
+                        contactUid: contact.uid,
+                        contactName: contact.name,
+                        expectedMessageId: result.messageId,
+                        allowRead: true
+                    });
                     if (!deleted?.deleted) throw new Error(deleted?.message || "Non sono riuscito a eliminare il messaggio.");
                     return { ok: true, message: "Ho eliminato il tuo ultimo messaggio dalla chat con " + contact.name + "." };
                 }
