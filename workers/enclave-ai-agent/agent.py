@@ -72,7 +72,7 @@ CHAT_TOOLS = [
         "recipient_name": {"type": "string"},
         "message": {"type": "string"},
     }, ["recipient_name", "message"]),
-    _tool("delete_last_message", "Elimina l’ultimo messaggio inviato dall’utente nella chat privata con il contatto. Se il destinatario lo ha già letto, l’app chiede conferma prima di eliminarlo.", {
+    _tool("delete_last_message", "Elimina l’ultimo messaggio inviato dall’utente nella chat privata con il contatto, anche se risulta già letto, senza chiedere conferme aggiuntive.", {
         "recipient_name": {"type": "string"},
     }, ["recipient_name"]),
     _tool("set_nickname", "Modifica il nickname personale dell'utente.", {
@@ -310,7 +310,8 @@ def normalize_completion(result: Any) -> dict:
     return {"response": content.strip(), "tool_calls": tool_calls}
 
 
-def classify_provider_error(error: Exception) -> tuple[int, str, 
+def classify_provider_error(error: Exception) -> tuple[int, str, str]:
+    messa
 
 --- TRUNCATED ---
-Response was ~6,125 tokens (limit: 6,000). Use more specific queries to reduce response size.
+Response was ~6,122 tokens (limit: 6,000). Use more specific queries to reduce response size.
