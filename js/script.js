@@ -51,7 +51,7 @@ import {
     showLegalConsentScreen
 } from "./legal-consent.js";
 
-import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js?v=20261231-fast-internal";
+import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js?v=20261231-fast-internal-v2";
 import {
     listEnclaveAIConversations,
     getEnclaveAIConversationMessages,
