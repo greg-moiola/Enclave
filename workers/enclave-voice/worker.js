@@ -44,7 +44,11 @@ function json(data, status, origin) {
 function recordVoiceEvent(env, event) {
   try {
     env.VOICE_EVENTS?.writeDataPoint({
-      blobs: [event.type, event.status, MODEL_ID, event.component || "enclave-voice", event.stage || "voice", event.code || ""],
+      blobs: [
+        event.type, event.status, MODEL_ID, event.component || "enclave-voice",
+        event.stage || "voice", event.code || "",
+        event.platform || "unknown", event.browser || "unknown", event.displayMode || "unknown"
+      ],
       doubles: [
         Math.max(0, Number(event.durationMs) || 0),
         Math.max(0, Number(event.audioBytes) || 0),
@@ -178,8 +182,9 @@ export default {
       const allowed = {
         voice_session: ["started", "closed"],
         wake_phrase: ["detected"],
-        speech_output: ["started", "completed", "error"],
-        ai_request: ["started", "completed", "error", "timeout"],
+        speech_output: ["started", "completed", "error", "blocked"],
+        ai_request: ["started", "completed", "error", "timeout", "interrupted"],
+        transcription_client: ["started", "completed", "error"],
         client_error: ["error", "timeout"]
       };
       const type = String(event?.type || "");
@@ -194,7 +199,13 @@ export default {
       const component = ["enclave", "enclave-ai", "nexus", "enclave-voice"].includes(event?.component)
         ? event.component : "enclave-voice";
       const safe = value => String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 96);
-      recordVoiceEvent(env, { type, status, durationMs, component, stage: safe(event?.stage), code: safe(event?.code) });
+      const platform = ["ios", "android", "desktop"].includes(event?.platform) ? event.platform : "unknown";
+      const browser = ["safari", "chrome", "firefox", "edge", "other"].includes(event?.browser) ? event.browser : "unknown";
+      const displayMode = ["pwa", "browser"].includes(event?.displayMode) ? event.displayMode : "unknown";
+      recordVoiceEvent(env, {
+        type, status, durationMs, component, stage: safe(event?.stage), code: safe(event?.code),
+        platform, browser, displayMode
+      });
       return json({ ok: true }, 202, origin);
     }
 
