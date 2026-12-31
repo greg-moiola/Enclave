@@ -222,19 +222,12 @@ export function createEnclaveAIRuntime({
                 runtimeCapabilities,
                 appConnectivity: typeof navigator !== "undefined" ? (navigator.onLine ? "online" : "offline") : "unknown"
             };
-            // Mobile Safari/PWA can leave a fetch ReadableStream open without
-            // delivering the terminal SSE frame reliably. Use the same Worker
-            // endpoint in ordinary JSON mode on phones/tablets; desktop keeps SSE.
-            const mobileStreamUnreliable = typeof navigator !== "undefined" && (
-                /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
-                (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-            );
             const response = await fetchImpl(workerUrl, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                     "Authorization": "Bearer " + token,
-                    "Accept": mobileStreamUnreliable ? "application/json" : "text/event-stream"
+                    "Accept": "text/event-stream"
                 },
                 body: JSON.stringify({ action: "chat", messages: messages.slice(-12), context }),
                 cache: "no-store",
