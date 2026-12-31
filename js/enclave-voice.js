@@ -38,11 +38,11 @@ import { auth } from "./firebase.js";
     if (!match) return { detected: false, command: original };
     return { detected: true, command: original.slice(match[0].length).trim() };
   }
-  function sendVoiceTelemetry(type, status, durationMs = 0) {
+  function sendVoiceTelemetry(type, status, durationMs = 0, details = {}) {
     const send = window.EnclaveAIForVoice?.telemetry;
     if (typeof send !== "function") return;
-    Promise.resolve(send({ type, status, durationMs })).catch(error => {
-      debugLog("telemetry.error", { name: error?.name, code: error?.message || "VOICE_TELEMETRY_FAILED" });
+    Promise.resolve(send({ type, status, durationMs, component: "enclave-voice", stage: details.stage || "voice", code: details.code || "" })).catch(error => {
+      debugLog("telemetry.error", { name: error?.name, code: "VOICE_TELEMETRY_FAILED" });
     });
   }
 
@@ -775,7 +775,10 @@ import { auth } from "./firebase.js";
   async function runCommand(command, token) {
     if (token !== session || busy) return;
     busy = true;
-    setState("thinking", " ");
+    setState("thinking", "Sto elaborando la richiesta…");
+    const startedAt = performance.now();
+    const requestId = crypto.randomUUID();
+    sendVoiceTelemetry("ai_request", "started", 0, { stage: "enclave_ai", code: requestId });
     try {
       if (!window.EnclaveAIForVoice?.isAuthenticated()) throw new Error("La sessione Enclave non è attiva. Accedi di nuovo.");
       history.push({ role: "user", content: command });
@@ -787,8 +790,13 @@ import { auth } from "./firebase.js";
       history.push({ role: "assistant", content: answer });
       history = history.slice(-12);
       transcriptNode.textContent = "";
+      sendVoiceTelemetry("ai_request", "completed", Math.round(performance.now() - startedAt), { stage: "enclave_ai", code: requestId });
       speak(answer, token);
     } catch (error) {
+      const elapsed = Math.round(performance.now() - startedAt);
+      const code = String(error?.code || error?.name || "VOICE_AI_REQUEST_FAILED").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 64) || "VOICE_AI_REQUEST_FAILED";
+      sendVoiceTelemetry("ai_request", /90 secondi|timeout|timed out/i.test(String(error?.message || "")) ? "timeout" : "error", elapsed, { stage: "enclave_ai", code: requestId + ":" + code });
+      debugLog("ai_request.failed", { elapsedMs: elapsed, name: error?.name || "Error", code });
       if (token === session) setState("error", error?.message || "Non riesco a completare la richiesta.");
     } finally {
       busy = false;
