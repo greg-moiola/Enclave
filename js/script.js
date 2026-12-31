@@ -11725,7 +11725,14 @@ window.EnclaveAIForVoice = Object.freeze({
         try {
             return await enclaveAIRuntime.chat(history.slice(-12));
         } finally {
-            await enclaveAIPartialAnswerQueue.catch(() => {});
+            // Non lasciare che la coda grafica degli aggiornamenti parziali blocchi
+            // il completamento vocale dopo che il runtime AI ha già risposto.
+            const queueAtCleanup = enclaveAIPartialAnswerQueue;
+            Promise.resolve(queueAtCleanup).catch(() => {}).finally(() => {
+                if (enclaveAICurrentActivityItem === voiceActivityItem) {
+                    enclaveAICurrentActivityItem = previousActivityItem;
+                }
+            });
             enclaveAICurrentActivityItem = previousActivityItem;
             enclaveAIWaiting = false;
         }
