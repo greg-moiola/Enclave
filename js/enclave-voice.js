@@ -626,6 +626,7 @@ import { auth } from "./firebase.js";
         }
       };
       mediaRecorder.onerror = event => {
+        sendVoiceTelemetry("client_error", "error", 0, { stage: "media_recorder", code: event.error?.name || "MEDIA_RECORDER_ERROR" });
         console.warn("[EnclaveVoice] MediaRecorder error:", event.error || event);
         debugLog("recorder.error", { name: event.error?.name, message: event.error?.message, eventType: event.type });
         if (token === session) setState("error", "Errore durante la registrazione. Riprova.");
@@ -663,6 +664,7 @@ import { auth } from "./firebase.js";
           await handleTranscript(transcript, token);
         } catch (error) {
           if (token === session) {
+            sendVoiceTelemetry("client_error", "error", 0, { stage: "transcription_client", code: error?.code || error?.name || "TRANSCRIPTION_CLIENT_FAILED" });
             console.warn("[EnclaveVoice] mobile transcription:", error);
             debugLog("transcription.error", {
               name: error?.name, message: error?.message, code: error?.code,
