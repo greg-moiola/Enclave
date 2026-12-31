@@ -127,7 +127,7 @@ import { auth } from "./firebase.js";
         <div class="enclave-voice-consent-card" role="alertdialog" aria-modal="true" aria-labelledby="enclaveVoiceConsentTitle">
           <span class="enclave-voice-eyebrow">MICROFONO</span>
           <h3 id="enclaveVoiceConsentTitle">Attiva EnclaveVoice</h3>
-          <p>EnclaveVoice usa il microfono e il riconoscimento vocale del browser quando premi il pulsante. Dopo l'attivazione, resta in ascolto mentre la schermata è aperta. Per iniziare pronuncia Ehi Enclave. Il browser potrebbe elaborare l'audio tramite i propri servizi. Il testo riconosciuto viene inviato a EnclaveAI; la risposta viene letta ad alta voce.</p>
+          <p>EnclaveVoice usa il microfono e il riconoscimento vocale del browser quando premi il pulsante. Dopo l'attivazione, resta in ascolto mentre la schermata è aperta. Quando apri EnclaveVoice puoi parlare direttamente. Il browser potrebbe elaborare l'audio tramite i propri servizi. Il testo riconosciuto viene inviato a EnclaveAI; la risposta viene letta ad alta voce.</p>
           <div class="enclave-voice-consent-actions">
             <button class="enclave-voice-consent-cancel" type="button">Annulla</button>
             <button class="enclave-voice-consent-accept" type="button">Continua</button>
@@ -502,8 +502,8 @@ import { auth } from "./firebase.js";
         // Chiude il segmento poco dopo la fine della frase, senza attendere
         // il timeout massimo di 20 secondi prima di inviare l'audio a Whisper.
         if (voiceActivityDetected && lastSpeechAt &&
-            performance.now() - lastSpeechAt >= 1200) {
-          debugLog("vad.speech_ended", { silenceMs: 1200 });
+            performance.now() - lastSpeechAt >= 750) {
+          debugLog("vad.speech_ended", { silenceMs: 750 });
           if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
           return;
         }
@@ -759,6 +759,18 @@ import { auth } from "./firebase.js";
       setState("error", "Non riesco ad avviare il microfono. Riprova.");
       console.warn("[EnclaveVoice] microphone start:", error);
     }
+  }
+
+  function getQuickVoiceAnswer(command) {
+    const value = command.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim()
+      .replace(/[!?.,;:]+/g, " ").replace(/\s+/g, " ");
+    if (/^(ciao|salve|buongiorno|buonasera|ehi enclave|hey enclave)( enclave)?$/.test(value)) {
+      return "Ciao! Sono qui, dimmi pure cosa ti serve.";
+    }
+    if (/^(cosa puoi fare|che cosa puoi fare|cosa sai fare|quali sono le tue funzioni|cosa posso chiederti)( enclave)?$/.test(value)) {
+      return "Posso aiutarti a usare Enclave: parlare con EnclaveAI, gestire chat e gruppi, consultare o organizzare calendario e promemoria, modificare alcune impostazioni e usare NEXUS per analizzare immagini. Posso anche cercare informazioni e aiutarti con le attività disponibili nell'app. Dimmi cosa vuoi fare.";
+    }
+    return "";
   }
 
   async function runCommand(command, token) {
