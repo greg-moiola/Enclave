@@ -11711,6 +11711,17 @@ window.EnclaveAIForVoice = Object.freeze({
         if (!response.ok) throw new Error("VOICE_TELEMETRY_HTTP_" + response.status);
         return true;
     },
+    reportClientError: (component, stage, code, status = "error") => {
+        const safeComponent = ["enclave", "enclave-ai", "nexus", "enclave-voice"].includes(component) ? component : "enclave";
+        const safe = value => String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 96);
+        return window.EnclaveAIForVoice.telemetry({
+            type: "client_error",
+            status: status === "timeout" ? "timeout" : "error",
+            component: safeComponent,
+            stage: safe(stage || "browser_runtime"),
+            code: safe(code || "UNHANDLED_CLIENT_ERROR")
+        });
+    },
     chat: async history => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
@@ -11737,6 +11748,26 @@ window.EnclaveAIForVoice = Object.freeze({
             enclaveAIWaiting = false;
         }
     }
+});
+
+// Central browser diagnostics: capture uncaught exceptions and rejected promises
+// across Enclave, EnclaveAI, NEXUS and EnclaveVoice without collecting user content.
+function reportEnclaveBrowserFailure(error, source = "window") {
+    const stack = String(error?.stack || "");
+    const location = String(error?.filename || "");
+    const evidence = (stack + " " + location).toLowerCase();
+    const component = evidence.includes("nexus") ? "nexus"
+        : evidence.includes("enclave-voice") ? "enclave-voice"
+        : evidence.includes("enclave-ai") ? "enclave-ai" : "enclave";
+    const name = String(error?.name || "Error").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 48) || "Error";
+    window.EnclaveAIForVoice?.reportClientError?.(component, source, name)
+        .catch(() => {});
+}
+window.addEventListener("error", event => {
+    reportEnclaveBrowserFailure(event.error || { name: "ResourceOrScriptError", filename: event.filename }, "window_error");
+});
+window.addEventListener("unhandledrejection", event => {
+    reportEnclaveBrowserFailure(event.reason instanceof Error ? event.reason : { name: "UnhandledRejection" }, "unhandled_rejection");
 });
 
 async function sendEnclaveAIMessage(event) {
