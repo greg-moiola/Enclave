@@ -47,7 +47,19 @@ service cloud.firestore {
       allow delete: if request.auth != null
         && resource.data.ownerUid == request.auth.uid;
 
-      allow update: if false;
+      // Solo i promemoria personali possono essere modificati; i messaggi programmati restano immutabili.
+      allow update: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && resource.data.kind == "reminder"
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.kind == "reminder"
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["text", "sendAt", "updatedAt"])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 4000
+        && request.resource.data.sendAt is timestamp
+        && request.resource.data.sendAt > request.time;
     }
 
 
