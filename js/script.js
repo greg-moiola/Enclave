@@ -11747,11 +11747,10 @@ window.EnclaveAIForVoice = Object.freeze({
             // Non lasciare che la coda grafica degli aggiornamenti parziali blocchi
             // il completamento vocale dopo che il runtime AI ha già risposto.
             const queueAtCleanup = enclaveAIPartialAnswerQueue;
-            Promise.resolve(queueAtCleanup).catch(() => {}).finally(() => {
-                if (enclaveAICurrentActivityItem === voiceActivityItem) {
-                    enclaveAICurrentActivityItem = previousActivityItem;
-                }
-            });
+            await Promise.race([
+                Promise.resolve(queueAtCleanup).catch(() => {}),
+                new Promise(resolve => setTimeout(resolve, 1200))
+            ]);
             enclaveAICurrentActivityItem = previousActivityItem;
             enclaveAIWaiting = false;
         }
