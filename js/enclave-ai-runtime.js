@@ -191,7 +191,33 @@ export function createEnclaveAIRuntime({
         const requestPromise = (async () => {
             const token = await getIdToken();
             if (typeof token !== "string" || !token) throw new Error("Sessione Enclave non autenticata.");
-            const context = await getContext();
+            const baseContext = await getContext();
+            const capabilityMap = {
+                calendar_read: "listCalendarEvents",
+                calendar_create: "createCalendarEvent",
+                calendar_update: "updateCalendarEvent",
+                calendar_delete: "deleteCalendarEvent",
+                reminders_read: "listReminders",
+                reminders_create: "createReminder",
+                reminders_update: "updateReminder",
+                reminders_delete: "deleteReminder",
+                private_message_send: "sendMessage",
+                private_message_delete: "deleteLastPrivateMessage",
+                group_read: "listGroups",
+                group_create: "createGroup",
+                group_update_members: "addGroupMember",
+                group_delete_members: "removeGroupMember",
+                group_message_send: "sendGroupMessage",
+                web_search: "webSearch"
+            };
+            const runtimeCapabilities = Object.fromEntries(
+                Object.entries(capabilityMap).map(([capability, method]) => [capability, typeof actions[method] === "function"])
+            );
+            const context = {
+                ...(baseContext && typeof baseContext === "object" ? baseContext : {}),
+                runtimeCapabilities,
+                appConnectivity: typeof navigator !== "undefined" ? (navigator.onLine ? "online" : "offline") : "unknown"
+            };
             const response = await fetchImpl(workerUrl, {
                 method: "POST",
                 headers: {
