@@ -11844,21 +11844,6 @@ window.addEventListener("unhandledrejection", event => {
     reportEnclaveBrowserFailure(event.reason instanceof Error ? event.reason : { name: "UnhandledRejection" }, "unhandled_rejection");
 });
 
-function reportEnclaveAIChatStage(stage, status, durationMs = 0, code = "") {
-    try {
-        const telemetry = window.EnclaveAIForVoice?.telemetry;
-        if (typeof telemetry !== "function") return;
-        Promise.resolve(telemetry({
-            type: "ai_request",
-            component: "enclave-ai",
-            stage,
-            status,
-            durationMs: Math.max(0, Math.round(Number(durationMs) || 0)),
-            code: String(code || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 96)
-        })).catch(() => {});
-    } catch {}
-}
-
 async function sendEnclaveAIMessage(event) {
     event.preventDefault();
     if (enclaveAIWaiting) return;
@@ -11910,9 +11895,6 @@ async function sendEnclaveAIMessage(event) {
     enclaveAIPartialAnswerQueue = Promise.resolve();
     updateEnclaveAIActivity(typing, { id: initialActivityId, status: "running" });
     let userMessageAdded = false;
-    const chatStartedAt = performance.now();
-    let chatRuntimeResolvedAt = 0;
-    reportEnclaveAIChatStage("text_chat_runtime", "started");
 
     try {
         if (imageGenerationRequested) {
@@ -11961,23 +11943,15 @@ async function sendEnclaveAIMessage(event) {
         enclaveAIHistory = enclaveAIHistory.slice(-12);
 
         const agentResult = await enclaveAIRuntime.chat(enclaveAIHistory);
-        chatRuntimeResolvedAt = performance.now();
-        reportEnclaveAIChatStage("text_chat_runtime", "completed", chatRuntimeResolvedAt - chatStartedAt);
         const answer = agentResult.answer || "Non sono riuscito a generare una risposta.";
         typing.classList.remove("is-typing");
-        const renderStartedAt = performance.now();
-        reportEnclaveAIChatStage("text_chat_render", "started");
         await renderEnclaveAIResult({ ...agentResult, answer }, typing);
-        reportEnclaveAIChatStage("text_chat_render", "completed", performance.now() - renderStartedAt);
         enclaveAICurrentActivityItem = null;
         await persistEnclaveAIExchange(text || "Analizza l'allegato selezionato.", userContent, answer);
         enclaveAIHistory.push({ role: "assistant", content: answer });
         enclaveAIHistory = enclaveAIHistory.slice(-12);
         if (hasAttachment) clearEnclaveAIAttachment();
     } catch (error) {
-        const failedStage = chatRuntimeResolvedAt ? "text_chat_render" : "text_chat_runtime";
-        reportEnclaveAIChatStage(failedStage, error?.name === "AbortError" ? "timeout" : "error",
-            performance.now() - (chatRuntimeResolvedAt || chatStartedAt), error?.code || error?.name || "CHAT_FAILED");
         console.error("EnclaveAI/NEXUS:", error);
         typing.remove();
         addEnclaveAIMessage("assistant", error.message || "Non riesco a completare la richiesta in questo momento.");
