@@ -691,6 +691,7 @@ import { auth } from "./firebase.js";
       recording = false;
       mediaStream?.getTracks().forEach(track => track.stop());
       mediaStream = null;
+      sendVoiceTelemetry("client_error", "error", 0, { stage: "microphone_permission", code: error?.name || "MICROPHONE_START_FAILED" });
       console.warn("[EnclaveVoice] mobile microphone:", error);
       debugLog("microphone.error", { name: error?.name, message: error?.message, constraint: error?.constraint, stack: error?.stack });
       const message = error?.name === "NotAllowedError"
