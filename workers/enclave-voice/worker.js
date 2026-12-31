@@ -44,7 +44,7 @@ function json(data, status, origin) {
 function recordVoiceEvent(env, event) {
   try {
     env.VOICE_EVENTS?.writeDataPoint({
-      blobs: [event.type, event.status, MODEL_ID],
+      blobs: [event.type, event.status, MODEL_ID, event.component || "enclave-voice", event.stage || "voice", event.code || ""],
       doubles: [
         Math.max(0, Number(event.durationMs) || 0),
         Math.max(0, Number(event.audioBytes) || 0),
@@ -178,7 +178,9 @@ export default {
       const allowed = {
         voice_session: ["started", "closed"],
         wake_phrase: ["detected"],
-        speech_output: ["started", "completed", "error"]
+        speech_output: ["started", "completed", "error"],
+        ai_request: ["started", "completed", "error", "timeout"],
+        client_error: ["error", "timeout"]
       };
       const type = String(event?.type || "");
       const status = String(event?.status || "");
@@ -189,7 +191,10 @@ export default {
       if (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > 86400000) {
         return json({ error: "Durata evento non valida.", code: "EVENT_DURATION_INVALID" }, 400, origin);
       }
-      recordVoiceEvent(env, { type, status, durationMs });
+      const component = ["enclave", "enclave-ai", "nexus", "enclave-voice"].includes(event?.component)
+        ? event.component : "enclave-voice";
+      const safe = value => String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 96);
+      recordVoiceEvent(env, { type, status, durationMs, component, stage: safe(event?.stage), code: safe(event?.code) });
       return json({ ok: true }, 202, origin);
     }
 
