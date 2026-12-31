@@ -38,10 +38,26 @@ import { auth } from "./firebase.js";
     if (!match) return { detected: false, command: original };
     return { detected: true, command: original.slice(match[0].length).trim() };
   }
+  function getVoiceEnvironment() {
+    const ua = navigator.userAgent || "";
+    const platform = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+      ? "ios" : /Android/i.test(ua) ? "android" : "desktop";
+    const browser = /Edg\//i.test(ua) ? "edge"
+      : /CriOS|Chrome\//i.test(ua) ? "chrome"
+      : /FxiOS|Firefox\//i.test(ua) ? "firefox"
+      : /Safari\//i.test(ua) ? "safari" : "other";
+    const displayMode = navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches
+      ? "pwa" : "browser";
+    return { platform, browser, displayMode };
+  }
   function sendVoiceTelemetry(type, status, durationMs = 0, details = {}) {
     const send = window.EnclaveAIForVoice?.telemetry;
     if (typeof send !== "function") return;
-    Promise.resolve(send({ type, status, durationMs, component: "enclave-voice", stage: details.stage || "voice", code: details.code || "" })).catch(error => {
+    Promise.resolve(send({
+      type, status, durationMs, component: "enclave-voice",
+      stage: details.stage || "voice", code: details.code || "",
+      ...getVoiceEnvironment()
+    })).catch(error => {
       debugLog("telemetry.error", { name: error?.name, code: "VOICE_TELEMETRY_FAILED" });
     });
   }
@@ -645,11 +661,15 @@ import { auth } from "./firebase.js";
         try {
           setState("thinking", " ");
           const extension = blob.type.includes("mp4") ? "mp4" : blob.type.includes("ogg") ? "ogg" : "webm";
+          const transcriptionStartedAt = performance.now();
+          sendVoiceTelemetry("transcription_client", "started", 0, { stage: "mobile_whisper", code: "media_recorder" });
           const transcript = await window.EnclaveAIForVoice.transcribe(blob, "enclave-voice." + extension);
+          sendVoiceTelemetry("transcription_client", "completed", Math.round(performance.now() - transcriptionStartedAt), { stage: "mobile_whisper" });
           if (token !== session) return;
           await handleTranscript(transcript, token);
         } catch (error) {
           if (token === session) {
+            sendVoiceTelemetry("transcription_client", "error", 0, { stage: "mobile_whisper", code: error?.code || error?.name || "TRANSCRIPTION_CLIENT_FAILED" });
             sendVoiceTelemetry("client_error", "error", 0, { stage: "transcription_client", code: error?.code || error?.name || "TRANSCRIPTION_CLIENT_FAILED" });
             console.warn("[EnclaveVoice] mobile transcription:", error);
             debugLog("transcription.error", {
@@ -733,6 +753,7 @@ import { auth } from "./firebase.js";
     };
     instance.onerror = event => {
       if (token !== session) return;
+      sendVoiceTelemetry("client_error", "error", 0, { stage: "speech_recognition", code: event.error || "SPEECH_RECOGNITION_ERROR" });
       recording = false;
       const message = event.error === "not-allowed" || event.error === "service-not-allowed"
         ? "Permesso microfono negato. Controlla le autorizzazioni del browser."
@@ -795,7 +816,10 @@ import { auth } from "./firebase.js";
       history.push({ role: "user", content: command });
       history = history.slice(-12);
       const result = await window.EnclaveAIForVoice.chat(history);
-      if (token !== session) return;
+      if (token !== session) {
+        sendVoiceTelemetry("ai_request", "interrupted", Math.round(performance.now() - startedAt), { stage: "enclave_ai", code: requestId });
+        return;
+      }
       const answer = String(result?.answer || "").trim();
       if (!answer) throw new Error("EnclaveAI non ha restituito una risposta.");
       history.push({ role: "assistant", content: answer });
@@ -857,12 +881,20 @@ import { auth } from "./firebase.js";
     if (preferredVoice) utterance.voice = preferredVoice;
     utterance.rate = 1;
     utterance.pitch = 1;
-    utterance.onstart = () => { if (token === session) { speaking = true; sendVoiceTelemetry("speech_output", "started"); setState("speaking", " "); } };
+    let speechStarted = false;
+    const speechWatchdog = setTimeout(() => {
+      if (token === session && !speechStarted && !speechCancelledByUser) {
+        sendVoiceTelemetry("speech_output", "blocked", 8000, { stage: "speech_synthesis", code: "TTS_START_NOT_FIRED" });
+        debugLog("speech_output.start_missing", { timeoutMs: 8000, voice: preferredVoice?.name || "browser-default" });
+      }
+    }, 8000);
+    utterance.onstart = () => { if (token === session) { speechStarted = true; clearTimeout(speechWatchdog); speaking = true; sendVoiceTelemetry("speech_output", "started", 0, { stage: "speech_synthesis" }); setState("speaking", " "); } };
     utterance.onend = () => {
       if (token === session) {
         speaking = false;
         if (speechCancelledByUser) { speechCancelledByUser = false; return; }
-        sendVoiceTelemetry("speech_output", "completed");
+        clearTimeout(speechWatchdog);
+        sendVoiceTelemetry("speech_output", "completed", 0, { stage: "speech_synthesis" });
         if (voiceSessionActive) { setState("listening", "Ti ascolto."); startListening(); }
         else setState("idle", "Pronto per parlare");
       }
@@ -874,7 +906,8 @@ import { auth } from "./firebase.js";
           speechCancelledByUser = false;
           return;
         }
-        sendVoiceTelemetry("speech_output", "error");
+        clearTimeout(speechWatchdog);
+        sendVoiceTelemetry("speech_output", "error", 0, { stage: "speech_synthesis", code: event.error || "TTS_ERROR" });
         console.warn("[EnclaveVoice] TTS error:", event.error);
         setState("error", "Non riesco a riprodurre la voce. Controlla l'audio del browser.");
       }
