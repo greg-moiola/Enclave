@@ -95,14 +95,14 @@ function latestUserText(history) {
 }
 
 function normalizeActionText(value) {
-    return String(value || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-        .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
+    return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 async function runFastReminderDelete(text, actions, onActivity) {
     const normalized = normalizeActionText(text);
-    if (!/\\b(elimina|eliminami|cancella|cancellami|rimuovi|rimuovimi)\\b/.test(normalized) ||
-        !/\\b(promemoria|promemorie|reminder)\\b/.test(normalized)) return null;
+    if (!/\b(elimina|eliminami|cancella|cancellami|rimuovi|rimuovimi)\b/.test(normalized) ||
+        !/\b(promemoria|promemorie|reminder)\b/.test(normalized)) return null;
     if (typeof actions.listReminders !== "function" || typeof actions.deleteReminder !== "function") {
         return { answer: "Non posso eliminare il promemoria perché Enclave Reminder non è disponibile.", actionsExecuted: 0, researchPerformed: false, status: "unavailable" };
     }
@@ -110,11 +110,11 @@ async function runFastReminderDelete(text, actions, onActivity) {
     try {
         const items = await actions.listReminders();
         if (!Array.isArray(items) || !items.length) return { answer: "Non trovo promemoria programmati da eliminare.", actionsExecuted: 0, researchPerformed: false, status: "completed" };
-        const wantsAll = /\\b(tutti|tutte|ogni|qualsiasi)\\b/.test(normalized);
+        const wantsAll = /\b(tutti|tutte|ogni|qualsiasi)\b/.test(normalized);
         let matches = items;
         if (!wantsAll) {
-            const match = /\\b(?:promemoria|promemorie|reminder)\\s+(?:(?:che dice|che diceva|di|per|con|:|del|della)\\s+)?(.+)$/.exec(normalized);
-            const target = (match?.[1] || "").replace(/\\b(per favore|per piacere|grazie|per cortesia)\\b/g, "").trim();
+            const match = /\b(?:promemoria|promemorie|reminder)\s+(?:(?:che dice|che diceva|di|per|con|:|del|della)\s+)?(.+)$/.exec(normalized);
+            const target = (match?.[1] || "").replace(/\b(per favore|per piacere|grazie|per cortesia)\b/g, "").trim();
             if (!target || target.length < 3) return { answer: "Dimmi quale promemoria vuoi eliminare, così non rischio di scegliere quello sbagliato.", actionsExecuted: 0, researchPerformed: false, status: "clarification_required" };
             matches = items.filter(item => {
                 const candidate = normalizeActionText(item.text);
@@ -141,10 +141,10 @@ async function runFastReminderDelete(text, actions, onActivity) {
 
 async function runFastRead(text, actions, onActivity) {
     const normalized = normalizeActionText(text);
-    const wantsReminders = /\\b(promemoria|promemorie|reminder)\\b/.test(normalized) &&
-        /\\b(leggi|leggimi|mostra|mostrami|elenca|elencami|quali|quanti|consulta|controlla|vedi|visualizza)\\b/.test(normalized);
-    const wantsCalendar = /\\b(calendario|eventi|appuntamenti)\\b/.test(normalized) &&
-        /\\b(leggi|leggimi|mostra|mostrami|elenca|elencami|quali|quanti|consulta|controlla|vedi|visualizza)\\b/.test(normalized);
+    const wantsReminders = /\b(promemoria|promemorie|reminder)\b/.test(normalized) &&
+        /\b(leggi|leggimi|mostra|mostrami|elenca|elencami|quali|quanti|consulta|controlla|vedi|visualizza)\b/.test(normalized);
+    const wantsCalendar = /\b(calendario|eventi|appuntamenti)\b/.test(normalized) &&
+        /\b(leggi|leggimi|mostra|mostrami|elenca|elencami|quali|quanti|consulta|controlla|vedi|visualizza)\b/.test(normalized);
     if (!wantsReminders && !wantsCalendar) return null;
     const actionName = wantsReminders ? "list_reminders" : "list_calendar_events";
     const method = wantsReminders ? actions.listReminders : actions.listCalendarEvents;
