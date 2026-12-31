@@ -9264,6 +9264,32 @@ async function createEnclaveCalendarEvent({ title, startAt, location = "", detai
     return { id: reference.id };
 }
 
+async function updateEnclaveCalendarEvent(eventId, patch) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    const reference = doc(db, "users", user.uid, "enclaveCalendar", String(eventId || ""));
+    const existing = await getDoc(reference);
+    if (!existing.exists()) throw new Error("L'evento selezionato non esiste più.");
+    const safePatch = {};
+    for (const key of ["title", "startAt", "location", "details"]) {
+        if (Object.prototype.hasOwnProperty.call(patch || {}, key)) safePatch[key] = patch[key];
+    }
+    if (!Object.keys(safePatch).length) throw new Error("Non ci sono modifiche da salvare.");
+    safePatch.updatedAt = serverTimestamp();
+    await updateDoc(reference, safePatch);
+    return { id: reference.id };
+}
+
+async function deleteEnclaveCalendarEvent(eventId) {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
+    const reference = doc(db, "users", user.uid, "enclaveCalendar", String(eventId || ""));
+    const existing = await getDoc(reference);
+    if (!existing.exists()) throw new Error("L'evento selezionato non esiste più.");
+    await deleteDoc(reference);
+    return { deleted: true };
+}
+
 async function listEnclaveCalendarEvents() {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error("Accedi con il tuo account Enclave verificato.");
@@ -9287,6 +9313,43 @@ async function listEnclaveCalendarEvents() {
 
 async function createEnclaveAIReminder({ text, whenMs }) {
     return { id: await createScheduledItem({ kind: "reminder", text, whenMs }) };
+}
+
+async function updateEnclaveAIReminder(reminderId, patch) {
+    const user = auth.currentUser;
+    if (!user) throw new Error("Devi aver effettuato l'accesso.");
+    const reference = doc(db, "scheduledItems", String(reminderId || ""));
+    const existing = await getDoc(reference);
+    if (!existing.exists()) throw new Error("Il promemoria selezionato non esiste più.");
+    const data = existing.data();
+    if (data.ownerUid !== user.uid || data.kind !== "reminder") throw new Error("Il promemoria non appartiene al tuo account.");
+    const safePatch = {};
+    if (Object.prototype.hasOwnProperty.call(patch || {}, "text")) {
+        const text = String(patch.text || "").trim();
+        if (!text || text.length > 4000) throw new Error("Testo del promemoria non valido.");
+        safePatch.text = text;
+    }
+    if (Object.prototype.hasOwnProperty.call(patch || {}, "whenMs")) {
+        const whenMs = Number(patch.whenMs);
+        if (!Number.isFinite(whenMs) || whenMs < Date.now() + 15000) throw new Error("Orario del promemoria non valido.");
+        safePatch.sendAt = new Date(whenMs);
+    }
+    if (!Object.keys(safePatch).length) throw new Error("Non ci sono modifiche da salvare.");
+    safePatch.updatedAt = serverTimestamp();
+    await updateDoc(reference, safePatch);
+    return { id: reference.id };
+}
+
+async function deleteEnclaveAIReminder(reminderId) {
+    const user = auth.currentUser;
+    if (!user) throw new Error("Devi aver effettuato l'accesso.");
+    const reference = doc(db, "scheduledItems", String(reminderId || ""));
+    const existing = await getDoc(reference);
+    if (!existing.exists()) throw new Error("Il promemoria selezionato non esiste più.");
+    const data = existing.data();
+    if (data.ownerUid !== user.uid || data.kind !== "reminder") throw new Error("Il promemoria non appartiene al tuo account.");
+    await deleteDoc(reference);
+    return { deleted: true };
 }
 
 async function listEnclaveAIReminders() {
@@ -11610,7 +11673,11 @@ const enclaveAIRuntime = createEnclaveAIRuntime({
         setFutureMode: enabled => window.EnclaveFutureMode?.setEnabled(enabled),
         createCalendarEvent: createEnclaveCalendarEvent,
         listCalendarEvents: listEnclaveCalendarEvents,
+        updateCalendarEvent: updateEnclaveCalendarEvent,
+        deleteCalendarEvent: deleteEnclaveCalendarEvent,
         createReminder: createEnclaveAIReminder,
+        updateReminder: updateEnclaveAIReminder,
+        deleteReminder: deleteEnclaveAIReminder,
         scheduleMessage: async ({ uid, name, message, whenMs }) => ({
             id: await createScheduledItem({
                 kind: "message",
