@@ -103,6 +103,10 @@ async function runFastReminderDelete(text, actions, onActivity) {
     const normalized = normalizeActionText(text);
     if (!/\b(elimina|eliminami|cancella|cancellami|rimuovi|rimuovimi)\b/.test(normalized) ||
         !/\b(promemoria|promemorie|reminder)\b/.test(normalized)) return null;
+    // Do not let the single-delete fast path swallow compound requests such as
+    // "elimina il promemoria e creane/program m ane un altro": those must reach
+    // the planner so every requested operation can be handled in sequence.
+    if (/\b(crea|creane|creami|scrivi|scrivine|programma|programmane|aggiungi|imposta|impostane|modifica|aggiorna|sposta|rinvia|anticipa|un altro|uno nuovo|una nuova)\b/.test(normalized)) return null;
     if (typeof actions.listReminders !== "function" || typeof actions.deleteReminder !== "function") {
         return { answer: "Non posso eliminare il promemoria perché Enclave Reminder non è disponibile.", actionsExecuted: 0, researchPerformed: false, status: "unavailable" };
     }
