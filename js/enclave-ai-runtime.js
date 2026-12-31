@@ -99,6 +99,46 @@ function normalizeActionText(value) {
         .toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim();
 }
 
+async function runFastReminderDelete(text, actions, onActivity) {
+    const normalized = normalizeActionText(text);
+    if (!/\\b(elimina|eliminami|cancella|cancellami|rimuovi|rimuovimi)\\b/.test(normalized) ||
+        !/\\b(promemoria|promemorie|reminder)\\b/.test(normalized)) return null;
+    if (typeof actions.listReminders !== "function" || typeof actions.deleteReminder !== "function") {
+        return { answer: "Non posso eliminare il promemoria perché Enclave Reminder non è disponibile.", actionsExecuted: 0, researchPerformed: false, status: "unavailable" };
+    }
+    onActivity({ type: "activity", id: "delete_reminder", label: "Sto individuando il promemoria…", status: "running" });
+    try {
+        const items = await actions.listReminders();
+        if (!Array.isArray(items) || !items.length) return { answer: "Non trovo promemoria programmati da eliminare.", actionsExecuted: 0, researchPerformed: false, status: "completed" };
+        const wantsAll = /\\b(tutti|tutte|ogni|qualsiasi)\\b/.test(normalized);
+        let matches = items;
+        if (!wantsAll) {
+            const match = /\\b(?:promemoria|promemorie|reminder)\\s+(?:(?:che dice|che diceva|di|per|con|:|del|della)\\s+)?(.+)$/.exec(normalized);
+            const target = (match?.[1] || "").replace(/\\b(per favore|per piacere|grazie|per cortesia)\\b/g, "").trim();
+            if (!target || target.length < 3) return { answer: "Dimmi quale promemoria vuoi eliminare, così non rischio di scegliere quello sbagliato.", actionsExecuted: 0, researchPerformed: false, status: "clarification_required" };
+            matches = items.filter(item => {
+                const candidate = normalizeActionText(item.text);
+                return candidate.includes(target) || target.includes(candidate);
+            });
+        }
+        if (!matches.length) return { answer: "Non trovo un promemoria che corrisponda alla descrizione. Non ho eliminato nulla.", actionsExecuted: 0, researchPerformed: false, status: "not_found" };
+        if (!wantsAll && matches.length > 1) return { answer: "Ho trovato più promemoria compatibili: " + matches.map(item => item.text + " (" + item.when + ")").join("; ") + ". Quale vuoi eliminare?", actionsExecuted: 0, researchPerformed: false, status: "clarification_required" };
+        let deletedCount = 0;
+        for (const item of matches) {
+            const result = await actions.deleteReminder(item.id);
+            if (!result?.deleted) throw new Error("Non ho ricevuto conferma dell'eliminazione di: " + item.text);
+            const remaining = await actions.listReminders();
+            if (remaining.some(current => current.id === item.id)) throw new Error("Il promemoria «" + item.text + "» risulta ancora presente. Non posso dichiararlo eliminato.");
+            deletedCount++;
+        }
+        onActivity({ type: "activity", id: "delete_reminder", label: "Eliminazione verificata", status: "completed" });
+        return { answer: deletedCount === 1 ? "Ho eliminato e verificato il promemoria: " + matches[0].text + "." : "Ho eliminato e verificato " + deletedCount + " promemoria.", actionsExecuted: deletedCount, researchPerformed: false, status: "completed" };
+    } catch (error) {
+        onActivity({ type: "activity", id: "delete_reminder", label: "Eliminazione non riuscita", status: "failed" });
+        return { answer: error?.message || "Non sono riuscito a eliminare il promemoria.", actionsExecuted: 0, researchPerformed: false, status: "failed" };
+    }
+}
+
 async function runFastRead(text, actions, onActivity) {
     const normalized = normalizeActionText(text);
     const wantsReminders = /\\b(promemoria|promemorie|reminder)\\b/.test(normalized) &&
@@ -531,7 +571,10 @@ export function createEnclaveAIRuntime({
             let messages = history.filter(item =>
                 item && ["user", "assistant"].includes(item.role) && typeof item.content === "string"
             ).slice(-12);
-            const fastRead = await runFastRead(latestUserText(messages), actions, onActivity);
+            const latestText = latestUserText(messages);
+            const fastDelete = await runFastReminderDelete(latestText, actions, onActivity);
+            if (fastDelete) return fastDelete;
+            const fastRead = await runFastRead(latestText, actions, onActivity);
             if (fastRead) return fastRead;
             let actionsExecuted = 0;
             let researchPerformed = false;
