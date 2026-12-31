@@ -828,7 +828,7 @@ import { auth } from "./firebase.js";
       .replace(/`([^`]+)`/g, "$1")
       .replace(/[*_~]/g, "")
       .replace(/:[a-z0-9_+-]{2,32}:/gi, " ")
-      .replace(/[\\p{Extended_Pictographic}\\p{Emoji_Presentation}\\p{Regional_Indicator}\\uFE0F\\u200D\\u20E3\\u{1F3FB}-\\u{1F3FF}]/gu, " ")
+      .replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Regional_Indicator}\uFE0F\u200D\u20E3\u{1F3FB}-\u{1F3FF}]/gu, " ")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ").trim();
   }
