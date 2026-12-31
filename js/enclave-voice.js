@@ -775,6 +775,16 @@ import { auth } from "./firebase.js";
 
   async function runCommand(command, token) {
     if (token !== session || busy) return;
+    const quickAnswer = getQuickVoiceAnswer(command);
+    if (quickAnswer) {
+      busy = true;
+      history.push({ role: "user", content: command }, { role: "assistant", content: quickAnswer });
+      history = history.slice(-12);
+      transcriptNode.textContent = "";
+      speak(quickAnswer, token);
+      busy = false;
+      return;
+    }
     busy = true;
     setState("thinking", "Sto elaborando la richiesta…");
     const startedAt = performance.now();
