@@ -54,29 +54,15 @@ import { auth } from "./firebase.js";
   }
   async function handleTranscript(transcript, token) {
     if (token !== session || !voiceSessionActive) return;
-    const phrase = extractWakeCommand(transcript);
-    let command = normalize(transcript);
-    if (!wakePhraseRecognized) {
-      if (!phrase.detected) {
-        setState("listening", "Pronuncia Ehi Enclave per iniziare.");
-        restartListening(token, 450);
-        return;
-      }
-      wakePhraseRecognized = true;
-      sendVoiceTelemetry("wake_phrase", "detected");
-      command = phrase.command;
-      debugLog("wake_phrase.detected", { commandLength: command.length });
-      if (!command) {
-        setState("listening", "Ti ascolto.");
-        restartListening(token, 350);
-        return;
-      }
-    }
+    // Voice è già una zona esplicita dell'app: non serve una wake phrase.
+    // Ogni frase riconosciuta viene inoltrata direttamente a EnclaveAI.
+    const command = normalize(transcript);
     if (!command) {
-      setState("listening", "Ti ascolto.");
-      restartListening(token, 350);
+      setState("listening", "Non ho capito. Ti ascolto.");
+      restartListening(token, 450);
       return;
     }
+    debugLog("speech.command", { commandLength: command.length });
     await runCommand(command, token);
   }
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -618,7 +604,7 @@ import { auth } from "./firebase.js";
       mediaChunks = [];
       recording = true;
       speaking = false;
-      setState("listening", wakePhraseRecognized ? "Ti ascolto." : "Pronuncia Ehi Enclave per iniziare.");
+      setState("listening", "Ti ascolto.");
       mediaRecorder.ondataavailable = event => {
         if (event.data?.size) {
           mediaChunks.push(event.data);
@@ -647,12 +633,12 @@ import { auth } from "./firebase.js";
         if (token !== session || overlay.hidden) return;
         debugLog("audio.blob.ready", { bytes: blob.size, type: blob.type, chunks: chunks.length, voiceActivityDetected });
         if (!voiceActivityDetected) {
-          setState("listening", wakePhraseRecognized ? "Ti ascolto." : "Pronuncia Ehi Enclave per iniziare.");
+          setState("listening", "Ti ascolto.");
           restartListening(token, 250);
           return;
         }
         if (blob.size < 256) {
-          setState("listening", "Pronuncia Ehi Enclave per iniziare.");
+          setState("listening", "Ti ascolto.");
           restartListening(token, 500);
           return;
         }
@@ -733,8 +719,8 @@ import { auth } from "./firebase.js";
     let finalText = "";
     recording = true;
     speaking = false;
-    setState("listening", wakePhraseRecognized ? "Ti ascolto." : "Pronuncia Ehi Enclave per iniziare.");
-    transcriptNode.textContent = wakePhraseRecognized ? "Parla pure." : "Pronuncia Ehi Enclave.";
+    setState("listening", "Ti ascolto.");
+    transcriptNode.textContent = "Parla pure.";
     instance.onresult = event => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
