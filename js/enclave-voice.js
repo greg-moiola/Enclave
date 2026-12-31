@@ -890,23 +890,23 @@ import { auth } from "./firebase.js";
     }, 8000);
     utterance.onstart = () => { if (token === session) { speechStarted = true; clearTimeout(speechWatchdog); speaking = true; sendVoiceTelemetry("speech_output", "started", 0, { stage: "speech_synthesis" }); setState("speaking", " "); } };
     utterance.onend = () => {
+      clearTimeout(speechWatchdog);
       if (token === session) {
         speaking = false;
         if (speechCancelledByUser) { speechCancelledByUser = false; return; }
-        clearTimeout(speechWatchdog);
         sendVoiceTelemetry("speech_output", "completed", 0, { stage: "speech_synthesis" });
         if (voiceSessionActive) { setState("listening", "Ti ascolto."); startListening(); }
         else setState("idle", "Pronto per parlare");
       }
     };
     utterance.onerror = event => {
+      clearTimeout(speechWatchdog);
       if (token === session) {
         speaking = false;
         if (speechCancelledByUser) {
           speechCancelledByUser = false;
           return;
         }
-        clearTimeout(speechWatchdog);
         sendVoiceTelemetry("speech_output", "error", 0, { stage: "speech_synthesis", code: event.error || "TTS_ERROR" });
         console.warn("[EnclaveVoice] TTS error:", event.error);
         setState("error", "Non riesco a riprodurre la voce. Controlla l'audio del browser.");
