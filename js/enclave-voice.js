@@ -826,6 +826,7 @@ import { auth } from "./firebase.js";
       .replace(/_{1,3}([^_]+)_{1,3}/g, "$1")
       .replace(/~~([^~]+)~~/g, "$1")
       .replace(/`([^`]+)`/g, "$1")
+      .replace(/[*_~]/g, "")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ").trim();
   }
@@ -839,9 +840,20 @@ import { auth } from "./firebase.js";
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text));
     utterance.lang = "it-IT";
-    const italianVoice = window.speechSynthesis.getVoices().find(voice => /^it(-|_)/i.test(voice.lang));
-    if (italianVoice) utterance.voice = italianVoice;
-    utterance.rate = 1.02;
+    const italianVoices = window.speechSynthesis.getVoices().filter(voice => /^it(-|_)/i.test(voice.lang));
+    const preferredVoice = italianVoices
+      .map(voice => {
+        const name = String(voice.name || "").toLowerCase();
+        let score = 0;
+        if (/natural|neural|online/.test(name)) score += 5;
+        if (/google/.test(name)) score += 4;
+        if (/microsoft/.test(name)) score += 3;
+        if (/desktop|compact/.test(name)) score -= 2;
+        return { voice, score };
+      })
+      .sort((a, b) => b.score - a.score)[0]?.voice;
+    if (preferredVoice) utterance.voice = preferredVoice;
+    utterance.rate = 1;
     utterance.pitch = 1;
     utterance.onstart = () => { if (token === session) { speaking = true; sendVoiceTelemetry("speech_output", "started"); setState("speaking", " "); } };
     utterance.onend = () => {
@@ -865,9 +877,7 @@ import { auth } from "./firebase.js";
         setState("error", "Non riesco a riprodurre la voce. Controlla l'audio del browser.");
       }
     };
-    window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
-    window.speechSynthesis.resume();
   }
 
   function open(options = {}) {
