@@ -32,10 +32,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: packages/enclave-e2ee-core/package.json
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-package-lock
       - name: Typecheck
         run: npm run typecheck
       - name: Run tests
