@@ -1,0 +1,98 @@
+export interface KeyStore {
+  getKey(id: string): Promise<CryptoKey | undefined>;
+  putKey(id: string, key: CryptoKey): Promise<void>;
+  deleteKey(id: string): Promise<void>;
+  getRecord<T>(id: string): Promise<T | undefined>;
+  putRecord<T>(id: string, value: T): Promise<void>;
+  deleteRecord(id: string): Promise<void>;
+  close(): void;
+}
+
+const DATABASE_VERSION = 1;
+const KEY_STORE = "cryptoKeys";
+const RECORD_STORE = "records";
+
+function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
+    transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed"));
+  });
+}
+
+/**
+ * Stores non-extractable CryptoKey objects using the browser's structured-clone
+ * support. IndexedDB is persistence, not a hardware security boundary.
+ */
+export class IndexedDbKeyStore implements KeyStore {
+  private constructor(private readonly database: IDBDatabase) {}
+
+  static async open(
+    databaseName = "enclave-e2ee-core",
+    factory: IDBFactory = indexedDB
+  ): Promise<IndexedDbKeyStore> {
+    const request = factory.open(databaseName, DATABASE_VERSION);
+
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(KEY_STORE)) {
+        database.createObjectStore(KEY_STORE);
+      }
+      if (!database.objectStoreNames.contains(RECORD_STORE)) {
+        database.createObjectStore(RECORD_STORE);
+      }
+    };
+
+    const database = await requestResult(request);
+    return new IndexedDbKeyStore(database);
+  }
+
+  async getKey(id: string): Promise<CryptoKey | undefined> {
+    const transaction = this.database.transaction(KEY_STORE, "readonly");
+    const result = await requestResult(transaction.objectStore(KEY_STORE).get(id)) as CryptoKey | undefined;
+    await transactionDone(transaction);
+    return result;
+  }
+
+  async putKey(id: string, key: CryptoKey): Promise<void> {
+    const transaction = this.database.transaction(KEY_STORE, "readwrite");
+    transaction.objectStore(KEY_STORE).put(key, id);
+    await transactionDone(transaction);
+  }
+
+  async deleteKey(id: string): Promise<void> {
+    const transaction = this.database.transaction(KEY_STORE, "readwrite");
+    transaction.objectStore(KEY_STORE).delete(id);
+    await transactionDone(transaction);
+  }
+
+  async getRecord<T>(id: string): Promise<T | undefined> {
+    const transaction = this.database.transaction(RECORD_STORE, "readonly");
+    const result = await requestResult(transaction.objectStore(RECORD_STORE).get(id)) as T | undefined;
+    await transactionDone(transaction);
+    return result;
+  }
+
+  async putRecord<T>(id: string, value: T): Promise<void> {
+    const transaction = this.database.transaction(RECORD_STORE, "readwrite");
+    transaction.objectStore(RECORD_STORE).put(value, id);
+    await transactionDone(transaction);
+  }
+
+  async deleteRecord(id: string): Promise<void> {
+    const transaction = this.database.transaction(RECORD_STORE, "readwrite");
+    transaction.objectStore(RECORD_STORE).delete(id);
+    await transactionDone(transaction);
+  }
+
+  close(): void {
+    this.database.close();
+  }
+}
