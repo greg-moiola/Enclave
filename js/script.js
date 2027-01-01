@@ -51,7 +51,7 @@ import {
     showLegalConsentScreen
 } from "./legal-consent.js";
 
-import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js?v=20270101-voice-ios-stream-v1";
+import { createEnclaveAIRuntime } from "./enclave-ai-runtime.js?v=20261231-reminder-compound-v1";
 import {
     listEnclaveAIConversations,
     getEnclaveAIConversationMessages,
@@ -11797,7 +11797,7 @@ window.EnclaveAIForVoice = Object.freeze({
             code: safe(code || "UNHANDLED_CLIENT_ERROR")
         });
     },
-    chat: async (history, options = {}) => {
+    chat: async history => {
         const user = auth.currentUser;
         if (!user || !user.emailVerified) throw new Error("Accedi a Enclave con un account verificato.");
         if (enclaveAIWaiting) throw new Error("EnclaveAI sta già elaborando un'altra richiesta. Riprova tra poco.");
@@ -11809,7 +11809,7 @@ window.EnclaveAIForVoice = Object.freeze({
         enclaveAICurrentActivityItem = voiceActivityItem;
         enclaveAIPartialAnswerQueue = Promise.resolve();
         try {
-            return await enclaveAIRuntime.chat(history.slice(-12), options);
+            return await enclaveAIRuntime.chat(history.slice(-12));
         } finally {
             // Non lasciare che la coda grafica degli aggiornamenti parziali blocchi
             // il completamento vocale dopo che il runtime AI ha già risposto.

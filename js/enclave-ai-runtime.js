@@ -183,7 +183,7 @@ export function createEnclaveAIRuntime({
         throw new Error("Configurazione del nuovo motore EnclaveAI incompleta.");
     }
 
-    async function request(messages, options = {}) {
+    async function request(messages) {
         const controller = new AbortController();
         let timeoutId;
         const timeoutPromise = new Promise((_, reject) => {
@@ -250,24 +250,7 @@ export function createEnclaveAIRuntime({
                         let event;
                         try { event = JSON.parse(dataLine.slice(6)); } catch { continue; }
                         if (event.type === "activity" || event.type === "partial-answer") onActivity(event);
-                        if (event.type === "final") {
-                            finalEvent = event;
-                            if (options.stopOnFinalEvent === true) break;
-                        }
-                    }
-                    if (done && buffer.trim()) {
-                        const dataLine = buffer.split(/\r?\n/).find(line => line.startsWith("data: "));
-                        if (dataLine) {
-                            try {
-                                const event = JSON.parse(dataLine.slice(6));
-                                if (event.type === "activity" || event.type === "partial-answer") onActivity(event);
-                                if (event.type === "final") finalEvent = event;
-                            } catch {}
-                        }
-                    }
-                    if (finalEvent && options.stopOnFinalEvent === true) {
-                        try { reader.cancel().catch(() => {}); } catch {}
-                        break;
+                        if (event.type === "final") finalEvent = event;
                     }
                     if (done) break;
                 }
@@ -613,7 +596,7 @@ export function createEnclaveAIRuntime({
     }
 
     return Object.freeze({
-        async chat(history, options = {}) {
+        async chat(history) {
             if (!Array.isArray(history) || !history.length) throw new Error("La conversazione EnclaveAI è vuota.");
             let messages = history.filter(item =>
                 item && ["user", "assistant"].includes(item.role) && typeof item.content === "string"
@@ -646,7 +629,7 @@ export function createEnclaveAIRuntime({
             for (let round = 0; round < maxPlanningRounds; round++) {
                 let result;
                 try {
-                    result = await request(messages, options);
+                    result = await request(messages);
                 } catch (error) {
                     // Once app actions have run, a failure in the follow-up reasoning
                     // must not erase the verified outcomes or surface as a total failure.
