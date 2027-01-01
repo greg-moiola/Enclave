@@ -131,12 +131,14 @@ async function certificateHash(certificate: DeviceCertificateChain, cryptoProvid
   return toBase64Url(new Uint8Array(digest));
 }
 
-export async function verifyDeviceCertificateChain(
+async function verifyCertificateAtDepth(
   certificate: DeviceCertificateChain,
-  cryptoProvider: Crypto = globalThis.crypto,
-  now = Date.now()
+  cryptoProvider: Crypto,
+  now: number,
+  depth: number
 ): Promise<boolean> {
   try {
+    if (depth > 16) return false;
     if (certificate.version === 1) {
       return await verifyDeviceCertificate(certificate, cryptoProvider);
     }
@@ -144,11 +146,17 @@ export async function verifyDeviceCertificateChain(
     if (
       certificate.version !== 2 ||
       !certificate.accountId ||
+      certificate.accountId.length > 256 ||
       !certificate.accountPublicKey ||
+      certificate.accountPublicKey.length > 256 ||
       !certificate.deviceId ||
+      certificate.deviceId.length > 128 ||
       !certificate.devicePublicKey ||
+      certificate.devicePublicKey.length > 256 ||
       !certificate.issuerDeviceId ||
+      certificate.issuerDeviceId.length > 128 ||
       !certificate.issuerDevicePublicKey ||
+      certificate.issuerDevicePublicKey.length > 256 ||
       !Number.isFinite(certificate.issuedAt) ||
       !Number.isFinite(certificate.expiresAt) ||
       certificate.issuedAt > now + CLOCK_SKEW_MS ||
@@ -162,7 +170,7 @@ export async function verifyDeviceCertificateChain(
       issuer.accountPublicKey !== certificate.accountPublicKey ||
       issuer.deviceId !== certificate.issuerDeviceId ||
       issuer.devicePublicKey !== certificate.issuerDevicePublicKey ||
-      !await verifyDeviceCertificateChain(issuer, cryptoProvider, now) ||
+      !await verifyCertificateAtDepth(issuer, cryptoProvider, now, depth + 1) ||
       await certificateHash(issuer, cryptoProvider) !== certificate.issuerCertificateHash
     ) return false;
 
@@ -182,6 +190,46 @@ export async function verifyDeviceCertificateChain(
     );
   } catch {
     return false;
+  }
+}
+
+export async function verifyDeviceCertificateChain(
+  certificate: DeviceCertificateChain,
+  cryptoProvider: Crypto = globalThis.crypto,
+  now = Date.now()
+): Promise<boolean> {
+  return verifyCertificateAtDepth(certificate, cryptoProvider, now, 0);
+}
+
+/** Compact JSON payload for QR transport. It contains public data and signatures only. */
+export function serializeDevicePairingRequest(request: DevicePairingRequest): string {
+  return JSON.stringify(request);
+}
+
+/** Parse an untrusted QR payload; cryptographic validation still occurs during approval. */
+export function parseDevicePairingRequest(payload: string): PairingResult<DevicePairingRequest> {
+  if (payload.length > 8192) {
+    return { ok: false, code: "INVALID_REQUEST", message: "The pairing QR payload is too large." };
+  }
+  try {
+    const value = JSON.parse(payload) as Partial<DevicePairingRequest>;
+    if (
+      value.version !== 1 ||
+      value.purpose !== "enclave-device-pairing" ||
+      typeof value.accountId !== "string" ||
+      typeof value.requestId !== "string" ||
+      typeof value.nonce !== "string" ||
+      typeof value.deviceId !== "string" ||
+      typeof value.devicePublicKey !== "string" ||
+      typeof value.issuedAt !== "number" ||
+      typeof value.expiresAt !== "number" ||
+      typeof value.proofOfPossession !== "string"
+    ) {
+      return { ok: false, code: "INVALID_REQUEST", message: "The QR payload is not a valid Enclave device-pairing request." };
+    }
+    return { ok: true, value: value as DevicePairingRequest };
+  } catch {
+    return { ok: false, code: "INVALID_REQUEST", message: "The QR payload is malformed." };
   }
 }
 
