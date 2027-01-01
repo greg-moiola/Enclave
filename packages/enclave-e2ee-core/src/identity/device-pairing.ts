@@ -357,6 +357,31 @@ export async function approveDevicePairing(
   }
 
   try {
+    // Confirm the locally stored private key actually belongs to the public
+    // key in the trusted device's verified certificate before consuming the
+    // one-time request.
+    const challenge = cryptoProvider.getRandomValues(new Uint8Array(32));
+    const keyProof = await cryptoProvider.subtle.sign(
+      { name: "Ed25519" },
+      parentKey,
+      toArrayBuffer(challenge)
+    );
+    const trustedPublicKey = await cryptoProvider.subtle.importKey(
+      "raw",
+      toArrayBuffer(fromBase64Url(trustedDevice.devicePublicKey)),
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    if (!await cryptoProvider.subtle.verify(
+      { name: "Ed25519" },
+      trustedPublicKey,
+      keyProof,
+      toArrayBuffer(challenge)
+    )) {
+      return { ok: false, code: "TRUSTED_DEVICE_KEY_MISSING", message: "The trusted device key does not match its certified public key." };
+    }
+
     const claimed = await store.claimPairingRequest(request.requestId, request.expiresAt, now);
     if (!claimed) {
       return { ok: false, code: "REQUEST_ALREADY_APPROVED", message: "This pairing request has already been approved on this device." };
