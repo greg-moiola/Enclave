@@ -30,3 +30,20 @@ export type {
   AccountIdentityDirectory,
   RegisterAccountIdentityResult
 } from "./identity/account-identity-directory.js";
+
+export {
+  createDevicePairingRequest,
+  approveDevicePairing,
+  completeDevicePairing,
+  verifyDeviceCertificateChain
+} from "./identity/device-pairing.js";
+
+export type {
+  DevicePairingRequest,
+  DelegatedDeviceCertificate,
+  DeviceCertificateChain,
+  EnrolledDeviceIdentity,
+  TrustedDevice,
+  PairingErrorCode,
+  PairingResult
+} from "./identity/device-pairing.js";
