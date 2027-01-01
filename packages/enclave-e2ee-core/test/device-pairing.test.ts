@@ -8,6 +8,7 @@ import type { AccountIdentityAnchor, AccountIdentityDirectory, RegisterAccountId
 import {
   approveDevicePairing,
   completeDevicePairing,
+  createDeviceRevocation,
   createDevicePairingRequest,
   verifyDeviceCertificateChain,
   serializeDevicePairingRequest,
@@ -181,6 +182,69 @@ describe("trusted-device pairing", () => {
     expect(ensured.identity.accountPublicKey).toBe(root.identity.accountPublicKey);
   });
 
+
+
+  it("revokes a direct child and invalidates its delegated descendants", async () => {
+    const root = await createTrustedDevice();
+    const secondStore = await createStore();
+    const secondRequest = await createDevicePairingRequest("pairing-account", secondStore, webcrypto);
+    expect(secondRequest.ok).toBe(true);
+    if (!secondRequest.ok) return;
+    const secondApproval = await approveDevicePairing(secondRequest.value, root.identity, root.store, webcrypto);
+    expect(secondApproval.ok).toBe(true);
+    if (!secondApproval.ok) return;
+    const second = await completeDevicePairing(secondRequest.value, secondApproval.value, secondStore, webcrypto);
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+
+    const thirdStore = await createStore();
+    const thirdRequest = await createDevicePairingRequest("pairing-account", thirdStore, webcrypto);
+    expect(thirdRequest.ok).toBe(true);
+    if (!thirdRequest.ok) return;
+    const thirdApproval = await approveDevicePairing(thirdRequest.value, second.value, secondStore, webcrypto);
+    expect(thirdApproval.ok).toBe(true);
+    if (!thirdApproval.ok) return;
+
+    const revocation = await createDeviceRevocation(
+      second.value.certificate, root.identity, root.store, "device-lost", webcrypto
+    );
+    expect(revocation.ok).toBe(true);
+    if (!revocation.ok) return;
+
+    expect(await verifyDeviceCertificateChain(second.value.certificate, webcrypto)).toBe(true);
+    expect(await verifyDeviceCertificateChain(second.value.certificate, webcrypto, Date.now(), [revocation.value])).toBe(false);
+    expect(await verifyDeviceCertificateChain(thirdApproval.value, webcrypto, Date.now(), [revocation.value])).toBe(false);
+
+    const tampered = { ...revocation.value, reason: "user-removed" as const };
+    expect(await verifyDeviceCertificateChain(second.value.certificate, webcrypto, Date.now(), [tampered])).toBe(true);
+  });
+
+  it("does not allow a device to revoke a device it did not directly enroll", async () => {
+    const root = await createTrustedDevice();
+    const secondStore = await createStore();
+    const request = await createDevicePairingRequest("pairing-account", secondStore, webcrypto);
+    expect(request.ok).toBe(true);
+    if (!request.ok) return;
+    const approval = await approveDevicePairing(request.value, root.identity, root.store, webcrypto);
+    expect(approval.ok).toBe(true);
+    if (!approval.ok) return;
+    const second = await completeDevicePairing(request.value, approval.value, secondStore, webcrypto);
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+
+    const thirdStore = await createStore();
+    const thirdRequest = await createDevicePairingRequest("pairing-account", thirdStore, webcrypto);
+    expect(thirdRequest.ok).toBe(true);
+    if (!thirdRequest.ok) return;
+    const thirdApproval = await approveDevicePairing(thirdRequest.value, second.value, secondStore, webcrypto);
+    expect(thirdApproval.ok).toBe(true);
+    if (!thirdApproval.ok) return;
+
+    const unauthorized = await createDeviceRevocation(
+      thirdApproval.value, root.identity, root.store, "user-removed", webcrypto
+    );
+    expect(unauthorized).toMatchObject({ ok: false, code: "REVOCATION_NOT_AUTHORIZED" });
+  });
 
   it("round-trips the public pairing request as a QR-safe JSON payload", async () => {
     const newDeviceStore = await createStore();
