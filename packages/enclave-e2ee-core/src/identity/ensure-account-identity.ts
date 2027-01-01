@@ -39,6 +39,10 @@ export async function ensureAccountIdentityOnThisDevice(
       !existing.deviceId ||
       !existing.accountPublicKey ||
       !existing.devicePublicKey ||
+      existing.certificate?.accountId !== accountId ||
+      existing.certificate?.deviceId !== existing.deviceId ||
+      existing.certificate?.accountPublicKey !== existing.accountPublicKey ||
+      existing.certificate?.devicePublicKey !== existing.devicePublicKey ||
       !await verifyDeviceCertificate(existing.certificate, cryptoProvider)
     ) {
       return { ok: false, code: "IDENTITY_INVALID", message: "The stored account identity or device certificate is invalid." };
