@@ -97,8 +97,9 @@ import { auth } from "./firebase.js";
       state === "thinking" ? "EnclaveAI sta elaborando" :
       state === "speaking" ? "EnclaveAI sta parlando" : "Avvia microfono");
     statusNode.textContent = message || " ";
-    if (diagnosticToggle) diagnosticToggle.hidden = state !== "error";
-    if (state !== "error" && diagnosticPanel) diagnosticPanel.hidden = true;
+    // Keep diagnostics reachable during the mobile "thinking" hang.
+    if (diagnosticToggle) diagnosticToggle.hidden = !["thinking", "error"].includes(state);
+    if (state !== "thinking" && state !== "error" && diagnosticPanel) diagnosticPanel.hidden = true;
     debugLog("state", { state, message: message || "" });
     drawOrbState();
   }
@@ -815,7 +816,9 @@ import { auth } from "./firebase.js";
       if (!window.EnclaveAIForVoice?.isAuthenticated()) throw new Error("La sessione Enclave non è attiva. Accedi di nuovo.");
       history.push({ role: "user", content: command });
       history = history.slice(-12);
+      debugLog("ai_request.dispatched", { requestId, mobileRecorder: options.mobileRecorder === true });
       const result = await window.EnclaveAIForVoice.chat(history, { stopOnFinalEvent: options.mobileRecorder === true });
+      debugLog("ai_request.response_received", { requestId, elapsedMs: Math.round(performance.now() - startedAt), hasAnswer: Boolean(String(result?.answer || "").trim()) });
       if (token !== session) {
         sendVoiceTelemetry("ai_request", "interrupted", Math.round(performance.now() - startedAt), { stage: "enclave_ai", code: requestId });
         return;
