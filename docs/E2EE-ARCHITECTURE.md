@@ -163,3 +163,20 @@ The demo attempts to exercise group creation, Bob's add/Welcome flow, encrypted 
 **Execution status:** source scaffold committed; it has not yet been installed, built, or run in a browser in this environment. No claim is made that the runtime tests pass. The demo uses two independent MLS client states in one browser tab, not two independent browser profiles/devices. No MLS state is persisted. These are known prototype limitations, not production behavior.
 
 Next gate: run `npm install`, `npm run build`, and the interactive test from a Codespace/browser; fix runtime/API issues before extending the prototype to real cross-tab/device transport or IndexedDB persistence.
+
+
+## Phase 1 — initial single-tab prototype verification (1 January 2027)
+
+The isolated `experiments/mls-prototype/` spike has now been installed and exercised in a browser.
+
+- The eight interactive checks passed: client credential creation, group creation, Bob's Welcome join, encrypted application-message encoding, plaintext absence from the transported bytes, successful recipient decryption, rejection of an unknown credential, and rejection of a later-epoch message by Bob after the removal commit.
+- The prototype credential directory checks both identity/public-key binding and the supplied prior credential's same-identity/trusted-key relationship. This volatile directory is not an account/device authentication service and does not implement a production credential-rotation policy.
+- `npm run build` completed successfully using Vite 6.4.6.
+- `npm audit` reported 0 vulnerabilities for the prototype dependency tree at verification time.
+- The dependency lockfile is committed with the prototype.
+
+**Current boundary:** Alice and Bob are still two MLS state objects running in one browser tab. There is no independent browser-profile/device transport, durable MLS state, IndexedDB recovery, Firestore/R2 integration, or production authentication. The eight checks are demonstration tests, not an independent security audit.
+
+**Next gate:** add a local, opaque-message relay and run Alice and Bob in separate browser contexts with independent credentials and MLS state. The relay must forward opaque MLS protocol messages only; it must not hold private keys or plaintext. Keep the experiment isolated from Enclave production services. After that, test tampering, wrong-key rejection, persistence/reload, delayed/duplicate delivery, and membership changes across the independent clients.
+
+No Enclave application files, production Firebase resources, Cloudflare Workers, R2 objects, EnclaveAI, Voice, Calendar, reminders, or production deployment were changed.
