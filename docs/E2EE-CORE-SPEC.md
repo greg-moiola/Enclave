@@ -63,7 +63,7 @@ Responsibilities:
 
 Requirements:
 - Firebase UID is an account locator, not proof of possession of an MLS signing key.
-- Enrollment must be authorized by an already trusted device or an explicitly designed recovery ceremony. A fresh login alone must not silently gain historical decryption access.
+- Account identity and first-device keys are provisioned automatically during normal registration; users never manually create or handle keys. Additional-device provisioning must preserve the established account identity through a secure continuity mechanism. A fresh login alone must not silently replace that identity or grant historical decryption access.
 - Device credentials must have a documented version, validity/revocation state, and binding format.
 - Key rotation must be an explicit, authenticated transition. A previous credential is not accepted merely because it was once seen.
 - Never use `unsafeTestingAuthenticationService`, `unsafeAcceptAllAuthenticationService`, `acceptAll`, or equivalent permissive validation in any shared or deployed build.
@@ -99,7 +99,7 @@ Design constraints:
 - Use non-extractable WebCrypto keys where the selected MLS implementation and browser support permit; document any extractable-key requirement.
 - Never send private MLS state or private keys to Firestore, R2, Workers, analytics, crash reports, or logs.
 - Logout, browser storage loss, profile reset, and device replacement require explicit, documented behavior.
-- Backups/recovery are not implicit. Define a user-controlled recovery or trusted-device transfer design before implementing recovery.
+- Key continuity/recovery is an internal system requirement, not a manual key-management task for users. Evaluate platform-backed credentials, trusted-device authorization, and encrypted continuity mechanisms; never assume email/password alone can safely recreate private keys or expose raw keys to users.
 
 ### 3.4 Transport Adapter
 
@@ -186,7 +186,7 @@ Metadata leakage must be documented: participants, timing, message sizes, traffi
 - Invalid signature, malformed envelope, wrong group, invalid epoch transition: reject and record a non-sensitive security event.
 - Missing local group state: do not reconstruct from server-held secrets; require a defined rejoin/recovery process.
 - Lost device: revoke its MLS membership and rotate keys for every affected group.
-- New device: require explicit trusted-device enrollment or recovery; it does not automatically decrypt history.
+- New device: automatically provision its own device keys through a verified account-identity continuity flow; it does not automatically decrypt historical epochs merely because the user logged in.
 - Duplicate envelope: detect and handle idempotently without double-applying state transitions.
 - Delayed/out-of-order commit: queue or reject according to a deterministic MLS-aware policy; never guess a state transition.
 - Concurrent commits: serialize per group and define conflict resolution based on MLS semantics, not last-write-wins database behavior.
@@ -220,7 +220,7 @@ Security boundary: E2EE protects content in transit and at rest from infrastruct
 
 ### Gate A — Architecture and library qualification
 - Review exact pinned library source, license, release provenance, dependencies, maintenance, supported browsers, and test vectors.
-- Define credential format and authenticated device enrollment/revocation.
+- Define the automatically provisioned account identity, device credential format, secure continuity flow, and device revocation.
 - Define local state schema, crash consistency, and rollback handling.
 - Define transport envelope schema and per-group synchronization state machine.
 - Define media encryption format and metadata policy.
