@@ -64,7 +64,7 @@ describe("Firestore E2EE directory adapter", () => {
       .resolves.toEqual({ status: "created" });
 
     const [url, init] = fetcher.mock.calls[0]!;
-    expect(String(url)).toContain("/projects/enclave-test/databases/%28default%29/documents:commit");
+    expect(String(url)).toContain("/projects/enclave-test/databases/(default)/documents:commit");
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer firebase-id-token");
     const body = JSON.parse(String(init?.body));
     expect(body.writes[0].currentDocument).toEqual({ exists: false });
