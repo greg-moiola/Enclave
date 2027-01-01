@@ -351,10 +351,11 @@ export async function completeDevicePairing(
   now = Date.now()
 ): Promise<PairingResult<EnrolledDeviceIdentity>> {
   if (
+    !await verifyPairingRequest(request, cryptoProvider, now) ||
     certificate.accountId !== request.accountId ||
     certificate.deviceId !== request.deviceId ||
     certificate.devicePublicKey !== request.devicePublicKey ||
-    certificate.accountPublicKey === "" ||
+    !certificate.accountPublicKey ||
     !await verifyDeviceCertificateChain(certificate, cryptoProvider, now)
   ) {
     return { ok: false, code: "INVALID_CERTIFICATE", message: "The received device certificate is invalid or does not match this pairing request." };
