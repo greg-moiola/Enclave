@@ -240,3 +240,29 @@ GitHub Actions run `53157647448`, commit `53ae8d672a74acb91825b57079efa55982fd20
 - Independent security review.
 
 The local replay ledger is scoped to one trusted device. It is not a substitute for a server-backed device registry and revocation protocol. No production application, Firebase rules, Worker, secret, EnclaveAI, Voice, Calendar, reminder, or deployment code was changed.
+
+
+## QR payload hardening and device revocation — implementation increment (1 January 2027)
+
+Additional Core code now provides:
+
+- Strict JSON serialization/parsing for the public pairing request intended for QR transport, including an 8 KiB payload ceiling and structural validation before cryptographic verification.
+- Bounded delegated-certificate chain verification (maximum depth 16) and size checks on identity fields to limit malformed/untrusted QR payload abuse.
+- Before signing an enrollment, the trusted device proves that its locally stored private key corresponds to the public key in its verified certificate.
+- A child device can be revoked by the device that directly issued its delegated certificate. The revocation is signed by the issuer device key and binds the target certificate hash, target device ID, issuer certificate hash, timestamp, and reason.
+- Certificate verification can receive a set of revocation records. A valid revocation invalidates the target device and all descendants whose certificate chains pass through it.
+- A device cannot revoke a sibling or a device issued by another branch of the certificate tree.
+
+The revocation model is hierarchical. A device can revoke only its direct children; revoking a parent invalidates its descendants. This avoids granting every secondary device global account-wide revocation authority. Loss/recovery of the original account-root device still requires a separate account-continuity design.
+
+### CI verification
+
+GitHub Actions run `53158135540`, commit `23cb81c8df63e4d7990441410f3732c50d74fa32`, completed successfully:
+
+- TypeScript typecheck: passed.
+- Tests: passed, including revocation signature verification, refusal of unauthorized revocation, and invalidation of delegated descendants.
+- Build: passed.
+
+### Remaining release gates
+
+The Core still needs a production account identity directory adapter, a server-backed device/revocation registry with atomic writes and synchronization, QR camera/display UI, MLS group membership integration, offline/revocation propagation behavior, and real desktop/iOS browser testing. No application or production infrastructure has been connected or modified.
