@@ -1,0 +1,400 @@
+import type { KeyStore } from "../storage/indexeddb-key-store.js";
+import {
+  verifyDeviceCertificate,
+  type DeviceCertificate,
+  type ProvisionedIdentity
+} from "./provision-first-device.js";
+
+export interface DelegatedDeviceCertificate {
+  version: 2;
+  accountId: string;
+  accountPublicKey: string;
+  deviceId: string;
+  devicePublicKey: string;
+  issuedAt: number;
+  expiresAt: number;
+  issuerDeviceId: string;
+  issuerDevicePublicKey: string;
+  issuerCertificate: DeviceCertificateChain;
+  issuerCertificateHash: string;
+  signature: string;
+}
+
+export type DeviceCertificateChain = DeviceCertificate | DelegatedDeviceCertificate;
+
+export interface DevicePairingRequest {
+  version: 1;
+  purpose: "enclave-device-pairing";
+  accountId: string;
+  requestId: string;
+  nonce: string;
+  deviceId: string;
+  devicePublicKey: string;
+  issuedAt: number;
+  expiresAt: number;
+  proofOfPossession: string;
+}
+
+export interface EnrolledDeviceIdentity {
+  kind: "secondary-device";
+  accountId: string;
+  accountPublicKey: string;
+  deviceId: string;
+  devicePublicKey: string;
+  certificate: DelegatedDeviceCertificate;
+  enrolledAt: number;
+}
+
+export interface TrustedDevice {
+  accountId: string;
+  accountPublicKey: string;
+  deviceId: string;
+  devicePublicKey: string;
+  certificate: DeviceCertificateChain;
+}
+
+export type PairingErrorCode =
+  | "INVALID_REQUEST"
+  | "REQUEST_EXPIRED"
+  | "WRONG_ACCOUNT"
+  | "INVALID_PROOF_OF_POSSESSION"
+  | "TRUSTED_DEVICE_INVALID"
+  | "TRUSTED_DEVICE_KEY_MISSING"
+  | "REQUEST_ALREADY_APPROVED"
+  | "PAIRING_STORAGE_FAILED"
+  | "INVALID_CERTIFICATE"
+  | "PENDING_DEVICE_KEY_MISSING";
+
+export type PairingResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: PairingErrorCode; message: string };
+
+const encoder = new TextEncoder();
+const REQUEST_TTL_MS = 5 * 60 * 1000;
+const CLOCK_SKEW_MS = 30 * 1000;
+const CHILD_CERTIFICATE_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
+function fromBase64Url(value: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid base64url");
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  return Uint8Array.from(atob(padded), character => character.charCodeAt(0));
+}
+
+function payloadBuffer(value: unknown): ArrayBuffer {
+  const bytes = encoder.encode(JSON.stringify(value));
+  const result = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(result).set(bytes);
+  return result;
+}
+
+function requestPayload(request: Omit<DevicePairingRequest, "proofOfPossession">): unknown[] {
+  return [
+    request.version,
+    request.purpose,
+    request.accountId,
+    request.requestId,
+    request.nonce,
+    request.deviceId,
+    request.devicePublicKey,
+    request.issuedAt,
+    request.expiresAt
+  ];
+}
+
+function certificatePayload(certificate: Omit<DelegatedDeviceCertificate, "signature" | "issuerCertificate">): unknown[] {
+  return [
+    certificate.version,
+    certificate.accountId,
+    certificate.accountPublicKey,
+    certificate.deviceId,
+    certificate.devicePublicKey,
+    certificate.issuedAt,
+    certificate.expiresAt,
+    certificate.issuerDeviceId,
+    certificate.issuerDevicePublicKey,
+    certificate.issuerCertificateHash
+  ];
+}
+
+async function certificateHash(certificate: DeviceCertificateChain, cryptoProvider: Crypto): Promise<string> {
+  const digest = await cryptoProvider.subtle.digest("SHA-256", payloadBuffer(certificate));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+export async function verifyDeviceCertificateChain(
+  certificate: DeviceCertificateChain,
+  cryptoProvider: Crypto = globalThis.crypto,
+  now = Date.now()
+): Promise<boolean> {
+  try {
+    if (certificate.version === 1) {
+      return await verifyDeviceCertificate(certificate, cryptoProvider);
+    }
+
+    if (
+      certificate.version !== 2 ||
+      !certificate.accountId ||
+      !certificate.accountPublicKey ||
+      !certificate.deviceId ||
+      !certificate.devicePublicKey ||
+      !certificate.issuerDeviceId ||
+      !certificate.issuerDevicePublicKey ||
+      !Number.isFinite(certificate.issuedAt) ||
+      !Number.isFinite(certificate.expiresAt) ||
+      certificate.issuedAt > now + CLOCK_SKEW_MS ||
+      certificate.expiresAt <= now ||
+      certificate.expiresAt <= certificate.issuedAt
+    ) return false;
+
+    const issuer = certificate.issuerCertificate;
+    if (
+      issuer.accountId !== certificate.accountId ||
+      issuer.accountPublicKey !== certificate.accountPublicKey ||
+      issuer.deviceId !== certificate.issuerDeviceId ||
+      issuer.devicePublicKey !== certificate.issuerDevicePublicKey ||
+      !await verifyDeviceCertificateChain(issuer, cryptoProvider, now) ||
+      await certificateHash(issuer, cryptoProvider) !== certificate.issuerCertificateHash
+    ) return false;
+
+    const issuerKey = await cryptoProvider.subtle.importKey(
+      "raw",
+      fromBase64Url(certificate.issuerDevicePublicKey),
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    const { signature, issuerCertificate: _parent, ...signedFields } = certificate;
+    return await cryptoProvider.subtle.verify(
+      { name: "Ed25519" },
+      issuerKey,
+      fromBase64Url(signature),
+      payloadBuffer(certificatePayload(signedFields))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function validRequestWindow(request: DevicePairingRequest, now: number): boolean {
+  return request.version === 1 &&
+    request.purpose === "enclave-device-pairing" &&
+    !!request.accountId &&
+    !!request.requestId &&
+    !!request.deviceId &&
+    !!request.devicePublicKey &&
+    !!request.nonce &&
+    Number.isFinite(request.issuedAt) &&
+    Number.isFinite(request.expiresAt) &&
+    request.issuedAt <= now + CLOCK_SKEW_MS &&
+    request.expiresAt > now &&
+    request.expiresAt > request.issuedAt &&
+    request.expiresAt - request.issuedAt <= REQUEST_TTL_MS;
+}
+
+async function verifyPairingRequest(
+  request: DevicePairingRequest,
+  cryptoProvider: Crypto,
+  now: number
+): Promise<boolean> {
+  if (!validRequestWindow(request, now)) return false;
+  try {
+    const publicKey = await cryptoProvider.subtle.importKey(
+      "raw",
+      fromBase64Url(request.devicePublicKey),
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    const { proofOfPossession: _proof, ...unsigned } = request;
+    return await cryptoProvider.subtle.verify(
+      { name: "Ed25519" },
+      publicKey,
+      fromBase64Url(request.proofOfPossession),
+      payloadBuffer(requestPayload(unsigned))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Create a short-lived, self-authenticating request for the new device. */
+export async function createDevicePairingRequest(
+  accountId: string,
+  store: KeyStore,
+  cryptoProvider: Crypto = globalThis.crypto,
+  now = Date.now()
+): Promise<PairingResult<DevicePairingRequest>> {
+  if (!accountId.trim() || !cryptoProvider?.subtle) {
+    return { ok: false, code: "INVALID_REQUEST", message: "An authenticated account and Web Crypto are required." };
+  }
+
+  try {
+    const deviceId = cryptoProvider.randomUUID();
+    const keyPair = await cryptoProvider.subtle.generateKey(
+      { name: "Ed25519" },
+      false,
+      ["sign", "verify"]
+    ) as CryptoKeyPair;
+    const devicePublicKey = toBase64Url(new Uint8Array(
+      await cryptoProvider.subtle.exportKey("raw", keyPair.publicKey)
+    ));
+    const unsigned = {
+      version: 1 as const,
+      purpose: "enclave-device-pairing" as const,
+      accountId,
+      requestId: cryptoProvider.randomUUID(),
+      nonce: toBase64Url(cryptoProvider.getRandomValues(new Uint8Array(32))),
+      deviceId,
+      devicePublicKey,
+      issuedAt: now,
+      expiresAt: now + REQUEST_TTL_MS
+    };
+    const proofOfPossession = await cryptoProvider.subtle.sign(
+      { name: "Ed25519" },
+      keyPair.privateKey,
+      payloadBuffer(requestPayload(unsigned))
+    );
+    await store.putKey(`pending-device-signing:${accountId}:${deviceId}`, keyPair.privateKey);
+
+    return {
+      ok: true,
+      value: { ...unsigned, proofOfPossession: toBase64Url(new Uint8Array(proofOfPossession)) }
+    };
+  } catch {
+    return { ok: false, code: "PAIRING_STORAGE_FAILED", message: "The pairing request could not be created or stored locally." };
+  }
+}
+
+/** Approve a request on a trusted device; only its device key signs the delegation. */
+export async function approveDevicePairing(
+  request: DevicePairingRequest,
+  trustedDevice: TrustedDevice | ProvisionedIdentity,
+  store: KeyStore,
+  cryptoProvider: Crypto = globalThis.crypto,
+  now = Date.now()
+): Promise<PairingResult<DelegatedDeviceCertificate>> {
+  if (request.accountId !== trustedDevice.accountId) {
+    return { ok: false, code: "WRONG_ACCOUNT", message: "The request belongs to a different Enclave account." };
+  }
+  if (!validRequestWindow(request, now)) {
+    return { ok: false, code: "REQUEST_EXPIRED", message: "The pairing request is invalid or has expired. Create a new QR request." };
+  }
+  if (!await verifyPairingRequest(request, cryptoProvider, now)) {
+    return { ok: false, code: "INVALID_PROOF_OF_POSSESSION", message: "The new device could not prove possession of its private key." };
+  }
+
+  const parentCertificate = trustedDevice.certificate as DeviceCertificateChain;
+  if (
+    trustedDevice.accountPublicKey !== parentCertificate.accountPublicKey ||
+    trustedDevice.devicePublicKey !== parentCertificate.devicePublicKey ||
+    trustedDevice.deviceId !== parentCertificate.deviceId ||
+    !await verifyDeviceCertificateChain(parentCertificate, cryptoProvider, now)
+  ) {
+    return { ok: false, code: "TRUSTED_DEVICE_INVALID", message: "The authorizing device certificate chain is invalid." };
+  }
+
+  const parentKey = await store.getKey(`device-signing:${trustedDevice.accountId}:${trustedDevice.deviceId}`);
+  if (!parentKey || parentKey.type !== "private") {
+    return { ok: false, code: "TRUSTED_DEVICE_KEY_MISSING", message: "The trusted device's private signing key is unavailable." };
+  }
+
+  try {
+    const claimed = await store.claimPairingRequest(request.requestId, request.expiresAt, now);
+    if (!claimed) {
+      return { ok: false, code: "REQUEST_ALREADY_APPROVED", message: "This pairing request has already been approved on this device." };
+    }
+
+    const parentExpiry = parentCertificate.version === 2 ? parentCertificate.expiresAt : Number.POSITIVE_INFINITY;
+    const unsigned = {
+      version: 2 as const,
+      accountId: request.accountId,
+      accountPublicKey: trustedDevice.accountPublicKey,
+      deviceId: request.deviceId,
+      devicePublicKey: request.devicePublicKey,
+      issuedAt: now,
+      expiresAt: Math.min(now + CHILD_CERTIFICATE_TTL_MS, parentExpiry),
+      issuerDeviceId: trustedDevice.deviceId,
+      issuerDevicePublicKey: trustedDevice.devicePublicKey,
+      issuerCertificate: parentCertificate,
+      issuerCertificateHash: await certificateHash(parentCertificate, cryptoProvider)
+    };
+    const signature = await cryptoProvider.subtle.sign(
+      { name: "Ed25519" },
+      parentKey,
+      payloadBuffer(certificatePayload(unsigned))
+    );
+    return {
+      ok: true,
+      value: { ...unsigned, signature: toBase64Url(new Uint8Array(signature)) }
+    };
+  } catch {
+    return { ok: false, code: "PAIRING_STORAGE_FAILED", message: "The request could not be safely claimed or the device certificate could not be signed." };
+  }
+}
+
+/** Complete pairing on the new device and persist only its own private key. */
+export async function completeDevicePairing(
+  request: DevicePairingRequest,
+  certificate: DelegatedDeviceCertificate,
+  store: KeyStore,
+  cryptoProvider: Crypto = globalThis.crypto,
+  now = Date.now()
+): Promise<PairingResult<EnrolledDeviceIdentity>> {
+  if (
+    certificate.accountId !== request.accountId ||
+    certificate.deviceId !== request.deviceId ||
+    certificate.devicePublicKey !== request.devicePublicKey ||
+    certificate.accountPublicKey === "" ||
+    !await verifyDeviceCertificateChain(certificate, cryptoProvider, now)
+  ) {
+    return { ok: false, code: "INVALID_CERTIFICATE", message: "The received device certificate is invalid or does not match this pairing request." };
+  }
+
+  const pendingId = `pending-device-signing:${request.accountId}:${request.deviceId}`;
+  const pendingKey = await store.getKey(pendingId);
+  if (!pendingKey || pendingKey.type !== "private") {
+    return { ok: false, code: "PENDING_DEVICE_KEY_MISSING", message: "The private key for this pairing request is not present on this device." };
+  }
+
+  try {
+    const challenge = cryptoProvider.getRandomValues(new Uint8Array(32));
+    const signature = await cryptoProvider.subtle.sign({ name: "Ed25519" }, pendingKey, challenge);
+    const publicKey = await cryptoProvider.subtle.importKey(
+      "raw",
+      fromBase64Url(request.devicePublicKey),
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    if (!await cryptoProvider.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge)) {
+      return { ok: false, code: "INVALID_CERTIFICATE", message: "The pending private key does not match the authorized device public key." };
+    }
+
+    const identity: EnrolledDeviceIdentity = {
+      kind: "secondary-device",
+      accountId: request.accountId,
+      accountPublicKey: certificate.accountPublicKey,
+      deviceId: request.deviceId,
+      devicePublicKey: request.devicePublicKey,
+      certificate,
+      enrolledAt: now
+    };
+    await store.putEnrolledDeviceBundle({
+      deviceKeyId: `device-signing:${request.accountId}:${request.deviceId}`,
+      deviceKey: pendingKey,
+      recordId: `enrolled-device:${request.accountId}`,
+      record: identity
+    });
+    await store.deleteKey(pendingId);
+    return { ok: true, value: identity };
+  } catch {
+    return { ok: false, code: "PAIRING_STORAGE_FAILED", message: "The enrolled device identity could not be stored safely." };
+  }
+}
