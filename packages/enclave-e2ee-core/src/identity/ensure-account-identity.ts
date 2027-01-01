@@ -6,9 +6,13 @@ import {
   type ProvisionedIdentity,
   type ProvisionResult
 } from "./provision-first-device.js";
+import {
+  verifyDeviceCertificateChain,
+  type EnrolledDeviceIdentity
+} from "./device-pairing.js";
 
 export type EnsureIdentityResult =
-  | { ok: true; identity: ProvisionedIdentity; created: boolean }
+  | { ok: true; identity: ProvisionedIdentity | EnrolledDeviceIdentity; created: boolean }
   | {
       ok: false;
       code:
@@ -74,6 +78,31 @@ export async function ensureAccountIdentityOnThisDevice(
       code: "IDENTITY_DIRECTORY_UNAVAILABLE",
       message: "The account identity directory could not be reached. No new identity was created."
     };
+  }
+
+  const enrolled = await store.getRecord<EnrolledDeviceIdentity>(`enrolled-device:${accountId}`);
+  if (enrolled) {
+    if (
+      !anchor ||
+      !await validAnchor(anchor, accountId, cryptoProvider) ||
+      enrolled.kind !== "secondary-device" ||
+      enrolled.accountId !== accountId ||
+      enrolled.accountPublicKey !== anchor.accountPublicKey ||
+      enrolled.certificate.version !== 2 ||
+      enrolled.certificate.accountId !== accountId ||
+      enrolled.certificate.accountPublicKey !== anchor.accountPublicKey ||
+      enrolled.certificate.deviceId !== enrolled.deviceId ||
+      enrolled.certificate.devicePublicKey !== enrolled.devicePublicKey ||
+      !await verifyDeviceCertificateChain(enrolled.certificate, cryptoProvider)
+    ) {
+      return { ok: false, code: "IDENTITY_INVALID", message: "The enrolled device certificate or account anchor is invalid." };
+    }
+
+    const deviceKey = await store.getKey(`device-signing:${accountId}:${enrolled.deviceId}`);
+    if (!deviceKey) {
+      return { ok: false, code: "IDENTITY_STATE_INCOMPLETE", message: "The enrolled device is missing its local private key; it must not be replaced automatically." };
+    }
+    return { ok: true, identity: enrolled, created: false };
   }
 
   const existing = await store.getRecord<ProvisionedIdentity>(recordId);
