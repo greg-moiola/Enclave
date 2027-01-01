@@ -180,3 +180,30 @@ The isolated `experiments/mls-prototype/` spike has now been installed and exerc
 **Next gate:** add a local, opaque-message relay and run Alice and Bob in separate browser contexts with independent credentials and MLS state. The relay must forward opaque MLS protocol messages only; it must not hold private keys or plaintext. Keep the experiment isolated from Enclave production services. After that, test tampering, wrong-key rejection, persistence/reload, delayed/duplicate delivery, and membership changes across the independent clients.
 
 No Enclave application files, production Firebase resources, Cloudflare Workers, R2 objects, EnclaveAI, Voice, Calendar, reminders, or production deployment were changed.
+
+
+## Account identity and first-device bootstrap — implementation increment (1 January 2027)
+
+The isolated Core now contains:
+
+- `AccountIdentityDirectory`, a backend-adapter contract for reading and atomically registering an immutable account public-key anchor.
+- First-device provisioning with a non-extractable Ed25519 account signing key and a separate device signing key.
+- A signed first-device certificate and local IndexedDB persistence.
+- `ensureAccountIdentityOnThisDevice` now requires the directory contract. It may create the account root only when no directory anchor exists. If an anchor exists and the current browser has no local keys, it returns `DEVICE_ENROLLMENT_REQUIRED` rather than creating a second root.
+- Directory failures fail closed. The code does not treat Firebase Auth UID alone as proof of cryptographic identity.
+
+The directory interface is not yet backed by Firestore or another service. Its implementation must use an authenticated account binding and atomic create-if-absent semantics; ordinary login must never replace an existing public-key anchor. The Core is still not connected to signup/login.
+
+### CI verification
+
+GitHub Actions run `53156809683`, for commit `0adc321fad8847bf8f05d935b80774a8c3902ba9`, completed successfully:
+
+- TypeScript typecheck: passed.
+- Automated tests: passed, including first-device creation/reuse, a second browser being refused until trusted enrollment, missing-key fail-closed behavior, and directory-outage fail-closed behavior.
+- Build: passed.
+
+### Remaining identity work
+
+Trusted-device pairing is not implemented yet. The next code increment must establish a real proof-of-possession request, trusted-device approval, delegated device certificate chain, expiry/nonce/replay protection, account binding, and revocation semantics. A QR code may transport the handshake but is not itself the trust mechanism. Secondary devices must not receive the account root private key or create a new account root.
+
+No Firebase adapter, application integration, production Firestore rule, Worker, secret, deployment, or EnclaveAI/Voice/Calendar/reminder code has been changed. The new directory contract is not production-ready until its backend adapter and the complete enrollment/revocation protocol are implemented and tested.
