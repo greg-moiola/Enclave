@@ -36,8 +36,24 @@ function createPrototypeCredentialDirectory() {
           }
           // Key/credential succession is intentionally unsupported in this
           // first spike: fail closed rather than accepting an unverified update.
-          if (item.oldCredential !== undefined) {
-            return { kind: "error", error: "Rotazione credenziali non implementata nel prototipo." };
+                              if (item.oldCredential !== undefined) {
+            const oldIdentity = identityOf(item.oldCredential.credential);
+            const oldExpected = trusted.get(oldIdentity);
+            const oldPublicKey = bytesToBase64(item.oldCredential.signaturePublicKey);
+
+            if (oldIdentity !== identity) {
+              return {
+                kind: "error",
+                error: "La credenziale precedente appartiene a un'identità diversa."
+              };
+            }
+
+            if (!oldExpected || oldExpected !== oldPublicKey) {
+              return {
+                kind: "error",
+                error: "Credenziale precedente non registrata o binding chiave-identità non valido."
+              };
+            }
           }
         }
       }

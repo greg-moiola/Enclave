@@ -9,9 +9,13 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
+    "@noble/hashes": "^2.5.1",
     "ts-mls": "2.0.1"
   },
   "devDependencies": {
-    "vite": "6.4.1"
+    "vite": "^6.4.6"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }
