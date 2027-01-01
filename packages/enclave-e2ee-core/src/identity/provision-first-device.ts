@@ -30,9 +30,9 @@ function toBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-function certificatePayload(certificate: Omit<DeviceCertificate, "signature">): Uint8Array {
+function certificatePayload(certificate: Omit<DeviceCertificate, "signature">): ArrayBuffer {
   // Fixed field order: this is the signed wire representation, not generic JSON canonicalization.
-  return encoder.encode(JSON.stringify([
+  const encoded = encoder.encode(JSON.stringify([
     certificate.version,
     certificate.accountId,
     certificate.accountPublicKey,
@@ -40,6 +40,11 @@ function certificatePayload(certificate: Omit<DeviceCertificate, "signature">): 
     certificate.devicePublicKey,
     certificate.issuedAt
   ]));
+  // Return a definite ArrayBuffer: newer TypeScript DOM typings reject the
+  // broader ArrayBufferLike type exposed by Uint8Array.buffer.
+  const payload = new ArrayBuffer(encoded.byteLength);
+  new Uint8Array(payload).set(encoded);
+  return payload;
 }
 
 function keyIds(accountId: string, deviceId: string) {
