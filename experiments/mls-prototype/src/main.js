@@ -34,9 +34,10 @@ function createPrototypeCredentialDirectory() {
           if (!expected || expected !== bytesToBase64(item.signaturePublicKey)) {
             return { kind: "error", error: "Credential non registrata o binding chiave-identità non valido." };
           }
-          // Key/credential succession is intentionally unsupported in this
-          // first spike: fail closed rather than accepting an unverified update.
-                              if (item.oldCredential !== undefined) {
+          // A prior credential is accepted only for the same identity and
+          // only when its identity/public-key binding is already trusted.
+          // This is a prototype check, not a production credential-rotation policy.
+          if (item.oldCredential !== undefined) {
             const oldIdentity = identityOf(item.oldCredential.credential);
             const oldExpected = trusted.get(oldIdentity);
             const oldPublicKey = bytesToBase64(item.oldCredential.signaturePublicKey);
