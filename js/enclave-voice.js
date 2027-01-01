@@ -68,7 +68,7 @@ import { auth } from "./firebase.js";
       if (voiceSessionActive && token === session && overlay && !overlay.hidden && !busy && !speaking) startListening();
     }, delay);
   }
-  async function handleTranscript(transcript, token) {
+  async function handleTranscript(transcript, token, options = {}) {
     if (token !== session || !voiceSessionActive) return;
     // Voice è già una zona esplicita dell'app: non serve una wake phrase.
     // Ogni frase riconosciuta viene inoltrata direttamente a EnclaveAI.
@@ -79,7 +79,7 @@ import { auth } from "./firebase.js";
       return;
     }
     debugLog("speech.command", { commandLength: command.length });
-    await runCommand(command, token);
+    await runCommand(command, token, options);
   }
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -666,7 +666,7 @@ import { auth } from "./firebase.js";
           const transcript = await window.EnclaveAIForVoice.transcribe(blob, "enclave-voice." + extension);
           sendVoiceTelemetry("transcription_client", "completed", Math.round(performance.now() - transcriptionStartedAt), { stage: "mobile_whisper" });
           if (token !== session) return;
-          await handleTranscript(transcript, token);
+          await handleTranscript(transcript, token, { mobileRecorder: true });
         } catch (error) {
           if (token === session) {
             sendVoiceTelemetry("transcription_client", "error", 0, { stage: "mobile_whisper", code: error?.code || error?.name || "TRANSCRIPTION_CLIENT_FAILED" });
@@ -794,7 +794,7 @@ import { auth } from "./firebase.js";
     return "";
   }
 
-  async function runCommand(command, token) {
+  async function runCommand(command, token, options = {}) {
     if (token !== session || busy) return;
     const quickAnswer = getQuickVoiceAnswer(command);
     if (quickAnswer) {
@@ -815,7 +815,7 @@ import { auth } from "./firebase.js";
       if (!window.EnclaveAIForVoice?.isAuthenticated()) throw new Error("La sessione Enclave non è attiva. Accedi di nuovo.");
       history.push({ role: "user", content: command });
       history = history.slice(-12);
-      const result = await window.EnclaveAIForVoice.chat(history);
+      const result = await window.EnclaveAIForVoice.chat(history, { stopOnFinalEvent: options.mobileRecorder === true });
       if (token !== session) {
         sendVoiceTelemetry("ai_request", "interrupted", Math.round(performance.now() - startedAt), { stage: "enclave_ai", code: requestId });
         return;
