@@ -1,0 +1,21 @@
+{
+  "name": "@enclave/e2ee-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Client-side cryptographic identity and MLS foundation for Enclave",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.30",
+    "fake-indexeddb": "^6.2.4",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
