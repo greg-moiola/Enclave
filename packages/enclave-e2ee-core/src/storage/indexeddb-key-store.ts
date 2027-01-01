@@ -5,6 +5,14 @@ export interface KeyStore {
   getRecord<T>(id: string): Promise<T | undefined>;
   putRecord<T>(id: string, value: T): Promise<void>;
   deleteRecord(id: string): Promise<void>;
+  putIdentityBundle(input: {
+    accountKeyId: string;
+    accountKey: CryptoKey;
+    deviceKeyId: string;
+    deviceKey: CryptoKey;
+    recordId: string;
+    record: unknown;
+  }): Promise<void>;
   close(): void;
 }
 
@@ -89,6 +97,24 @@ export class IndexedDbKeyStore implements KeyStore {
   async deleteRecord(id: string): Promise<void> {
     const transaction = this.database.transaction(RECORD_STORE, "readwrite");
     transaction.objectStore(RECORD_STORE).delete(id);
+    await transactionDone(transaction);
+  }
+
+  async putIdentityBundle(input: {
+    accountKeyId: string;
+    accountKey: CryptoKey;
+    deviceKeyId: string;
+    deviceKey: CryptoKey;
+    recordId: string;
+    record: unknown;
+  }): Promise<void> {
+    // One transaction prevents a crash from leaving half an identity behind.
+    // add() also makes account-root creation single-writer: an existing root
+    // cannot be silently overwritten by a second registration attempt.
+    const transaction = this.database.transaction([KEY_STORE, RECORD_STORE], "readwrite");
+    transaction.objectStore(KEY_STORE).add(input.accountKey, input.accountKeyId);
+    transaction.objectStore(KEY_STORE).add(input.deviceKey, input.deviceKeyId);
+    transaction.objectStore(RECORD_STORE).add(input.record, input.recordId);
     await transactionDone(transaction);
   }
 
