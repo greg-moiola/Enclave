@@ -29,14 +29,18 @@ npm run build
 - Encrypts an application message and passes its encoded MLS bytes through a simulated transport.
 - Checks that the plaintext byte sequence is absent from the transported message.
 - Decrypts the message on Bob's state and compares the plaintext.
-- Checks that an unknown credential is rejected by a fail-closed in-memory credential directory.
+- Checks that unknown credentials and untrusted prior identity/key bindings are rejected by a fail-closed in-memory credential directory.
 - Removes Bob with an MLS Remove proposal + Commit and attempts to process a later-epoch message using Bob's removed state.
+
+## Verification status
+
+The interactive demonstration has completed all 8 checks successfully. `npm run build` also succeeds with Vite 6.4.6, and `npm audit` reports 0 vulnerabilities. These checks validate this prototype path only; they are not a security audit or production approval.
 
 ## Strict limitations
 
-- This is a **single-browser-tab demonstration**, not two independent browser profiles or physical devices.
+- This remains a **single-browser-tab demonstration**: Alice and Bob have separate MLS state objects, but they are not independent browser profiles or physical devices.
 - The credential directory is volatile in-memory state shared by the demo clients. It is not a secure account/device identity service, does not prove account ownership, and is not suitable for deployment.
-- Credential rotation intentionally fails closed and is not implemented.
+- Production credential rotation is not implemented. The prototype only checks that a supplied prior credential is already trusted and belongs to the same identity.
 - MLS private state is not persisted. Reloading loses all state.
 - There is no network transport, server, Firestore, R2, Firebase Auth, push notification, group UI, media, or recovery mechanism.
 - The demo does not constitute a security audit, production readiness test, or proof of forward secrecy/post-compromise security under Enclave's future persistence and device model.
