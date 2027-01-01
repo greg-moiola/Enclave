@@ -34,6 +34,7 @@ export type {
 export {
   createDevicePairingRequest,
   approveDevicePairing,
+  createDeviceRevocation,
   completeDevicePairing,
   verifyDeviceCertificateChain,
   serializeDevicePairingRequest,
@@ -42,6 +43,7 @@ export {
 
 export type {
   DevicePairingRequest,
+  DeviceRevocation,
   DelegatedDeviceCertificate,
   DeviceCertificateChain,
   EnrolledDeviceIdentity,
