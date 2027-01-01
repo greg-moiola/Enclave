@@ -5,6 +5,8 @@ export interface KeyStore {
   getRecord<T>(id: string): Promise<T | undefined>;
   putRecord<T>(id: string, value: T): Promise<void>;
   deleteRecord(id: string): Promise<void>;
+  claimPairingRequest(requestId: string, expiresAt: number, now?: number): Promise<boolean>;
+  putEnrolledDeviceBundle(input: { deviceKeyId: string; deviceKey: CryptoKey; recordId: string; record: unknown }): Promise<void>;
   putIdentityBundle(input: {
     accountKeyId: string;
     accountKey: CryptoKey;
@@ -113,6 +115,32 @@ export class IndexedDbKeyStore implements KeyStore {
     // cannot be silently overwritten by a second registration attempt.
     const transaction = this.database.transaction([KEY_STORE, RECORD_STORE], "readwrite");
     transaction.objectStore(KEY_STORE).add(input.accountKey, input.accountKeyId);
+    transaction.objectStore(KEY_STORE).add(input.deviceKey, input.deviceKeyId);
+    transaction.objectStore(RECORD_STORE).add(input.record, input.recordId);
+    await transactionDone(transaction);
+  }
+
+  async claimPairingRequest(requestId: string, expiresAt: number, now = Date.now()): Promise<boolean> {
+    if (!requestId || expiresAt <= now) return false;
+    const transaction = this.database.transaction(RECORD_STORE, "readwrite");
+    try {
+      transaction.objectStore(RECORD_STORE).add({ expiresAt, claimedAt: now }, `pairing-approved:${requestId}`);
+      await transactionDone(transaction);
+      return true;
+    } catch (error) {
+      // A duplicate key means this request has already been approved here.
+      if (error instanceof DOMException && error.name === "ConstraintError") return false;
+      throw error;
+    }
+  }
+
+  async putEnrolledDeviceBundle(input: {
+    deviceKeyId: string;
+    deviceKey: CryptoKey;
+    recordId: string;
+    record: unknown;
+  }): Promise<void> {
+    const transaction = this.database.transaction([KEY_STORE, RECORD_STORE], "readwrite");
     transaction.objectStore(KEY_STORE).add(input.deviceKey, input.deviceKeyId);
     transaction.objectStore(RECORD_STORE).add(input.record, input.recordId);
     await transactionDone(transaction);
