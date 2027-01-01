@@ -74,14 +74,6 @@ export async function provisionFirstDevice(
 
   const ids = keyIds(accountId, cryptoProvider.randomUUID());
   try {
-    if (await store.getRecord(ids.record)) {
-      return {
-        ok: false,
-        code: "ACCOUNT_IDENTITY_ALREADY_EXISTS",
-        message: "This account already has a cryptographic identity. Use the trusted-device enrollment flow."
-      };
-    }
-
     const accountPair = await cryptoProvider.subtle.generateKey(
       { name: "Ed25519" },
       false,
@@ -121,9 +113,6 @@ export async function provisionFirstDevice(
       signature: toBase64Url(new Uint8Array(signature))
     };
 
-    await store.putKey(ids.account, accountPair.privateKey);
-    await store.putKey(ids.device, devicePair.privateKey);
-
     const identity: ProvisionedIdentity = {
       accountId,
       accountPublicKey,
@@ -132,14 +121,24 @@ export async function provisionFirstDevice(
       certificate
     };
 
-    await store.putRecord(ids.record, identity);
+    await store.putIdentityBundle({
+      accountKeyId: ids.account,
+      accountKey: accountPair.privateKey,
+      deviceKeyId: ids.device,
+      deviceKey: devicePair.privateKey,
+      recordId: ids.record,
+      record: identity
+    });
+
     return { ok: true, identity };
   } catch (error) {
-    await Promise.allSettled([
-      store.deleteKey(ids.account),
-      store.deleteKey(ids.device),
-      store.deleteRecord(ids.record)
-    ]);
+    if (error instanceof DOMException && error.name === "ConstraintError") {
+      return {
+        ok: false,
+        code: "ACCOUNT_IDENTITY_ALREADY_EXISTS",
+        message: "This account already has a cryptographic identity. Use the trusted-device enrollment flow."
+      };
+    }
 
     return {
       ok: false,
