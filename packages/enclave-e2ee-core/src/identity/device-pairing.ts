@@ -239,7 +239,8 @@ async function verifyRevocationRecord(
   target: DelegatedDeviceCertificate,
   cryptoProvider: Crypto,
   now: number,
-  depth: number
+  depth: number,
+  revocations: readonly DeviceRevocation[]
 ): Promise<boolean> {
   try {
     if (
@@ -256,7 +257,7 @@ async function verifyRevocationRecord(
       !["device-lost", "device-compromised", "user-removed"].includes(record.reason) ||
       await certificateHash(target, cryptoProvider) !== record.targetCertificateHash ||
       await certificateHash(record.issuerCertificate, cryptoProvider) !== record.issuerCertificateHash ||
-      !await verifyCertificateAtDepth(record.issuerCertificate, cryptoProvider, now, depth + 1, [])
+      !await verifyCertificateAtDepth(record.issuerCertificate, cryptoProvider, now, depth + 1, revocations)
     ) return false;
 
     const issuerKey = await cryptoProvider.subtle.importKey(
@@ -290,7 +291,7 @@ async function isCertificateRevoked(
     if (
       record.targetDeviceId === certificate.deviceId &&
       record.targetCertificateHash === targetHash &&
-      await verifyRevocationRecord(record, certificate, cryptoProvider, now, depth + 1)
+      await verifyRevocationRecord(record, certificate, cryptoProvider, now, depth + 1, revocations)
     ) return true;
   }
   return false;
