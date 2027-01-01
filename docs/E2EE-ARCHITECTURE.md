@@ -207,3 +207,36 @@ GitHub Actions run `53156809683`, for commit `0adc321fad8847bf8f05d935b80774a8c3
 Trusted-device pairing is not implemented yet. The next code increment must establish a real proof-of-possession request, trusted-device approval, delegated device certificate chain, expiry/nonce/replay protection, account binding, and revocation semantics. A QR code may transport the handshake but is not itself the trust mechanism. Secondary devices must not receive the account root private key or create a new account root.
 
 No Firebase adapter, application integration, production Firestore rule, Worker, secret, deployment, or EnclaveAI/Voice/Calendar/reminder code has been changed. The new directory contract is not production-ready until its backend adapter and the complete enrollment/revocation protocol are implemented and tested.
+
+
+## Trusted-device pairing — Core implementation increment (1 January 2027)
+
+The isolated Core now implements the cryptographic pairing protocol:
+
+1. The secondary device generates its own non-extractable Ed25519 device key and a short-lived request containing account ID, unique request ID, 256-bit nonce, expiry, public key, and proof-of-possession signature.
+2. The trusted device checks account binding, request expiry, proof of possession, its own certificate chain, and availability of its local device private key.
+3. The trusted device signs a delegated device certificate with its **device signing key**, not by exporting or copying the account root private key.
+4. Delegated certificates include their issuer certificate and a hash binding, allowing recursive verification of the chain back to the original account-root-signed device certificate.
+5. The secondary device verifies the request/certificate binding and certificate chain, proves that its locally stored pending private key matches the authorized public key, and atomically installs its device key and enrolled-device record.
+6. A trusted device keeps a local atomic replay ledger so the same request cannot be approved twice on that device.
+
+The normal `ensureAccountIdentityOnThisDevice` bootstrap now recognizes a valid enrolled secondary identity and reuses its device key without requiring the account root private key on that device.
+
+### Automated verification
+
+GitHub Actions run `53157647448`, commit `53ae8d672a74acb91825b57079efa55982fd20e0`, completed successfully:
+
+- TypeScript typecheck: passed.
+- Tests: passed, including first-to-secondary pairing, secondary-to-third-device delegated certificate chains, wrong-account rejection, altered proof rejection, expiry, replay rejection, certificate tampering, and normal bootstrap continuity.
+- Build: passed.
+
+### Not yet implemented / not production-ready
+
+- QR code rendering/scanning UI. The request is a JSON-serializable payload; UI transport still needs to be built.
+- Production account identity directory adapter and authenticated server-side atomic registration.
+- Cross-device device registry, revocation, revocation propagation, and membership/key rotation when a device is removed.
+- MLS group enrollment and history-access policy for newly enrolled devices.
+- iPhone Safari/PWA and desktop real-browser verification.
+- Independent security review.
+
+The local replay ledger is scoped to one trusted device. It is not a substitute for a server-backed device registry and revocation protocol. No production application, Firebase rules, Worker, secret, EnclaveAI, Voice, Calendar, reminder, or deployment code was changed.
