@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { IndexedDbKeyStore } from "../src/storage/indexeddb-key-store.js";
 import { provisionFirstDevice } from "../src/identity/provision-first-device.js";
+import { ensureAccountIdentityOnThisDevice } from "../src/identity/ensure-account-identity.js";
+import type { AccountIdentityAnchor, AccountIdentityDirectory, RegisterAccountIdentityResult } from "../src/identity/account-identity-directory.js";
 import {
   approveDevicePairing,
   completeDevicePairing,
@@ -137,6 +139,44 @@ describe("trusted-device pairing", () => {
       request.value, trusted.identity, trusted.store, webcrypto, now
     );
     expect(replay).toMatchObject({ ok: false, code: "REQUEST_ALREADY_APPROVED" });
+  });
+
+
+  it("reuses a paired secondary identity through the normal account bootstrap", async () => {
+    const root = await createTrustedDevice();
+    const anchor: AccountIdentityAnchor = {
+      accountId: root.identity.accountId,
+      accountPublicKey: root.identity.accountPublicKey,
+      firstDeviceCertificate: root.identity.certificate,
+      createdAt: root.identity.certificate.issuedAt
+    };
+    const directory: AccountIdentityDirectory = {
+      get: async accountId => accountId === anchor.accountId ? anchor : undefined,
+      registerIfAbsent: async candidate => {
+        const result: RegisterAccountIdentityResult = candidate.accountId === anchor.accountId
+          ? { status: "exists", anchor }
+          : { status: "created", anchor: candidate };
+        return result;
+      }
+    };
+    const secondaryStore = await createStore();
+    const request = await createDevicePairingRequest(root.identity.accountId, secondaryStore, webcrypto);
+    expect(request.ok).toBe(true);
+    if (!request.ok) return;
+    const approval = await approveDevicePairing(request.value, root.identity, root.store, webcrypto);
+    expect(approval.ok).toBe(true);
+    if (!approval.ok) return;
+    const completed = await completeDevicePairing(request.value, approval.value, secondaryStore, webcrypto);
+    expect(completed.ok).toBe(true);
+    if (!completed.ok) return;
+
+    const ensured = await ensureAccountIdentityOnThisDevice(
+      root.identity.accountId, secondaryStore, directory, webcrypto
+    );
+    expect(ensured.ok).toBe(true);
+    if (!ensured.ok) return;
+    expect(ensured.identity.deviceId).toBe(request.value.deviceId);
+    expect(ensured.identity.accountPublicKey).toBe(root.identity.accountPublicKey);
   });
 
   it("rejects a modified delegated certificate", async () => {
