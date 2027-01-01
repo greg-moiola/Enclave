@@ -31,6 +31,11 @@ export type {
   RegisterAccountIdentityResult
 } from "./identity/account-identity-directory.js";
 
+export type {
+  DeviceSecurityDirectory,
+  DirectoryPublishResult
+} from "./identity/device-security-directory.js";
+
 export {
   createDevicePairingRequest,
   approveDevicePairing,
