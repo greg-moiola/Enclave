@@ -9,7 +9,9 @@ import {
   approveDevicePairing,
   completeDevicePairing,
   createDevicePairingRequest,
-  verifyDeviceCertificateChain
+  verifyDeviceCertificateChain,
+  serializeDevicePairingRequest,
+  parseDevicePairingRequest
 } from "../src/identity/device-pairing.js";
 
 const stores: IndexedDbKeyStore[] = [];
@@ -177,6 +179,26 @@ describe("trusted-device pairing", () => {
     if (!ensured.ok) return;
     expect(ensured.identity.deviceId).toBe(request.value.deviceId);
     expect(ensured.identity.accountPublicKey).toBe(root.identity.accountPublicKey);
+  });
+
+
+  it("round-trips the public pairing request as a QR-safe JSON payload", async () => {
+    const newDeviceStore = await createStore();
+    const request = await createDevicePairingRequest("pairing-account", newDeviceStore, webcrypto);
+    expect(request.ok).toBe(true);
+    if (!request.ok) return;
+
+    const payload = serializeDevicePairingRequest(request.value);
+    const parsed = parseDevicePairingRequest(payload);
+    expect(parsed).toEqual({ ok: true, value: request.value });
+    expect(parseDevicePairingRequest("{broken")).toMatchObject({
+      ok: false,
+      code: "INVALID_REQUEST"
+    });
+    expect(parseDevicePairingRequest("x".repeat(9000))).toMatchObject({
+      ok: false,
+      code: "INVALID_REQUEST"
+    });
   });
 
   it("rejects a modified delegated certificate", async () => {
