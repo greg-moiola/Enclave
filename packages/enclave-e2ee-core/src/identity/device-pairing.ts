@@ -87,11 +87,14 @@ function fromBase64Url(value: string): Uint8Array {
   return Uint8Array.from(atob(padded), character => character.charCodeAt(0));
 }
 
-function payloadBuffer(value: unknown): ArrayBuffer {
-  const bytes = encoder.encode(JSON.stringify(value));
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const result = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(result).set(bytes);
   return result;
+}
+
+function payloadBuffer(value: unknown): ArrayBuffer {
+  return toArrayBuffer(encoder.encode(JSON.stringify(value)));
 }
 
 function requestPayload(request: Omit<DevicePairingRequest, "proofOfPossession">): unknown[] {
@@ -165,7 +168,7 @@ export async function verifyDeviceCertificateChain(
 
     const issuerKey = await cryptoProvider.subtle.importKey(
       "raw",
-      fromBase64Url(certificate.issuerDevicePublicKey),
+      toArrayBuffer(fromBase64Url(certificate.issuerDevicePublicKey)),
       { name: "Ed25519" },
       false,
       ["verify"]
@@ -174,7 +177,7 @@ export async function verifyDeviceCertificateChain(
     return await cryptoProvider.subtle.verify(
       { name: "Ed25519" },
       issuerKey,
-      fromBase64Url(signature),
+      toArrayBuffer(fromBase64Url(signature)),
       payloadBuffer(certificatePayload(signedFields))
     );
   } catch {
@@ -207,7 +210,7 @@ async function verifyPairingRequest(
   try {
     const publicKey = await cryptoProvider.subtle.importKey(
       "raw",
-      fromBase64Url(request.devicePublicKey),
+      toArrayBuffer(fromBase64Url(request.devicePublicKey)),
       { name: "Ed25519" },
       false,
       ["verify"]
@@ -216,7 +219,7 @@ async function verifyPairingRequest(
     return await cryptoProvider.subtle.verify(
       { name: "Ed25519" },
       publicKey,
-      fromBase64Url(request.proofOfPossession),
+      toArrayBuffer(fromBase64Url(request.proofOfPossession)),
       payloadBuffer(requestPayload(unsigned))
     );
   } catch {
@@ -368,12 +371,12 @@ export async function completeDevicePairing(
     const signature = await cryptoProvider.subtle.sign({ name: "Ed25519" }, pendingKey, challenge);
     const publicKey = await cryptoProvider.subtle.importKey(
       "raw",
-      fromBase64Url(request.devicePublicKey),
+      toArrayBuffer(fromBase64Url(request.devicePublicKey)),
       { name: "Ed25519" },
       false,
       ["verify"]
     );
-    if (!await cryptoProvider.subtle.verify({ name: "Ed25519" }, publicKey, signature, challenge)) {
+    if (!await cryptoProvider.subtle.verify({ name: "Ed25519" }, publicKey, signature, toArrayBuffer(challenge))) {
       return { ok: false, code: "INVALID_CERTIFICATE", message: "The pending private key does not match the authorized device public key." };
     }
 
