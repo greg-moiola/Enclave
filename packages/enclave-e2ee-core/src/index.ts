@@ -16,3 +16,11 @@ export {
 export type {
   KeyStore
 } from "./storage/indexeddb-key-store.js";
+
+export {
+  ensureAccountIdentityOnThisDevice
+} from "./identity/ensure-account-identity.js";
+
+export type {
+  EnsureIdentityResult
+} from "./identity/ensure-account-identity.js";
