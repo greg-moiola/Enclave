@@ -137,12 +137,21 @@ export async function provisionFirstDevice(
 
     return { ok: true, identity };
   } catch (error) {
-    if (typeof error === "object" && error !== null && "name" in error && error.name === "ConstraintError") {
-      return {
-        ok: false,
-        code: "ACCOUNT_IDENTITY_ALREADY_EXISTS",
-        message: "This account already has a cryptographic identity. Use the trusted-device enrollment flow."
-      };
+    // IndexedDB may surface a uniqueness violation as a transaction abort
+    // rather than exposing the original ConstraintError in every runtime.
+    // Re-read the authoritative record to distinguish an existing identity
+    // from an unrelated storage/crypto failure (including concurrent tabs).
+    try {
+      const existingIdentity = await store.getRecord<ProvisionedIdentity>(ids.record);
+      if (existingIdentity) {
+        return {
+          ok: false,
+          code: "ACCOUNT_IDENTITY_ALREADY_EXISTS",
+          message: "This account already has a cryptographic identity. Use the trusted-device enrollment flow."
+        };
+      }
+    } catch {
+      // Preserve the original provisioning failure if the diagnostic read fails.
     }
 
     return {
