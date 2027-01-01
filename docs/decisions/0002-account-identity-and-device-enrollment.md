@@ -1,117 +1,118 @@
-# ADR 0002 — Account identity and trusted-device enrollment
+# ADR 0002 — Automatic account identity and device provisioning
 
-- Status: proposed design; recovery policy remains an explicit open decision
+- Status: proposed design; cryptographic continuity and recovery mechanism require technical qualification
 - Date: 2027-01-01
 - Branch: `enclave-e2ee`
 
-## 1. Problem
+## 1. Product requirement
 
-An Enclave account login (including Firebase Auth) is not a cryptographic identity. If the server or an attacker can register an arbitrary signing public key under an account UID, they could impersonate that account in MLS groups.
+E2EE identity is an automatic part of an Enclave account. Users must not be asked to create, choose, copy, export, type, or manually manage cryptographic keys or recovery codes.
 
-The Core therefore needs an account-to-device trust model that is independently verifiable by every MLS group member.
+On registration, Enclave silently provisions the account's cryptographic identity and the first device's keys. The identity is bound to the Enclave account and is not exposed as a user-facing setup task.
 
-## 2. Proposed identity hierarchy
+This is an implementation requirement, not a claim that the account password alone can safely recreate private keys on every device.
 
-Use two distinct identity layers:
+## 2. Identity model
 
-### Account Identity Authority (AIA)
-- One long-lived Ed25519 signing key pair per Enclave account.
-- The public key is the account's cryptographic identity anchor.
-- Its fingerprint is stable and can be compared out of band.
-- The private key is never uploaded to Firebase, Firestore, Cloudflare, R2, analytics, or logs.
-- The private key must be protected at rest and only unlocked in an authorized client context.
-- Firebase UID is included as an account locator in the signed identity record, but is not itself proof of identity.
+Keep account identity and device keys logically distinct:
 
-### Device Identity
-- Every browser installation/device generates its own unique MLS signing key pair and its own MLS encryption/key-package material.
-- A device certificate binds: account identity fingerprint, account locator, device ID, device signing public key, certificate version, validity interval, and optional device label.
-- The AIA signs the device certificate.
-- The MLS BasicCredential identity contains a canonical, versioned encoding of the account/device identity and certificate reference. The exact byte encoding must be specified before implementation.
-- Device private keys are never shared with another device.
+### Account cryptographic identity
+- Automatically created as part of account provisioning.
+- Bound to the Enclave account's stable internal account identifier.
+- Has a public identity record that other members can authenticate and associate with that account.
+- Private authority material is generated and protected client-side; it must never be stored server-readable or written to logs.
+- The user does not see or manage the key or its fingerprint during normal use.
 
-This separation means each device has distinct MLS keys while all devices can prove membership in the same Enclave account identity.
+### Device cryptographic identity
+- Every browser installation/device automatically generates its own unique signing key pair and MLS KeyPackage material.
+- Device credentials bind the account identity, account locator, device ID, device signing public key, credential version, and validity.
+- A valid account authority signs or otherwise cryptographically authorizes the device credential.
+- Each device has separate MLS state and private keys. Private device keys are not copied between devices.
+- The user does not manually create or handle device keys.
 
-## 3. Trusted-device enrollment
+### Account binding
+- Firebase Auth UID is the account locator used to bind the identity record to the Enclave account; the UID by itself is not a cryptographic signing key.
+- Public account/device identity records may be published for discovery, but clients must verify cryptographic authorization before accepting a device into MLS.
+- A server must not be able to replace the account public key or register an arbitrary device key without a verifiable authorization rooted in the account's established cryptographic identity.
 
-Proposed ceremony:
+## 3. Automatic provisioning flow
 
-1. A new device generates its device signing key and MLS KeyPackage locally.
-2. It creates a short-lived pairing request containing a random session identifier, a fresh ephemeral key-agreement public key, the new device public key, and a challenge.
-3. An already trusted device scans or enters the pairing request and displays the account/device details for user approval.
-4. The two devices establish an authenticated, encrypted, short-lived pairing channel using ephemeral key agreement and transcript-bound authentication. The exact construction must use vetted primitives and be reviewed; do not invent a protocol.
-5. The trusted device authorizes the new device by signing its device certificate with the Account Identity Authority.
-6. The new device verifies the certificate and proof of possession of its own private key.
-7. The existing device and other active devices add the new device to each relevant MLS group through normal MLS proposals and commits. No server-side membership edit can substitute for this.
-8. The new device starts receiving messages from the epochs in which it was admitted. It does not automatically receive historical plaintext or old epoch secrets.
+### First registration / first device
+1. The user completes ordinary Enclave registration and email verification.
+2. Enclave's client automatically generates the account cryptographic identity and first device identity using vetted cryptographic APIs/library support.
+3. Private key material is protected locally. Public identity and device credential records are associated with the account.
+4. The first device is marked as the initial trusted device only after the client has completed the required proof-of-possession and account-binding checks.
+5. The user sees the normal Enclave experience; no key setup screen or recovery-code prompt is introduced.
 
-Pairing requests expire quickly, are single-use, and are bound to the exact device key and transcript. A copied or replayed QR/pairing request must not be sufficient to enroll a device.
+### Subsequent login / additional device
+1. The user signs in normally.
+2. The client detects whether this installation already has valid local cryptographic state.
+3. If it does, it unlocks and validates that state according to the platform's secure-storage capabilities.
+4. If it is a new installation, Enclave automatically starts device provisioning. It must not silently overwrite the account's established cryptographic identity or claim access to old conversation epochs merely because Firebase login succeeded.
+5. The system must use a secure account-identity continuity mechanism to authorize the new device. The exact mechanism must be selected after evaluating platform passkeys/WebAuthn capabilities, trusted-device authorization, and encrypted key continuity.
+6. Once authorized, the new device receives its own MLS credential and joins each conversation through normal MLS Welcome/commit operations. It receives messages from the epochs in which it was admitted; old history is not automatically decrypted unless a separately reviewed history-transfer mechanism exists.
+
+The target UX is automatic and unobtrusive. A trusted-device approval or platform authentication step may be required as a security control, but users must never be asked to handle raw keys.
 
 ## 4. Credential validation rules
 
 Every client must fail closed unless all checks succeed:
 
-- The device certificate signature verifies under the expected Account Identity Authority public key.
-- The certificate account locator and account identity fingerprint match the conversation's established account identity.
-- The device ID and signing public key match the MLS credential being admitted.
+- The device credential is cryptographically authorized by the established account identity.
+- Account locator and account identity match the conversation's established account identity.
+- Device ID and signing public key match the MLS credential being admitted.
 - The device proves possession of the corresponding private key through the MLS protocol.
-- The certificate is within its validity interval and is not revoked.
-- The certificate version and encoding are supported.
-- For a credential update or MLS UpdatePath, account identity continuity is preserved. A member must not be able to change its account identity merely by replacing a leaf credential.
-- The application authentication service must validate the full binding; never use unsafe testing or accept-all authentication.
+- Credential validity, version, and revocation status are acceptable.
+- For credential updates and MLS UpdatePath, account identity continuity is preserved.
+- No login-only or server-only assertion may silently replace the established account identity.
+- Never use `unsafeTestingAuthenticationService`, `acceptAll`, or equivalent permissive validation.
 
-MLS group membership remains authoritative for who can read a group's current and future epochs. A valid account/device certificate alone does not grant access to a conversation.
+MLS group membership remains authoritative for who can read a group's current and future epochs. A valid account/device credential alone does not grant access to a conversation.
 
 ## 5. Device revocation
 
 Revocation has two distinct layers:
 
-1. Account/device authority: create an authenticated revocation record for the device certificate.
+1. Account/device authority: create an authenticated revocation record for the device credential.
 2. MLS group membership: commit removal of that device from every affected group, advancing each group's epoch.
 
-The revocation record prevents future enrollment or re-admission using the revoked certificate. MLS removal commits prevent the removed device from decrypting messages in later epochs.
+The revocation record prevents future enrollment or re-admission using the revoked credential. MLS removal commits prevent the removed device from decrypting messages in later epochs.
 
 A server-side device status flag is only a distribution hint; clients must verify the signed revocation record. A server must not be able to silently revoke, replace, or add cryptographic identities.
 
 The Core must track incomplete revocation across groups. It must not report global revocation as complete until every known group has either processed the removal commit or is explicitly marked as pending/unreachable.
 
-## 6. Account identity key storage and transfer
+## 6. Private-key continuity and recovery — internal system requirement
 
-The Account Identity Authority private key is high-value account-wide authority. Its lifecycle needs a separate reviewed design covering:
-- generation and secure local storage;
-- import/use as a non-extractable signing key where possible;
-- how trusted-device pairing authorizes another device without exposing the key to the server;
-- how to handle device loss, account compromise, key rotation, and revocation;
-- whether an offline recovery credential exists and how it is protected.
+The product must not expose a manual recovery-kit workflow as the default. Key continuity must be designed as part of Enclave's automatic account/device lifecycle.
 
-Do not store the account authority private key in plaintext IndexedDB. IndexedDB persistence of a non-extractable CryptoKey is useful but does not by itself protect against same-origin malicious script execution, browser profile compromise, or a compromised endpoint.
+However, automatic UX does not remove the cryptographic recovery problem. If all trusted devices are lost, the system needs a secure way to re-establish account identity without allowing anyone who merely obtains the account password/session to impersonate the user.
 
-The pairing design must not assume a non-extractable key can be exported. If the chosen design requires transferring or backing up the authority key, it must explicitly specify a secure wrapping/envelope mechanism and minimize plaintext key exposure in memory.
+Evaluate these approaches before implementation:
+- platform-backed credentials/passkeys and their available secure key operations;
+- trusted-device authorization and authenticated device-to-device transfer;
+- encrypted account-key continuity material protected by a user-held authenticator/secret that the server cannot read;
+- a recovery mechanism that is automatic or guided but never exposes raw private keys.
 
-## 7. Recovery policy — unresolved product/security decision
+Do not assume Firebase email/password can safely derive or recover private keys. Do not store plaintext private keys or server-readable recovery secrets. Do not silently generate a new unrelated account identity and present it as continuity with the old one.
 
-No silent Firebase/cloud recovery of private keys or MLS state is allowed.
+If no secure continuity path is available, the client must clearly treat the installation as a new cryptographic device and must not claim it can decrypt old epochs. The user-facing recovery behavior and history-access policy must be designed before implementation, but raw key handling must remain hidden from the user.
 
-If all trusted devices are lost, Enclave must not silently recreate the old cryptographic identity from email/password alone. That would let the account provider impersonate the user.
+## 7. Required tests
 
-Two possible policies require a deliberate decision before implementation:
-
-- **No recovery:** losing every trusted device means old E2EE history is permanently inaccessible; the user starts a new cryptographic identity.
-- **Offline recovery kit:** the user creates and safely stores a high-entropy recovery secret or key material offline. Recovery can restore account identity authority under a carefully reviewed, rate-limited local ceremony. The recovery secret is never stored by Enclave's servers.
-
-A recovery kit introduces its own theft, loss, phishing, entropy, usability, and secure-storage risks. Do not implement either policy implicitly. Until decided, recovery is a blocking open item for account identity implementation.
-
-## 8. Required tests
-
-- Login with the correct Firebase account but no trusted device credential must not join an existing MLS group.
-- Unknown device certificate, forged certificate, wrong account binding, wrong public key, expired certificate, and revoked certificate are rejected.
-- Pairing request replay, expiry, tampering, and transcript substitution are rejected.
-- A device certificate cannot be swapped to another account or device ID.
+- Normal account registration silently provisions the account identity and first device; no manual key or recovery-code step appears.
+- Re-login on the same device reuses its valid local identity and MLS state.
+- A new device is automatically detected and provisioned through the approved continuity flow.
+- Login with the correct Firebase account but no valid cryptographic authorization cannot replace the established account identity or join existing groups.
+- Unknown, forged, wrong-account, wrong-device, expired, and revoked credentials are rejected.
+- Device credential replay and substitution are rejected.
 - MLS Update and UpdatePath cannot silently change account identity.
-- A newly enrolled device can join only through a valid MLS Welcome/commit flow.
+- A newly authorized device joins only through valid MLS Welcome/commit flows.
 - A removed device cannot decrypt later epochs.
-- Revocation while one or more groups are offline remains visibly incomplete until those groups process removal.
-- Account identity key rotation has a defined authenticated transition and cannot be triggered by Firebase account login alone.
+- Device loss and account recovery do not permit server operators or a password-only attacker to impersonate the account.
 
-## 9. Current decision boundary
+## 8. Decision boundary
 
-This ADR is a design proposal, not implementation approval. The identity authority storage/transfer construction and recovery policy must be resolved before implementing the credential authority. No production service or Enclave application code is changed by this document.
+This ADR establishes the product requirement of automatic, invisible account-linked identity provisioning. It does not yet select the exact private-key continuity/recovery mechanism or authorize production implementation. That mechanism must be qualified against the supported browsers and mobile platforms before building the identity subsystem.
+
+No production service or Enclave application code is changed by this document.
