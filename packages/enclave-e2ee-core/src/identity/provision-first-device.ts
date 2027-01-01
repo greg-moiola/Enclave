@@ -137,7 +137,7 @@ export async function provisionFirstDevice(
 
     return { ok: true, identity };
   } catch (error) {
-    if (error instanceof DOMException && error.name === "ConstraintError") {
+    if (typeof error === "object" && error !== null && "name" in error && error.name === "ConstraintError") {
       return {
         ok: false,
         code: "ACCOUNT_IDENTITY_ALREADY_EXISTS",
