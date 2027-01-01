@@ -66,7 +66,7 @@ Requirements:
 - Enrollment must be authorized by an already trusted device or an explicitly designed recovery ceremony. A fresh login alone must not silently gain historical decryption access.
 - Device credentials must have a documented version, validity/revocation state, and binding format.
 - Key rotation must be an explicit, authenticated transition. A previous credential is not accepted merely because it was once seen.
-- Never use `unsafeTestingAuthenticationService`, `acceptAll`, or equivalent permissive validation in any shared or deployed build.
+- Never use `unsafeTestingAuthenticationService`, `unsafeAcceptAllAuthenticationService`, `acceptAll`, or equivalent permissive validation in any shared or deployed build.
 
 ### 3.2 MLS Engine
 
@@ -79,8 +79,10 @@ Responsibilities:
 
 Initial profile under evaluation:
 - MLS 1.0 cipher suite: `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`.
-- Candidate implementation: `ts-mls@2.0.1`, currently a prototype candidate only.
-- Candidate status is not production approval. Audit status, maintenance, browser support, license, dependency tree, test vectors, and independent review remain release gates.
+- Primary candidate for further qualification: `ts-mls@2.1.0` (MIT); the isolated prototype currently uses `2.0.1`. Version 2.1.0 is a research candidate, not an automatic upgrade or production approval.
+- Alternative investigated: `@vanishing.page/webcrypto-mls`; not selected because the repository's top-level LICENSE is Big Time Public License 2.0.2 while a separate LICENSE_MIT file is also present. The actual package/license grant needs explicit clarification before commercial/product use.
+- The primary candidate's maintainers explicitly state that it has not undergone a formal/professional security audit and is volunteer-maintained. This is a material production risk and requires independent review or a different qualified implementation.
+- No library is approved for production at this stage. Browser compatibility, exact release provenance, API behavior, dependency tree, test vectors/interoperability, authentication hooks, and security review remain release gates.
 
 The Core must isolate the protocol implementation behind an internal adapter so the application-facing API does not depend on library-specific types.
 
