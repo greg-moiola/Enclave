@@ -35,6 +35,19 @@ export interface DevicePairingRequest {
   proofOfPossession: string;
 }
 
+export interface DeviceRevocation {
+  version: 1;
+  accountId: string;
+  targetDeviceId: string;
+  targetCertificateHash: string;
+  issuerDeviceId: string;
+  issuerCertificateHash: string;
+  issuerCertificate: DeviceCertificateChain;
+  issuedAt: number;
+  reason: "device-lost" | "device-compromised" | "user-removed";
+  signature: string;
+}
+
 export interface EnrolledDeviceIdentity {
   kind: "secondary-device";
   accountId: string;
@@ -63,7 +76,9 @@ export type PairingErrorCode =
   | "REQUEST_ALREADY_APPROVED"
   | "PAIRING_STORAGE_FAILED"
   | "INVALID_CERTIFICATE"
-  | "PENDING_DEVICE_KEY_MISSING";
+  | "PENDING_DEVICE_KEY_MISSING"
+  | "REVOCATION_NOT_AUTHORIZED"
+  | "REVOCATION_KEY_MISSING";
 
 export type PairingResult<T> =
   | { ok: true; value: T }
@@ -135,7 +150,8 @@ async function verifyCertificateAtDepth(
   certificate: DeviceCertificateChain,
   cryptoProvider: Crypto,
   now: number,
-  depth: number
+  depth: number,
+  revocations: readonly DeviceRevocation[] = []
 ): Promise<boolean> {
   try {
     if (depth > 16) return false;
@@ -170,9 +186,11 @@ async function verifyCertificateAtDepth(
       issuer.accountPublicKey !== certificate.accountPublicKey ||
       issuer.deviceId !== certificate.issuerDeviceId ||
       issuer.devicePublicKey !== certificate.issuerDevicePublicKey ||
-      !await verifyCertificateAtDepth(issuer, cryptoProvider, now, depth + 1) ||
+      !await verifyCertificateAtDepth(issuer, cryptoProvider, now, depth + 1, revocations) ||
       await certificateHash(issuer, cryptoProvider) !== certificate.issuerCertificateHash
     ) return false;
+
+    if (await isCertificateRevoked(certificate, revocations, cryptoProvider, now, depth)) return false;
 
     const issuerKey = await cryptoProvider.subtle.importKey(
       "raw",
@@ -196,9 +214,150 @@ async function verifyCertificateAtDepth(
 export async function verifyDeviceCertificateChain(
   certificate: DeviceCertificateChain,
   cryptoProvider: Crypto = globalThis.crypto,
-  now = Date.now()
+  now = Date.now(),
+  revocations: readonly DeviceRevocation[] = []
 ): Promise<boolean> {
-  return verifyCertificateAtDepth(certificate, cryptoProvider, now, 0);
+  return verifyCertificateAtDepth(certificate, cryptoProvider, now, 0, revocations);
+}
+
+
+function revocationPayload(record: Omit<DeviceRevocation, "signature" | "issuerCertificate">): unknown[] {
+  return [
+    record.version,
+    record.accountId,
+    record.targetDeviceId,
+    record.targetCertificateHash,
+    record.issuerDeviceId,
+    record.issuerCertificateHash,
+    record.issuedAt,
+    record.reason
+  ];
+}
+
+async function verifyRevocationRecord(
+  record: DeviceRevocation,
+  target: DelegatedDeviceCertificate,
+  cryptoProvider: Crypto,
+  now: number,
+  depth: number
+): Promise<boolean> {
+  try {
+    if (
+      depth > 16 ||
+      record.version !== 1 ||
+      record.accountId !== target.accountId ||
+      record.targetDeviceId !== target.deviceId ||
+      record.issuerDeviceId !== target.issuerDeviceId ||
+      record.issuerCertificateHash !== target.issuerCertificateHash ||
+      record.issuerCertificate.deviceId !== target.issuerDeviceId ||
+      record.issuerCertificate.accountId !== target.accountId ||
+      record.issuedAt < target.issuedAt ||
+      record.issuedAt > now + CLOCK_SKEW_MS ||
+      !["device-lost", "device-compromised", "user-removed"].includes(record.reason) ||
+      await certificateHash(target, cryptoProvider) !== record.targetCertificateHash ||
+      await certificateHash(record.issuerCertificate, cryptoProvider) !== record.issuerCertificateHash ||
+      !await verifyCertificateAtDepth(record.issuerCertificate, cryptoProvider, now, depth + 1, [])
+    ) return false;
+
+    const issuerKey = await cryptoProvider.subtle.importKey(
+      "raw",
+      toArrayBuffer(fromBase64Url(record.issuerCertificate.devicePublicKey)),
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    const { signature, issuerCertificate: _issuer, ...signedFields } = record;
+    return await cryptoProvider.subtle.verify(
+      { name: "Ed25519" },
+      issuerKey,
+      toArrayBuffer(fromBase64Url(signature)),
+      payloadBuffer(revocationPayload(signedFields))
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function isCertificateRevoked(
+  certificate: DelegatedDeviceCertificate,
+  revocations: readonly DeviceRevocation[],
+  cryptoProvider: Crypto,
+  now: number,
+  depth: number
+): Promise<boolean> {
+  const targetHash = await certificateHash(certificate, cryptoProvider);
+  for (const record of revocations) {
+    if (
+      record.targetDeviceId === certificate.deviceId &&
+      record.targetCertificateHash === targetHash &&
+      await verifyRevocationRecord(record, certificate, cryptoProvider, now, depth + 1)
+    ) return true;
+  }
+  return false;
+}
+
+/** Revoke a direct child device using its certified parent device key. */
+export async function createDeviceRevocation(
+  target: DelegatedDeviceCertificate,
+  issuerDevice: TrustedDevice | ProvisionedIdentity | EnrolledDeviceIdentity,
+  store: KeyStore,
+  reason: DeviceRevocation["reason"],
+  cryptoProvider: Crypto = globalThis.crypto,
+  now = Date.now()
+): Promise<PairingResult<DeviceRevocation>> {
+  if (
+    target.accountId !== issuerDevice.accountId ||
+    target.issuerDeviceId !== issuerDevice.deviceId ||
+    target.issuerDevicePublicKey !== issuerDevice.devicePublicKey ||
+    await certificateHash(issuerDevice.certificate, cryptoProvider) !== target.issuerCertificateHash ||
+    !await verifyDeviceCertificateChain(target, cryptoProvider, now) ||
+    !await verifyDeviceCertificateChain(issuerDevice.certificate, cryptoProvider, now)
+  ) {
+    return { ok: false, code: "REVOCATION_NOT_AUTHORIZED", message: "Only the device that directly enrolled this device can revoke it." };
+  }
+
+  const privateKey = await store.getKey(`device-signing:${issuerDevice.accountId}:${issuerDevice.deviceId}`);
+  if (!privateKey || privateKey.type !== "private") {
+    return { ok: false, code: "REVOCATION_KEY_MISSING", message: "The issuer device's private signing key is unavailable." };
+  }
+
+  try {
+    const challenge = cryptoProvider.getRandomValues(new Uint8Array(32));
+    const proof = await cryptoProvider.subtle.sign({ name: "Ed25519" }, privateKey, toArrayBuffer(challenge));
+    const publicKey = await cryptoProvider.subtle.importKey(
+      "raw",
+      toArrayBuffer(fromBase64Url(issuerDevice.devicePublicKey)),
+      { name: "Ed25519" },
+      false,
+      ["verify"]
+    );
+    if (!await cryptoProvider.subtle.verify({ name: "Ed25519" }, publicKey, proof, toArrayBuffer(challenge))) {
+      return { ok: false, code: "REVOCATION_KEY_MISSING", message: "The issuer private key does not match its certified public key." };
+    }
+
+    const unsigned = {
+      version: 1 as const,
+      accountId: target.accountId,
+      targetDeviceId: target.deviceId,
+      targetCertificateHash: await certificateHash(target, cryptoProvider),
+      issuerDeviceId: issuerDevice.deviceId,
+      issuerCertificateHash: target.issuerCertificateHash,
+      issuerCertificate: issuerDevice.certificate,
+      issuedAt: now,
+      reason
+    };
+    const signature = await cryptoProvider.subtle.sign(
+      { name: "Ed25519" },
+      privateKey,
+      payloadBuffer(revocationPayload(unsigned))
+    );
+    return {
+      ok: true,
+      value: { ...unsigned, signature: toBase64Url(new Uint8Array(signature)) }
+    };
+  } catch {
+    return { ok: false, code: "PAIRING_STORAGE_FAILED", message: "The device revocation could not be signed." };
+  }
 }
 
 /** Compact JSON payload for QR transport. It contains public data and signatures only. */
