@@ -128,8 +128,17 @@ export class IndexedDbKeyStore implements KeyStore {
       await transactionDone(transaction);
       return true;
     } catch (error) {
-      // A duplicate key means this request has already been approved here.
-      if (error instanceof DOMException && error.name === "ConstraintError") return false;
+      // IndexedDB implementations do not all expose duplicate-add failures
+      // with the same exception name. Re-read after the aborted transaction;
+      // the durable record is the authoritative replay check.
+      try {
+        const check = this.database.transaction(RECORD_STORE, "readonly");
+        const existing = await requestResult(check.objectStore(RECORD_STORE).get(`pairing-approved:${requestId}`));
+        await transactionDone(check);
+        if (existing) return false;
+      } catch {
+        // Preserve the original storage error if the diagnostic read fails.
+      }
       throw error;
     }
   }
