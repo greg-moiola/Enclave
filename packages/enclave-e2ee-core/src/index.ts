@@ -24,3 +24,9 @@ export {
 export type {
   EnsureIdentityResult
 } from "./identity/ensure-account-identity.js";
+
+export type {
+  AccountIdentityAnchor,
+  AccountIdentityDirectory,
+  RegisterAccountIdentityResult
+} from "./identity/account-identity-directory.js";
