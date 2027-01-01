@@ -1,0 +1,44 @@
+name: Enclave E2EE Core
+
+on:
+  push:
+    branches:
+      - enclave-e2ee
+    paths:
+      - "packages/enclave-e2ee-core/**"
+      - ".github/workflows/enclave-e2ee-core.yml"
+  pull_request:
+    branches:
+      - enclave-e2ee
+    paths:
+      - "packages/enclave-e2ee-core/**"
+      - ".github/workflows/enclave-e2ee-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-core:
+    name: Typecheck, tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/enclave-e2ee-core
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/enclave-e2ee-core/package.json
+      - name: Install dependencies
+        run: npm install
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Run tests
+        run: npm test
+      - name: Build
+        run: npm run build
