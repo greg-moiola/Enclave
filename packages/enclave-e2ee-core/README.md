@@ -12,8 +12,10 @@ Private, standalone client-side package. It is not imported by the Enclave appli
 - An already trusted device authorizes the new device by signing a delegated certificate with its own device key; the account root private key is not exported to secondary devices.
 - Delegated certificates carry a verifiable issuer-certificate chain, allowing an enrolled device to authorize another device.
 - Pairing requests are one-time per approving device using an atomic IndexedDB claim.
+- The request has strict JSON serialization/parsing for QR transport, payload size limits, and bounded certificate-chain verification.
 - The new device verifies the certificate and proves that its locally stored pending private key matches the authorized public key before installing the enrolled identity.
-- Tests cover request proof, account mismatch, expiry, replay, certificate tampering, delegated certificate chains, and secondary-device bootstrap continuity.
+- A device can sign a revocation for a direct child it enrolled. Verifiers can reject that device and all descendants by supplying the verified revocation records.
+- Tests cover request proof, account mismatch, expiry, replay, certificate tampering, delegated certificate chains, QR payload parsing, revocation authority, and descendant invalidation.
 - Existing historical conversations are out of scope and are not migrated or encrypted retroactively.
 
 ## Current API
@@ -32,7 +34,8 @@ The interface in `src/identity/account-identity-directory.ts` is a contract, not
 
 ## Security boundaries still open
 
-- Device revocation and account-wide device registry/rotation are not implemented.
+- Revocation signing and local verification are implemented, but no production revocation directory/registry or cross-device propagation exists yet. The caller must supply verified revocation records to certificate-chain verification.
+- Revocation authority is hierarchical: a device can revoke only its direct children; revoking a parent invalidates its delegated descendants. Root-device loss/recovery still needs a separately reviewed account-continuity design.
 - The local replay ledger prevents repeat approval on the same trusted device; a server-backed registry must coordinate device status and revocation across devices.
 - The Core is not connected to Firebase, Firestore, Cloudflare, R2, signup/login, or Enclave UI.
 - MLS messaging, ciphertext transport, media encryption, and notification changes are not implemented here.
