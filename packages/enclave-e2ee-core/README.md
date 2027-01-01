@@ -15,7 +15,8 @@ Private, standalone client-side package. It is not imported by the Enclave appli
 - The request has strict JSON serialization/parsing for QR transport, payload size limits, and bounded certificate-chain verification.
 - The new device verifies the certificate and proves that its locally stored pending private key matches the authorized public key before installing the enrolled identity.
 - A device can sign a revocation for a direct child it enrolled. Verifiers can reject that device and all descendants by supplying the verified revocation records.
-- Tests cover request proof, account mismatch, expiry, replay, certificate tampering, delegated certificate chains, QR payload parsing, revocation authority, and descendant invalidation.
+- A backend-neutral `DeviceSecurityDirectory` contract defines atomic publication and listing of public device certificates and signed revocations. Device IDs and revocation targets are immutable; identical retries are idempotent and conflicting replacements must be rejected.
+- Tests cover request proof, account mismatch, expiry, replay, certificate tampering, delegated certificate chains, QR payload parsing, revocation authority, descendant invalidation, and registry idempotency/conflict behavior.
 - Existing historical conversations are out of scope and are not migrated or encrypted retroactively.
 
 ## Current API
@@ -26,11 +27,17 @@ Private, standalone client-side package. It is not imported by the Enclave appli
 - `verifyDeviceCertificateChain(certificate)`: verify the root or delegated certificate chain.
 - `ensureAccountIdentityOnThisDevice(accountId, store, directory)`: reuse an existing enrolled identity or create the first identity only when the account directory has no anchor.
 
-The request object is suitable for encoding into a QR payload, but QR rendering/scanning UI and the production account-directory adapter are not implemented yet.
-
 ## Directory adapter requirements
 
-The interface in `src/identity/account-identity-directory.ts` is a contract, not a Firebase implementation. Any future adapter must bind reads/writes to the authenticated Enclave account, enforce atomic create-if-absent, keep the account public-key anchor immutable, and store public data only.
+- `AccountIdentityDirectory` and `DeviceSecurityDirectory` are contracts only; no Firebase/Firestore adapter is implemented.
+- Device records are public certificate chains; revocation records are public signed statements. No private keys, message plaintext, or media plaintext may be sent to the registry.
+- Every write must be scoped to the authenticated Enclave account on the server. A caller-supplied account ID is only a scope selector, never authentication.
+- Device certificate publication must be atomic create-if-absent on `deviceId`; a different certificate under an existing ID is a conflict, never an update.
+- Revocation publication must be atomic create-if-absent on target device plus target certificate hash. Exact retries are idempotent; a different record for the same target certificate is a conflict.
+- Reads must be account-scoped, complete, and sufficiently fresh. Callers must cryptographically verify every certificate and revocation record before trusting it and fail closed if the directory is unavailable, incomplete, or stale.
+- The server is a storage/coordination layer, not the trust authority. Signatures and certificate chains remain the source of cryptographic authorization.
+
+The in-memory directory used by tests is only a contract test double. It does not authenticate callers or validate signatures. The production backend adapter and Firestore rules are not implemented.
 
 ## Security boundaries still open
 
