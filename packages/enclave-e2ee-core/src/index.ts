@@ -35,7 +35,9 @@ export {
   createDevicePairingRequest,
   approveDevicePairing,
   completeDevicePairing,
-  verifyDeviceCertificateChain
+  verifyDeviceCertificateChain,
+  serializeDevicePairingRequest,
+  parseDevicePairingRequest
 } from "./identity/device-pairing.js";
 
 export type {
